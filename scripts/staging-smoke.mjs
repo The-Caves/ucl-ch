@@ -22,10 +22,21 @@ if (missing.length) {
 }
 const base = new URL(process.env.UCL_STAGING_URL);
 const ref = String(process.env.UCL_STAGING_PROJECT_REF);
-if (!/^[a-z0-9]{8,64}$/.test(ref) || base.protocol !== "https:" || base.hostname !== ref + ".supabase.co" || base.pathname !== "/" || base.search || base.hash) {
+// Dedicated UCL staging only. A future production project must use a separate runner.
+if (ref !== "flcqnpbyfgjvptotuhhq" || base.protocol !== "https:" || base.hostname !== ref + ".supabase.co" || base.pathname !== "/" || base.search || base.hash || base.username || base.password || base.port) {
   throw Error("Staging URL must be exactly https://<configured-staging-project-ref>.supabase.co/");
 }
 const apiKey = process.env.UCL_STAGING_PUBLISHABLE_KEY;
+function isBrowserKey(key) {
+  if (key.startsWith("sb_publishable_")) return true;
+  // Legacy anon JWT compatibility. Never accept service_role or secret keys.
+  try { return key.split(".").length === 3 &&
+    JSON.parse(Buffer.from(key.split(".")[1], "base64url").toString()).role === "anon"; }
+  catch { return false; }
+}
+assert(isBrowserKey(apiKey), "Use only the staging publishable or legacy anon key");
+const tournamentTables = ["events", "tournaments", "event_participants",
+  "tournament_entries", "entry_members", "event_boards", "matches", "match_rounds"];
 const log = (label) => process.stdout.write("PASS: " + label + "\n");
 const endpoint = path => new URL(path, base).toString();
 async function jsonRequest(path, {method="GET", bearer=null, body} = {}) {
@@ -72,7 +83,7 @@ async function checkAccount(kind, email, password) {
     encodeURIComponent(userId), {bearer: token}), kind + " profile lookup");
   assert(Array.isArray(profile) && profile.length === 1 && profile[0].id === userId,
     "Own RLS profile was not visible");
-  log(kind + " can read only own profile row through RLS");
+  log(kind + " can read own profile row through RLS");
 
   const access = success(await jsonRequest("/rest/v1/rpc/get_my_access", {
     method: "POST", bearer: token, body: {},
@@ -92,6 +103,38 @@ async function checkAccount(kind, email, password) {
       "Staging director has no active owner/director membership");
   }
   log(kind + " capabilities come from the server, not browser state");
+  const managedOrgs = new Set(access.organizations.filter(m =>
+    ["owner", "director"].includes(m.role) && m.status === "active").map(m => m.organization_id));
+  for (const table of tournamentTables) {
+    const rows = success(await jsonRequest("/rest/v1/" + table +
+      "?select=organization_id&limit=50", {bearer: token}), kind + " " + table + " lookup");
+    assert(Array.isArray(rows), "Expected table rows");
+    assert(rows.every(row => managedOrgs.has(row.organization_id)),
+      kind + " saw an operational row outside managed organizations");
+  }
+  log(kind + " tournament tables do not expose unrelated organization rows");
+
+  // Positive and negative fixture tests avoid mistaking an empty database
+  // for a working tenant boundary. Check known IDs, not only paginated lists.
+  const ownEvent = process.env.UCL_STAGING_DIRECTOR_EVENT_ID;
+  const otherEvent = process.env.UCL_STAGING_OTHER_EVENT_ID;
+  if (ownEvent || otherEvent) {
+    const isUuid = id => typeof id === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+    assert(isUuid(ownEvent) && isUuid(otherEvent) && ownEvent !== otherEvent,
+      "Configure two distinct fixture event UUIDs from different organizations");
+    for (const [label, id, shouldSee] of [
+      ["director-owned event", ownEvent, kind === "director"],
+      ["unrelated event", otherEvent, false],
+    ]) {
+      const rows = success(await jsonRequest("/rest/v1/events?select=id&id=eq." +
+        encodeURIComponent(id), {bearer: token}), kind + " known fixture lookup");
+      assert(Array.isArray(rows) && rows.length === (shouldSee ? 1 : 0),
+        kind + " unexpected access to " + label);
+    }
+    log(kind + " verified against known event fixtures");
+  } else {
+    process.stdout.write("SKIP: known-tenant fixture checks (two event IDs not configured)\n");
+  }
 }
 async function checkAnonymous() {
   const publicData = success(await jsonRequest(
@@ -113,6 +156,11 @@ async function checkAnonymous() {
   assert([401,403].includes(privateOrgs.status),
     "Anonymous clients may access organizations without authentication");
   log("Anonymous clients cannot read private organizations");
+  for (const table of tournamentTables) {
+    const result = await jsonRequest("/rest/v1/" + table + "?select=organization_id&limit=1");
+    assert([401,403].includes(result.status), "Anonymous operational read not denied: " + table);
+  }
+  log("Anonymous access denied to all eight operational tables");
 }
 
 await checkAccount("player", process.env.UCL_STAGING_PLAYER_EMAIL,
