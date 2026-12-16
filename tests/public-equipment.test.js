@@ -56,6 +56,8 @@ test("radius filtering requires a supported origin and uses approximate distance
  assert.ok(distanceMiles([35.7796,-78.6382],[35.2271,-80.8431])>100);
 });
 test("all-bag directory and company pages filter slow/fast speed, material and name",()=>{
+ assert.deepEqual(filterBags(SAMPLE_BAG_COMPANIES,{query:"Ridge Control"}).map(({bag})=>bag.name),["Ridge Control"]);
+ assert.equal(filterBags(SAMPLE_BAG_COMPANIES,{query:"Ridge Demo Bags"}).length,6);
  assert.equal(filterBags(SAMPLE_BAG_COMPANIES,{fast:"9"}).length,3);
  assert.equal(filterBags(SAMPLE_BAG_COMPANIES,{slow:"4",fast:"9"}).length,0);
  assert.ok(filterBags(SAMPLE_BAG_COMPANIES,{material:"Smooth Woven Fabric"}).length>=2);

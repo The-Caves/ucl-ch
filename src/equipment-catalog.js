@@ -32,10 +32,10 @@ function imageCard(b,alt){
  return '<figure class="equipment-product-photo"><img src="'+esc(b.photo)+'" alt="'+esc(alt)+'" loading="lazy" width="960" height="640"><figcaption>Manufacturer Concept Image · Illustrative, Not Model-Specific</figcaption></figure>';
 }
 export function filterBags(companies,{query="",slow="all",fast="all",material="all"}={}){
- const terms=String(query).trim().toLowerCase().split(/\s+/).filter(Boolean);
+ const phrase=String(query).trim().toLowerCase().replace(/\s+/g," ");
  return companies.flatMap(c=>c.bags.filter(b=>{
-  const hay=[c.name,b.name,b.description,b.slowMaterial,b.fastMaterial].join(" ").toLowerCase();
-  return terms.every(t=>hay.includes(t))&&(slow==="all"||Number(slow)===b.slow)&&(fast==="all"||Number(fast)===b.fast)&&(material==="all"||[b.slowMaterial,b.fastMaterial,b.fill].includes(material));
+  const hay=[c.name,b.name,c.name+" "+b.name].map(name=>name.toLowerCase());
+  return (!phrase||hay.some(name=>name.includes(phrase)))&&(slow==="all"||Number(slow)===b.slow)&&(fast==="all"||Number(fast)===b.fast)&&(material==="all"||[b.slowMaterial,b.fastMaterial,b.fill].includes(material));
  }).map(b=>({company:c,bag:b})));
 }
 function bagFilters(filters={},companies=equipmentCompanies()){
