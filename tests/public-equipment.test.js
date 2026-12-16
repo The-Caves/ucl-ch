@@ -1,16 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync,existsSync} from "node:fs";
-import {spectatorHome,spectatorEvents,filterPublicEvents,publicHeaderNav} from "../src/spectator-views.js";
-import {APPROVED_BAG_COMPANIES,SAMPLE_BAG_COMPANIES,searchBagCompanies,renderBags,renderCompany,renderBoards} from "../src/equipment-catalog.js";
+import {spectatorHome,spectatorEvents,filterPublicEvents,publicHeaderNav,distanceMiles} from "../src/spectator-views.js";
+import {APPROVED_BAG_COMPANIES,SAMPLE_BAG_COMPANIES,searchBagCompanies,filterBags,renderBags,renderCompany,renderBoards} from "../src/equipment-catalog.js";
 const groups=[
- {id:"a",name:"Triangle Night",city:"Raleigh",venue:"Venue A",status:"Active",count:3,tournamentNames:["Singles Showcase"]},
- {id:"b",name:"Winter Open",city:"Raleigh",venue:"Venue B",status:"Upcoming",count:1},
- {id:"c",name:"Fall Open",city:"Charlotte",venue:"Venue C",status:"Completed",count:2}
+ {id:"a",name:"Triangle Night",city:"Raleigh, NC",venue:"Venue A",status:"Active",count:3,tournamentNames:["Singles Showcase"]},
+ {id:"b",name:"Winter Open",city:"Raleigh, NC",venue:"Venue B",status:"Upcoming",count:1},
+ {id:"c",name:"Fall Open",city:"Charlotte, NC",venue:"Venue C",status:"Completed",count:2}
 ];
 test("spectator home prioritizes events with no player-specific registrations or repeated directories",()=>{
- const h=spectatorHome(groups);
- for(const term of ["Spectator Home","Live Events","Upcoming Events","Recent Results","View Live Scores","Find Players"])assert.match(h,new RegExp(term));
+ const h=spectatorHome(groups,{tab:"events"});
+ for(const term of ["Spectator Home","Live Events","Upcoming Events","Completed Events","View Live Scores","spectatortab:players","spectatortab:events"])assert.match(h,new RegExp(term));
  assert.match(h,/eventgroupscores:a/);assert.doesNotMatch(h,/My Tournaments|Register for Tournament|Jordan Matthews/);
  assert.equal((h.match(/Triangle Night/g)||[]).length,1);
 });
@@ -46,4 +46,22 @@ test("Pages publishes the authenticated event service, public modules and optimi
  for(const f of ["src/league-event-service.js","src/spectator-views.js","src/equipment-catalog.js","src/public-catalog.css","public/equipment/bag-ridge.webp","public/equipment/bag-summit.webp","public/equipment/board.webp"]){
   assert.ok(workflow.includes(f),f);assert.ok(existsSync(new URL("../"+f,import.meta.url)),f);
  }
+});
+
+
+test("radius filtering requires a supported origin and uses approximate distance",()=>{
+ assert.deepEqual(filterPublicEvents(groups,"all","","Raleigh, NC","25").map(x=>x.id),["a","b"]);
+ assert.deepEqual(filterPublicEvents(groups,"all","","Charlotte, NC","25").map(x=>x.id),["c"]);
+ assert.deepEqual(filterPublicEvents(groups,"all","","Unknown","25"),[]);
+ assert.ok(distanceMiles([35.7796,-78.6382],[35.2271,-80.8431])>100);
+});
+test("all-bag directory and company pages filter slow/fast speed, material and name",()=>{
+ assert.equal(filterBags(SAMPLE_BAG_COMPANIES,{fast:"9"}).length,1);
+ assert.equal(filterBags(SAMPLE_BAG_COMPANIES,{slow:"4",fast:"9"}).length,0);
+ assert.equal(filterBags(SAMPLE_BAG_COMPANIES,{material:"Smooth Woven Fabric"}).length,2);
+ assert.match(renderBags(),/All Bags/);
+ assert.match(renderBags(),/manufacturer-button/);
+ assert.match(renderBags({fast:"7"}),/Ridge Control/);
+ assert.doesNotMatch(renderBags({fast:"7"}),/Summit Glide/);
+ assert.match(renderCompany("ridge-demo",{fast:"9"}),/No bags match/);
 });

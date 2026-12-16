@@ -47,3 +47,14 @@ test("the two cities named Raleigh and Greensboro remain separate filters",()=>{
  assert.deepEqual(new Set(filterLeaderboard(board,{city:"Raleigh"}).map(p=>p.city)),new Set(["Raleigh"]));
  assert.equal(filterLeaderboard(board,{state:"SC",city:"Raleigh"}).length,0);
 });
+
+
+
+test("leaderboard can rank PPR and win percentage without ranking missing PPR",async()=>{
+ const {rankLeaderboardMetric}=await import("../src/leaderboard.js");
+ const rows=[{id:1,name:"A",qualified:true,csr:1600,games:10,wins:7},{id:2,name:"B",qualified:true,csr:1500,games:10,wins:8},{id:3,name:"C",qualified:true,csr:1400,games:10,wins:6}];
+ const ppr=rankLeaderboardMetric(rows,{metric:"ppr",statsFor:(_m,_s,id)=>({ppr:id===3?null:id===1?7:9})});
+ assert.deepEqual(ppr.map(p=>p.id),[2,1,3]);assert.equal(ppr[2].globalRank,null);
+ const w=rankLeaderboardMetric(rows,{metric:"winpct",statsFor:()=>({})});
+ assert.deepEqual(w.map(p=>p.id),[2,1,3]);assert.equal(w[0].metricValue,80);
+});

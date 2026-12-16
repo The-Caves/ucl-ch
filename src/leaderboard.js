@@ -51,3 +51,17 @@ export function filterLeaderboard(rows,{query="",state="all",city="all"}={}){
   return q.every(term=>haystack.includes(term));
  });
 }
+
+
+// Rank alternative metrics for the chosen format only, using finalized matches and recorded rounds.
+export function rankLeaderboardMetric(rows,{metric="csr",format="singles",matches=[],scorecards=[],statsFor}={}){
+ if(metric==="csr")return rows.map(p=>({...p,metricValue:p.qualified?p.csr:null}));
+ const finals=matches.filter(m=>m.status==="Final"&&(format==="doubles"?Array.isArray(m.a)&&Array.isArray(m.b):!Array.isArray(m.a)&&!Array.isArray(m.b)));
+ const enriched=rows.map(p=>{
+  const stats=statsFor(finals,scorecards,p.id);
+  const value=metric==="ppr"?stats.ppr:metric==="winpct"&&p.games?100*p.wins/p.games:null;
+  return {...p,metricValue:value,qualified:p.qualified&&value!=null};
+ }).sort((a,b)=>Number(b.qualified)-Number(a.qualified)||(b.metricValue??-1)-(a.metricValue??-1)||b.games-a.games||a.name.localeCompare(b.name));
+ let rank=0;
+ return enriched.map(p=>({...p,globalRank:p.qualified?++rank:null}));
+}

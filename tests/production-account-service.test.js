@@ -36,11 +36,11 @@ function mockSupabase(){
 }
 test("production signup never accepts role or account privileges",async()=>{
  const sdk=mockSupabase(),service=createProductionAccountService(sdk);
- const created=await service.signUp({email:"  PLAYER@EXAMPLE.COM ",password:"a-long-example-password",displayName:"Player One",role:"admin"});
+ const created=await service.signUp({email:"  PLAYER@EXAMPLE.COM ",password:"a-long-example-password",confirmPassword:"a-long-example-password",firstName:"Player",lastName:"One",city:"Raleigh",state:"NC",role:"admin"});
  assert.equal(created.emailConfirmationRequired,true);
  const payload=sdk.calls.find(x=>x[0]==="signUp")[1];
  assert.equal(payload.email,"player@example.com");
- assert.deepEqual(payload.options.data,{display_name:"Player One"});
+ assert.deepEqual(payload.options.data,{first_name:"Player",last_name:"One",display_name:"Player One",city:"Raleigh",state:"NC"});
  assert.equal("role" in payload.options.data,false);
  assert.equal(created.userId,"user-1");
 });
@@ -74,9 +74,10 @@ test("profile edits whitelist safe columns; cannot edit role, admin or someone e
 });
 test("rejected invalid signups do not touch auth",async()=>{
  const sdk=mockSupabase(),service=createProductionAccountService(sdk);
- await assert.rejects(service.signUp({email:"wrong",password:"long-enough-password",displayName:"Person"}),/email/);
- await assert.rejects(service.signUp({email:"test@example.com",password:"short",displayName:"Person"}),/Password/);
- await assert.rejects(service.signUp({email:"test@example.com",password:"valid-long-password",displayName:"X"}),/Display name/);
+ await assert.rejects(service.signUp({email:"wrong",password:"long-enough-password",confirmPassword:"long-enough-password",firstName:"Test",lastName:"Person"}),/email/);
+ await assert.rejects(service.signUp({email:"test@example.com",password:"short",confirmPassword:"short",firstName:"Test",lastName:"Person"}),/Password/);
+ await assert.rejects(service.signUp({email:"test@example.com",password:"valid-long-password",confirmPassword:"valid-long-password",firstName:"",lastName:"Person"}),/first and last name/);
+ await assert.rejects(service.signUp({email:"test@example.com",password:"valid-long-password",confirmPassword:"different-password",firstName:"Test",lastName:"Person"}),/Passwords must match/);
  assert.equal(sdk.calls.length,0);
 });
 test("session observer gives only user identity, not trusted role claims",()=>{
@@ -85,3 +86,4 @@ test("session observer gives only user identity, not trusted role claims",()=>{
  assert.deepEqual(changes,[{event:"SIGNED_IN",signedIn:true,userId:"user-1"}]);
  assert.ok(sdk.calls.some(x=>x[0]==="unsubscribe"));
 });
+

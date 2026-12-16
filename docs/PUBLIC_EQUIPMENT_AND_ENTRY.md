@@ -23,3 +23,11 @@ These three optimized WebP files are generated fictional product mockups, not re
 ## Tests
 
 Run `npm test` for unit/integration checks and `npm run qa:browser` with Playwright installed for desktop/mobile coverage. The Pages workflow explicitly includes all catalog assets, styles and modules.
+
+## December 16 — Discovery, registrations and catalog filtering
+
+- Both signup paths now require first and last name plus password confirmation. City/state are optional. Supabase Auth retains the UUID; the profile trigger stores the separate name fields and composes the legacy display name for backward compatibility. Password confirmation never leaves the client. Older profiles retain their existing names (no unsafe guessing/backfill).
+- The director application collects optional business/venue name, business street address, city and ZIP after authentication. Existing applicant/reviewer RLS protects those details; no role is granted through signup. The additive staging migration was applied and recorded as `20261216214626_structured_registration_and_director_details.sql`. A rolled-back DB fixture confirmed names persisted and signup metadata could not grant a director appointment. Anonymous application read access remains denied.
+- Anonymous spectator Home defaults to Players with an Events toggle. Search by player name, state then city, or event/tournament/location plus status and radius. Radius uses approximate city-center distances for supported fictional geography, not user GPS; nationwide radius search requires published event coordinates and a verified city geocoder.
+- Public profiles preview up to three completed events and five recent matches, with paginated searchable histories and a detailed statistics page. Leaderboard maintains the existing format-specific minimum games and permits CSR, PPR (completed recorded rounds), and win percentage.
+- Equipment now has manufacturer buttons and a combined bag grid. Filters for name, both speed sides and material work on the combined view and branded pages. All products and speeds remain fictional, not approved.

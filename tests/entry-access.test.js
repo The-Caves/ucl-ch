@@ -21,7 +21,7 @@ test("director request stays pending and lists all supported state codes",()=>{
  const h=directorApplicationView();
  assert.match(h,/id="uclDirectorApplyForm"/);assert.match(h,/value="local"/);assert.match(h,/value="state"/);
  assert.equal(STATES.length,51);assert.equal(new Set(STATES.map(s=>s[0])).size,51);
- assert.match(h,/pending until an authorized director reviews/i);
+ assert.match(h,/pending until an authorized director reviews/i);for(const name of ["businessName","venueAddress","venueCity","venuePostal"])assert.match(h,new RegExp('name="'+name+'"'));
 });
 test("UI escapes supplied profile and application content",()=>{
  const h=accountView({profile:{display_name:'<img src=x onerror=alert(1)>'},applications:[{
@@ -70,11 +70,11 @@ test("governance migration protects review flow with RLS and approved-only appoi
 
 test("player registration excludes director application messaging; director registration uses names without granting a role",()=>{
  const player=entryView("register"),director=entryView("register","",true),signin=entryView("login");
- assert.match(player,/name="displayName"/);
+ assert.match(player,/name="firstName"/);assert.match(player,/name="lastName"/);assert.match(player,/name="confirmPassword"/);assert.doesNotMatch(player,/name="displayName"/);
  assert.doesNotMatch(player,/apply for director|director privileges|Supabase/i);
  assert.match(director,/name="firstName"/);assert.match(director,/name="lastName"/);
  assert.doesNotMatch(director,/name="displayName"|name="role"/);
- assert.match(director,/After Creating Your Account/);
+ assert.match(director,/name="confirmPassword"/);assert.match(director,/After Creating Your Account/);
  assert.doesNotMatch(signin,/public event previews|Supabase/i);
 });
 test("password control exposes an accessible visibility toggle and consistent help text",()=>{
@@ -96,3 +96,4 @@ test("browse uses anonymous navigation rather than demo identity",()=>{
  assert.equal(PUBLIC_ACTIONS.has("eventgroupscores"),true);
  assert.match(read("index.html"),/class="avatar" hidden><\/span>/);
 });
+
