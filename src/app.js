@@ -1,6 +1,7 @@
 import {bracketLayout} from "./bracket-layout.js";
 import {entryView,accountView,directorApplicationView,publicNotice,PUBLIC_PAGES,PUBLIC_ACTIONS} from "./entry-views.js";
 import {getUclAuth} from "./ucl-auth-client.js";
+import {loadLeagueEventDrafts,createLeagueEventDraft} from "./league-event-service.js";
 import {seedDemoSeason,DEMO_VERSION} from "./demo.js";
 import {scorecard,addScorecardRound} from "./scorecard.js";
 import {addRound,summarizeRounds,exportRoundsCSV} from "./scoring.js";
@@ -213,7 +214,7 @@ for(const a of [{id:"player-demo",name:"Jordan Matthews",role:"player",playerId:
 localStorage.setItem(accountKey,JSON.stringify(accounts));
 let accountId=localStorage.getItem(sessionKey)||"player-demo",authMode="login";
 let entryMode="landing",browserAudience="spectator",entryDirectorIntent=false,entryMessage="",entryBusy=false;
-let realAccount=null,realDirectorRoles=[],realApplications=[],accountLoadSeq=0;
+let realAccount=null,realDirectorRoles=[],realApplications=[],realDraftWorkspace=null,accountLoadSeq=0;
 const isPublicView=()=>entryMode==="browse";
 const publicActionAllowed=(action,value)=>PUBLIC_ACTIONS.has(action)&&
  (action!=="page"||PUBLIC_PAGES.has(value))&&
@@ -226,16 +227,24 @@ async function refreshRealAccount({autoRestore=false}={}){
  const {client,accounts:service}=await getUclAuth();
  const result=await service.loadMyAccount();
  if(seq!==accountLoadSeq)return;
- if(!result){realAccount=null;realDirectorRoles=[];realApplications=[];if(!autoRestore)showEntry("login","Please sign in.");return}
- realAccount=result;
+ if(!result){realAccount=null;realDirectorRoles=[];realApplications=[];realDraftWorkspace=null;if(!autoRestore)showEntry("login","Please sign in.");return}
+ realAccount=result;realDirectorRoles=[];realApplications=[];realDraftWorkspace=null;
  const [roles,requests]=await Promise.all([
    client.rpc("get_my_director_roles"),
    client.from("director_applications").select("id,applicant_user_id,requested_role,state_code,statement,status,created_at,reviewed_at").order("created_at",{ascending:false}).limit(100)
  ]);
  if(seq!==accountLoadSeq)return;
- realDirectorRoles=roles.error?[]:(Array.isArray(roles.data)?roles.data:[]);
+ const nextRoles=roles.error?[]:(Array.isArray(roles.data)?roles.data:[]);
+ let workspace=null;
+ if(nextRoles.length){
+   try{workspace=await loadLeagueEventDrafts(client,result.access,nextRoles)}
+   catch{workspace={error:"Unable to load league event drafts. Refresh your account to retry."}}
+ }
+ if(seq!==accountLoadSeq)return;
+ realDirectorRoles=nextRoles;
  realApplications=requests.error?[]:(requests.data||[]).map(x=>({...x,mine:x.applicant_user_id===result.user.id}));
- if(!autoRestore||entryMode==="landing")showEntry(entryDirectorIntent?"apply":"account");
+ realDraftWorkspace=workspace;
+ if(!autoRestore||entryMode==="landing")showEntry(entryDirectorIntent&&!nextRoles.length?"apply":"account");
 }
 async function submitEntryAuth(e){
  e.preventDefault();
@@ -279,7 +288,7 @@ async function submitEntryUpdatePassword(e){
   const result=await client.auth.updateUser({password});
   if(result.error)throw result.error;
   await accounts.signOut();
-  ++accountLoadSeq;realAccount=null;realDirectorRoles=[];realApplications=[];
+  ++accountLoadSeq;realAccount=null;realDirectorRoles=[];realApplications=[];realDraftWorkspace=null;
   showEntry("login","Your password has been updated. Sign in with your new password.");
  }catch(error){showEntry("updatepassword",error?.message||"Unable to update password. Try opening your recovery link again.")}
  finally{entryBusy=false}
@@ -313,10 +322,43 @@ async function decideDirectorApplication(id,decision){
  }catch(error){showEntry("account",error?.message||"Review unsuccessful.")}
  finally{entryBusy=false;}
 }
+async function submitLeagueEventDraft(e){
+ e.preventDefault();
+ if(entryBusy||entryMode!=="account"||!realAccount||!realDraftWorkspace?.organizations?.length)return;
+ const f=e.currentTarget,values=new FormData(f),button=f.querySelector('button[type="submit"]');
+ const status=f.querySelector("#uclEventDraftStatus"),actor=realAccount.user.id;
+ const date=new Date(String(values.get("startsAt")||""));
+ if(!Number.isFinite(date.getTime())){if(status)status.textContent="Choose a valid start date and time.";return}
+ entryBusy=true;if(button)button.disabled=true;if(status)status.textContent="Saving draft…";
+ let created=false;
+ try{
+   const {client}=await getUclAuth();
+   await createLeagueEventDraft(client,{organizationId:String(values.get("organizationId")||""),
+     name:values.get("name"),venue:values.get("venue"),city:values.get("city"),
+     stateCode:String(values.get("stateCode")||""),startsAt:date.toISOString()});
+   created=true;
+   if(realAccount?.user.id!==actor||entryMode!=="account")return;
+   entryDirectorIntent=false;
+   await refreshRealAccount();
+   if(realAccount?.user.id===actor&&entryMode==="account")showEntry("account","Event draft saved to UCL staging. It is not published.");
+ }catch(error){
+   if(realAccount?.user.id===actor&&entryMode==="account"){
+     if(created)showEntry("account","Draft saved, but the list could not be refreshed. Use Refresh Account before retrying.");
+     else if(status)status.textContent=error?.message||"Unable to save event draft. Refresh before retrying.";
+   }
+ }finally{entryBusy=false;if(button)button.disabled=false;}
+}
+async function refreshEventWorkspace(){
+ if(entryBusy||!realAccount)return;
+ entryBusy=true;entryDirectorIntent=false;
+ try{await refreshRealAccount()}
+ catch(error){showEntry("account",error?.message||"Unable to refresh account.")}
+ finally{entryBusy=false}
+}
 async function signOutReal(){
  try{const {accounts}=await getUclAuth();await accounts.signOut()}
  catch(error){showEntry("account",error?.message||"Sign-out failed.");return}
- ++accountLoadSeq;realAccount=null;realDirectorRoles=[];realApplications=[];entryDirectorIntent=false;
+ ++accountLoadSeq;realAccount=null;realDirectorRoles=[];realApplications=[];realDraftWorkspace=null;entryDirectorIntent=false;
  showEntry("landing");
 }
 
@@ -334,12 +376,13 @@ function render(){
    if(batteryViewTimer!=null){window.clearInterval?.(batteryViewTimer);batteryViewTimer=null}
    $("#nav").innerHTML="";
    $("#view").innerHTML=entryMode==="account"
-     ?accountView({profile:realAccount?.profile,roles:realDirectorRoles,applications:realApplications,message:entryMessage})
+     ?accountView({profile:realAccount?.profile,roles:realDirectorRoles,applications:realApplications,message:entryMessage,draftWorkspace:realDraftWorkspace})
      :entryMode==="apply"?directorApplicationView(entryMessage,realDirectorRoles):entryView(entryMode,entryMessage,entryDirectorIntent);
    $("#uclAuthForm")?.addEventListener("submit",submitEntryAuth);
    $("#uclResetForm")?.addEventListener("submit",submitEntryReset);
    $("#uclUpdatePasswordForm")?.addEventListener("submit",submitEntryUpdatePassword);
    $("#uclDirectorApplyForm")?.addEventListener("submit",submitDirectorApplication);
+   $("#uclEventDraftForm")?.addEventListener("submit",submitLeagueEventDraft);
    return;
  }
  if(page!=="boardcenter"&&batteryViewTimer!=null){window.clearInterval?.(batteryViewTimer);batteryViewTimer=null}if(page!=="boardtablet"&&batteryReporterStop){batteryReporterStop();batteryReporterStop=null;batteryReporterStation=null}if(!accounts.some(a=>a.id===accountId)){document.body.classList.remove("in-tournament");$("#nav").innerHTML="";$("#view").innerHTML=authView();$("#demoSignup")?.addEventListener("submit",e=>{e.preventDefault();const name=String(new FormData(e.currentTarget).get("name")||"").trim();if(!name)return;const id="demo-"+Date.now();accounts.push({id,name,role:"player",playerId:1});localStorage.setItem(accountKey,JSON.stringify(accounts));accountId=id;localStorage.setItem(sessionKey,id);page="home";render()});return}document.body.classList.toggle("scoreboard-active",page==="game"&&Boolean(practice));document.body.classList.toggle("in-tournament",page==="event");document.body.classList.toggle("bracket-mode",page==="event"&&tournamentTab==="bracket");document.body.classList.toggle("board-kiosk",page==="boardtablet");const tabs=isPublicView()?[["events","Tournaments"],["players","Players"]]:page==="event"&&event(eventId)?.status==="Upcoming"?[["bracket","Roster"]]:page==="event"?[["bracket","Bracket"],["scores","Scores"],["stats","Stats"],["standings","Standings"]]:[["home","Dashboard"],["events","Tournaments"],["players","Players"],["stats","Statistics"]];$("#nav").innerHTML=tabs.map(([id,t])=>'<button class="'+((page==="event"?tournamentTab===id:page===id||id==="events"&&["eventgroup","mytournaments"].includes(page)||id==="players"&&["publicplayer","leaderboard"].includes(page))?"active":"")+'" data-action="'+(page==="event"?"tournamenttab:":"page:")+id+'">'+t+'</button>').join("");$("#view").innerHTML=(isPublicView()?publicNotice(Boolean(realAccount)):"")+(page==="home"&&!isPublicView()?home():page==="events"?(isPublicView()?'<div class="eyebrow">PUBLIC EVENTS</div><h1>Tournaments</h1>'+eventDirectory()+tournamentDirectory():tournamentsPage()):page==="mytournaments"?myTournamentPage():page==="event"?eventPage():page==="stats"?stats():page==="profile"?profile():page==="matchhistory"?matchHistoryPage():page==="leaderboard"?leaderboardPage():page==="players"?playersDashboard():page==="eventgroup"?eventGroupPage():page==="boardcenter"?boardCenter():page==="boardtablet"?tabletView():page==="directorcorrections"?directorCorrectionsPage():page==="tournamentstudio"?tournamentStudioPage():page==="boardflex"?directorBoardFlexPage():page==="publicplayer"?publicPlayerProfile():page==="director"?director():page==="match"?matchPage():page==="game"?gameMode():page==="practice"?practiceDashboard():page==="practicestats"?practiceStats():page==="practicesessions"?practiceSessions():page==="practicedetail"?practiceSessionDetail(practiceHistory.find(p=>p.id===practiceDetailId)):isPublicView()?tournamentsPage():home());
@@ -387,6 +430,7 @@ document.addEventListener("click",e=>{const t=e.target.closest("[data-action]");
  }
  if(action==="entryapply"){if(realAccount)showEntry("apply");else{entryDirectorIntent=true;showEntry("login")}return}
  if(action==="entryreview"){void decideDirectorApplication(rest[0],rest[1]);return}
+ if(action==="entryrefresh"&&entryMode==="account"){void refreshEventWorkspace();return}
  if(action==="entrysignout"){void signOutReal();return}
  if(action==="entrybackbrowse"){entryMode="browse";accountId="player-demo";page="events";render();return}
  if(action==="page"&&entryMode==="account"&&PUBLIC_PAGES.has(value)){entryMode="browse";browserAudience="member";accountId="player-demo";page=value;render();return}
@@ -409,6 +453,7 @@ try{render()}catch(error){showStartupError(error)}
 getUclAuth().then(({client})=>{
  client.auth.onAuthStateChange((event)=>{
    if(event==="PASSWORD_RECOVERY")showEntry("updatepassword");
+   if(event==="SIGNED_OUT"&&realAccount){++accountLoadSeq;realAccount=null;realDirectorRoles=[];realApplications=[];realDraftWorkspace=null;if(entryMode==="account"||entryMode==="apply")showEntry("landing");}
  });
  return client.auth.getSession();
 }).then(({data,error})=>{

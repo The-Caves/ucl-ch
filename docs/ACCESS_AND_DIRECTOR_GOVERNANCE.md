@@ -40,3 +40,6 @@ A private club or league can also have organizational directors (operating a clu
 Updated browser tests cover landing actions, signup/signin/password-reset screens, anonymous browsing, return-to-landing navigation, and preserved local demo flows. Static tests check the migration, RLS and UI mode guardrails. Real multi-user Supabase RLS and cross-device tests remain a later deployment gate.
 
 The implementation is intended as a staging milestone to demo layout and controlled applications; it is not a nationwide production launch.
+
+## Follow-up: authorized draft events
+The staging event command and authenticated draft workspace have now been added. This is draft-only creation requiring BOTH current league appointment and active organization management; tournament and score writes remain disabled. See [Authorized League Event Drafts](AUTHORIZED_LEAGUE_EVENT_DRAFTS.md) for current verification and remaining gates.
