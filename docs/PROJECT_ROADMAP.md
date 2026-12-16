@@ -149,3 +149,13 @@ See [Board Device Health](BOARD_DEVICE_HEALTH.md). Browser-only telemetry does *
 - [ ] Prepare seeded fictional demo organization only after authentication and tenant isolation are proven.
 
 See [Staging Database Foundation](STAGING_DATABASE_FOUNDATION.md).
+
+## Shared tournament database foundation deployed (2026-12-16)
+- [x] Verified existing isolated UCL project and applied provider migration `20261216192852_tournament_foundation` (eight persistent operational tables, composite tenant FKs, manager-only reads, no browser writes).
+- [x] Live staging catalog verification: 39/39 passed. Supabase checks complete, no warnings/critical issues. Round ledger constraints and prior missing FK indexes added.
+- [x] Expanded read-only staging smoke runner for operational table visibility, pinned UCL project and optional two-tenant fixture checks.
+- [ ] Create actual isolated Auth accounts and two fictional organization/event fixtures, verify JWT role boundaries and configure protected GitHub staging credentials.
+- [ ] Implement trusted transactional score/assignment APIs, tablet pairing, bracket advancement/corrections and spectator-safe snapshots/realtime.
+- [ ] Validate independent director laptop, scoring tablet and spectator phone. Browser-local demo unchanged.
+
+See [Staging Tournament Foundation](STAGING_TOURNAMENT_FOUNDATION.md). Applied staging schema is not proof of cross-device scoring.
