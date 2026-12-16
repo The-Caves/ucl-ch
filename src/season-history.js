@@ -3,6 +3,11 @@ import {scorecard} from "./scorecard.js";
 
 // Seeded fictional competition history for the browser-only demonstration.
 export const HISTORY_VERSION=1;
+// Explicit fictional competition classifications, not inferred from tournament names.
+// Existing demo histories can acquire these labels without replacing their scored matches.
+export const DEMO_HISTORY_TIERS=Object.freeze(Object.fromEntries(
+ ["local","regional","local","regional","local","national","regional","state","local","state"].map((tier,i)=>["ucl-history-"+(i+1),tier])
+));
 const events=[
  ["Queen City Winter Classic","Charlotte, NC","The Toss House","2026-01-24","Singles"],
  ["Triangle Winter Throwdown","Raleigh, NC","Triangle Bag Co.","2026-02-21","Doubles"],
@@ -26,7 +31,7 @@ export function seedTournamentHistory(){
  const result={events:[],matches:[],scorecards:[]};
  events.forEach(([name,city,venue,date,format],index)=>{
   const id="ucl-history-"+(index+1),ids=format==="Doubles"?[[1,3],[2,4],[5,6],[7,8]]:[1,2,3,4,5,6,7,8];
-  result.events.push({id,name,city,venue,date,status:"Completed",format,ids,registeredIds:[1],fictional:true});
+  result.events.push({id,name,city,venue,date,status:"Completed",format,ids,registeredIds:[1],fictional:true,eventTier:DEMO_HISTORY_TIERS[id]});
   let bracket=makeDoubleElimination(ids,id);
   const rng=random(86413+index*1009);
   for(let step=0;step<40;step++){
@@ -51,3 +56,4 @@ export function seedTournamentHistory(){
  });
  return result;
 }
+
