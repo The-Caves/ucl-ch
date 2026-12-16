@@ -3,7 +3,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test tests/*.test.js"
+    "test": "node --test tests/*.test.js",
+    "qa:simulate": "node scripts/qa-simulate.mjs",
+    "qa:browser": "playwright test --config=playwright.config.mjs"
   },
   "version": "0.1.0"
 }

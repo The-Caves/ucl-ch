@@ -1,0 +1,60 @@
+name: UCL Multi-Persona QA
+on:
+  workflow_dispatch:
+  pull_request:
+  schedule:
+    - cron: "30 12 * * 1"
+permissions:
+  contents: read
+concurrency:
+  group: ucl-multi-persona-qa-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  tournament-simulation:
+    name: Simulated tournaments across five formats
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Existing regressions plus QA harness smoke
+        run: npm test
+      - name: 60 deterministic event simulations
+        run: node scripts/qa-simulate.mjs
+      - name: Upload simulation data
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa-tournament-simulation
+          path: qa-reports/simulation.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+  browser-personas:
+    name: Player, Director, Spectator, UX browser journeys
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install pinned browser test runner in ephemeral CI
+        run: npm install --no-save --package-lock=false @playwright/test@1.66.0
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Exercise desktop and mobile on localhost
+        run: npx playwright test --config=playwright.config.mjs
+        env:
+          CI: "true"
+      - name: Upload screenshots, traces and reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa-browser-personas
+          path: qa-reports/
+          if-no-files-found: ignore
+          retention-days: 14
