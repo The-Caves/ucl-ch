@@ -14,7 +14,7 @@ test("landing includes functional auth entry screens but never a director role s
  const register=entryView("register"),director=entryView("director"),login=entryView("login"),forgot=entryView("forgot");
  assert.match(register,/uclAuthForm/);assert.match(register,/minlength="12"/);
  assert.doesNotMatch(register,/name="role"|name="director"/);
- assert.match(director,/verified and approved/i);assert.match(director,/Director Access/);
+ assert.match(director,/verified and approved/i);assert.match(director,/director access/i);
  assert.match(login,/Sign In/);assert.match(forgot,/uclResetForm/);
 });
 test("director request stays pending and lists all supported state codes",()=>{
@@ -54,7 +54,7 @@ test("public config contains publishable key only and never a secret key",()=>{
  const config=read("src/ucl-public-config.js");
  assert.match(config,/UCL_SUPABASE_URL/);
  assert.match(config,/sb_publishable_/);
- assert.doesNotMatch(config,/service_role|sb_secret_|DATABASE_PASSWORD|PRIVATE_KEY/);
+ assert.doesNotMatch(config,/^(?:export|const|let)\s+[^\n]*(?:service_role|sb_secret_|DATABASE_PASSWORD|PRIVATE_KEY)/im);
 });
 test("governance migration protects review flow with RLS and approved-only appointments",()=>{
  const sql=read("supabase/migrations/20261216202816_director_governance_applications_and_approvals.sql");

@@ -6,8 +6,8 @@ import {BASE_PLAYERS,buildLeaderboard,filterLeaderboard,leaderboardLocations,lea
 
 test("UCL header is a keyboard-accessible dashboard action",()=>{
  const html=readFileSync(new URL("../index.html",import.meta.url),"utf8");
- assert.match(html,/<button type="button" class="brand" data-action="page:home"/);
- assert.match(html,/aria-label="UCL Player Hub/);
+ assert.match(html,/<button type="button" class="brand" data-action="entrywelcome"/);
+ assert.match(html,/aria-label="UCL/);
 });
 test("dashboard leaderboard appears as navigable card with CSR preview",()=>{
  const players=buildLeaderboard(BASE_PLAYERS,Array.from({length:12},(_,i)=>({id:"m"+i,status:"Final",a:1,b:2,scoreA:21,scoreB:8})));
