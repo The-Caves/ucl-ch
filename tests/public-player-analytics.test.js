@@ -13,11 +13,49 @@ test("statistics exclude live matches and partner's rounds; format and opponent 
  assert.equal(all.opponents.find(o=>o.name==="Alex").games,2);
  assert.equal(all.checkpoints.at(-1).winPct,50);
  const h=renderAnalytics(all,{opponentQuery:"Morgan"});
- assert.match(h,/Throwing Performance/);assert.match(h,/Morgan/);assert.doesNotMatch(h,/Alex/);
+ assert.match(h,/Bag Distribution/);const head=h.split("Head-to-Head")[1].split("Doubles Partners")[0];assert.match(head,/Morgan/);assert.doesNotMatch(head,/Alex/);
  assert.match(h,/Performance Progression/);assert.match(h,/statsformat:singles/);
 });
 test("date formatting is timezone-independent and paging clamps input",()=>{
  assert.equal(formatLeagueDate("2026-12-16"),"12/16/2026");
  assert.equal(paginateResults([1,2,3],99,2).current,2);
  assert.deepEqual(paginateResults([1,2,3],2,2).rows,[3]);
+});
+
+const eventById=id=>({e1:{name:"January Singles",date:"2026-01-01",venue:"Toss Hall",city:"Charlotte, NC",eventTier:"local"},e2:{name:"February Doubles",date:"2026-02-01",venue:"Toss Hall",city:"Raleigh, NC",eventTier:"national"}}[id]);
+const args={playerId:1,players,matches,scorecards,eventById};
+test("scope filters and comparison groups reconcile to individual recorded rounds",()=>{
+ const a=playerAnalytics(args);
+ assert.equal(a.groups.venue.length,2,"same venue name in different cities must remain separate");
+ assert.deepEqual(a.groups.month.map(x=>[x.id,x.ppr]),[["2026-01",7],["2026-02",5]]);
+ assert.deepEqual(a.groups.tier.map(x=>x.id),["local","national"]);
+ assert.equal(a.groups.partner[0].name,"Taylor");
+ const b=playerAnalytics({...args,filters:{tier:"national",opponent:"4",year:"2026"}});
+ assert.equal(b.totals.games,1);assert.equal(b.totals.ppr,5);
+ assert.equal(b.totals.dpr,-4);assert.equal(b.totalBags,4);
+ assert.equal(b.groups.tournament[0].name,"February Doubles");
+ assert.deepEqual(b.careerRatings,a.careerRatings);
+ assert.equal(playerAnalytics({...args,filters:{month:"2026-02",tier:"local"}}).totals.games,0);
+ assert.equal(playerAnalytics({...args,filters:{venue:"Toss Hall · Charlotte, NC"}}).totals.games,1);
+});
+test("round quality, distributions, and missing data are not fabricated",()=>{
+ const a=playerAnalytics({...args,scorecards:[...scorecards,{matchId:"s1",a:1,b:2,aIn:null,aOn:0,bIn:0,bOn:0},{matchId:"s1",a:1,b:2,aIn:5,aOn:0,bIn:0,bOn:0}]});
+ assert.equal(a.totals.rounds,2);assert.equal(a.totals.distribution[7],1);assert.equal(a.totals.distribution[5],1);
+ assert.equal(a.totals.consistency,1);assert.equal(a.totals.roundWin,1);assert.equal(a.totals.roundLoss,1);
+ const empty=playerAnalytics({...args,filters:{year:"2025"}});
+ assert.equal(empty.totals.ppr,null);assert.equal(empty.totalBags,0);assert.match(renderAnalytics(empty),/No recorded matches for this selection/);
+ const missing=playerAnalytics({...args,eventById:()=>null});assert.equal(missing.groups.tier[0].id,"unknown");
+});
+test("career CSR is invariant to context filters and uses qualified career results",()=>{
+ const ms=Array.from({length:12},(_,i)=>({...matches[0],id:"s"+i,eventId:i<6?"e1":"e2"}));
+ const all=playerAnalytics({...args,matches:ms,format:"singles"});
+ const filtered=playerAnalytics({...args,matches:ms,format:"singles",filters:{tier:"local"}});
+ assert.equal(filtered.totals.games,6);assert.equal(all.totals.games,12);
+ assert.ok(Number.isFinite(all.careerRatings.singles));
+ assert.deepEqual(filtered.careerRatings,all.careerRatings);assert.deepEqual(filtered.careerCheckpoints,all.careerCheckpoints);
+});
+test("dashboard controls are escaped, with bounded comparison chart and selectable metrics",()=>{
+ const a=playerAnalytics(args),html=renderAnalytics(a,{groupBy:"tier",groupMetric:"winPct",groupSort:"name"});
+ assert.match(html,/id="statsFilterTier"/);assert.match(html,/id="statsGroupBy"/);assert.match(html,/id="statsTrendMetric"/);assert.match(html,/data-action="statsopponent:2"/);
+ assert.match(html,/Local/);assert.match(html,/National/);
 });
