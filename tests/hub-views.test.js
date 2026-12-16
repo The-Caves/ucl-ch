@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {renderPlayersHome,renderDeepPlayer,renderEventDirectory,renderEventOverview,renderEventScores} from "../src/hub-views.js";
+import {renderPlayersHome,renderPublicPlayerSearch,renderDeepPlayer,renderPlayerHistory,filterPlayerHistory,renderEventDirectory,renderEventOverview,renderEventScores} from "../src/hub-views.js";
 test("player dashboard can search follow and view profiles",()=>{
  const p={id:1,name:"Jordan Matthews",city:"Charlotte",state:"NC",games:22,activeEvents:2,ppr:7.5,singles:{qualified:true,csr:1750},doubles:{qualified:false}};
  const h=renderPlayersHome({players:[p],query:"Jordan",tab:"discover",following:[]});
@@ -27,4 +27,23 @@ test("event-wide scores have independently expandable sections and actionable ma
  assert.equal((h.match(/<details /g)||[]).length,2);
  assert.match(h,/data-action="match:m1"/);assert.match(h,/data-action="match:m2"/);
  assert.match(h,/eventScoresSearch/);assert.match(h,/LIVE/);assert.match(h,/FINAL/);
+});
+
+
+test("public player discovery filters name, state and dependent city",()=>{
+ const players=[{id:1,name:"Martin Lee",city:"Raleigh",state:"NC"},{id:2,name:"Martin Lee",city:"Columbia",state:"SC"}];
+ const h=renderPublicPlayerSearch({players,query:"Martin",state:"NC",city:"Raleigh"});
+ assert.match(h,/playerdetail:1/);assert.doesNotMatch(h,/playerdetail:2/);
+ assert.match(renderPublicPlayerSearch({players}),/id="publicPlayerCity" disabled/);
+});
+test("public profile limits completed event previews and history supports searches and pagination",()=>{
+ const player={id:1,name:"Martin Lee",city:"Raleigh",state:"NC"},metrics={ppr:6,wins:10,losses:2,games:12,rounds:100,fours:4};
+ const events=Array.from({length:12},(_,i)=>({parent:{id:"event-"+i,name:"Event "+i,city:"Raleigh"},tournaments:[{name:"Singles"}],status:"Completed"}));
+ const history=Array.from({length:12},(_,i)=>({id:"match-"+i,name:"Singles",eventName:"Event "+i,players:"Martin vs Player "+i,score:"21–10"}));
+ const profile=renderDeepPlayer({player,metrics,events,history:history.slice(0,5),publicView:true});
+ assert.equal((profile.match(/data-action="eventgroup:/g)||[]).length,3);
+ assert.match(profile,/playerhistory:events/);assert.match(profile,/playerhistory:matches/);assert.match(profile,/playerhistory:stats/);
+ assert.match(renderPlayerHistory({player,kind:"events",events,metrics,page:2}),/Page 2 of 2/);
+ assert.equal(filterPlayerHistory(history,"Player 11","matches").length,1);
+ assert.match(renderPlayerHistory({player,kind:"stats",metrics}),/Opponent PPR/);
 });

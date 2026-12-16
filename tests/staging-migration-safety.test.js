@@ -29,3 +29,11 @@ test("privileged authorization functions are out of the exposed public schema",(
  assert.match(sql,/revoke all on function public\.get_my_access\(\) from public, anon, authenticated;/);
  assert.match(sql,/grant execute on function public\.get_my_access\(\) to authenticated;/);
 });
+
+test("structured names and director contact fields preserve existing UUIDs and privacy",()=>{
+ const sql=read("supabase/migrations/20261216214626_structured_registration_and_director_details.sql");
+ assert.match(sql,/add column first_name text/);assert.match(sql,/add column last_name text/);
+ assert.match(sql,/new\.id, case when char_length\(candidate\)/);
+ assert.match(sql,/alter table public\.director_applications/);assert.match(sql,/add column venue_address text/);
+ assert.doesNotMatch(sql,/grant select.*to anon|grant update.*director_applications|insert into app_private\.director_appointments/i);
+});
