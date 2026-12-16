@@ -1,0 +1,157 @@
+
+/* Public navigation, spectator discovery and equipment catalog. Scoped to avoid scoring UI changes. */
+.top .avatar[hidden],.top .public-menu-toggle[hidden]{display:none!important}
+.public-menu-toggle{border:1px solid #49627b;border-radius:9px;background:#24415e;color:white;min-width:44px;height:44px;display:grid;place-items:center;padding:7px;flex:none}
+body.entry-browser .topin{display:flex;align-items:center;gap:16px;flex-wrap:nowrap;padding:12px 24px;max-width:1280px}
+body.entry-browser .top .brand{background:none;border:0;padding:0;flex:none}
+body.entry-browser .top .brandname{display:inline}
+body.entry-browser .top .homeicon{display:grid;width:40px;height:40px;min-width:40px}
+body.entry-browser .top .account{min-height:42px;padding:8px 16px;border-radius:9px;border:1px solid #708ba4;white-space:nowrap;flex:none;justify-content:center}
+body.entry-browser .top .accountlabel{display:inline;color:#fff;font-size:13px;font-weight:750;white-space:nowrap}
+body.entry-browser .top #nav{display:flex!important;align-items:center;gap:8px;flex:1 1 auto;width:auto;max-width:none;overflow:visible;border:0;justify-content:center;order:0}
+body.entry-browser .top #nav>button{padding:12px 11px;white-space:nowrap;font-size:14px;font-weight:700;min-height:44px}
+body.entry-browser .top #nav>button.active{background:#284c70;color:#fff}
+body.entry-browser .top .public-menu-toggle{display:none}
+.equipment-menu{position:relative;min-width:0;align-self:stretch}
+.equipment-menu summary{list-style:none;display:flex;align-items:center;justify-content:center;gap:5px;font-size:14px;font-weight:700;min-height:44px;padding:10px 12px;border-radius:8px;cursor:pointer;color:#d7e4f1;white-space:nowrap}
+.equipment-menu summary::-webkit-details-marker{display:none}
+.equipment-menu[open] summary,.equipment-menu.current summary{background:#284c70;color:white}
+.equipment-menu summary:focus-visible,.public-menu-toggle:focus-visible,.public-link:focus-visible,.equipment-action:focus-visible,.public-filters button:focus-visible{outline:3px solid #4da0da;outline-offset:3px}
+.equipment-menu-items{position:absolute;right:0;top:calc(100% + 5px);min-width:165px;padding:7px;display:grid;gap:3px;border:1px solid #426383;border-radius:10px;box-shadow:0 10px 24px #142d4740;background:#102c4b;z-index:45}
+.equipment-menu:not([open]) .equipment-menu-items{display:none}
+.equipment-menu-items button{width:100%;text-align:left;min-height:44px;font-size:14px}
+.equipment-menu-items button:hover{background:#284c70;color:white}
+body.entry-demo:not(.in-tournament) .top #nav{grid-template-columns:repeat(5,minmax(0,1fr))}
+body.entry-browser:not(.in-tournament) .wrap{max-width:1220px;padding:24px 28px 64px}
+.public-preview-note{display:flex;align-items:center;gap:8px;margin:0 0 22px;color:#596e83;font-size:12px;line-height:1.45}
+.public-preview-dot{height:7px;width:7px;border-radius:50%;background:#c58a42;flex:none}
+.spectator-shell,.equipment-shell{--catalog-navy:#102c4b;--catalog-red:#b8102c;--catalog-muted:#597086;--catalog-border:#d9e3ed;max-width:1120px;margin:0 auto;color:#142d47}
+.spectator-heading,.equipment-heading{margin:0 0 26px}
+.spectator-heading h1,.equipment-heading h1{font-size:clamp(30px,4vw,43px);line-height:1.13;letter-spacing:-.035em;color:#102c4b;margin:0 0 9px}
+.spectator-heading p,.equipment-heading p{margin:0;max-width:650px;color:#597086;font-size:15px;line-height:1.55}
+.spectator-heading{padding:24px 25px;background:#fff;border:1px solid var(--catalog-border);border-radius:14px}
+.spectator-shortcuts{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:20px}
+.public-link,.equipment-action{border:1px solid #b9cbdc;background:#fff;color:#173d5f;border-radius:8px;min-height:44px;padding:10px 14px;font-size:13px;font-weight:760;white-space:nowrap}
+.public-link.primary,.equipment-action.primary{background:var(--company-accent,#102c4b);border-color:var(--company-accent,#102c4b);color:#fff}
+.public-link:hover,.equipment-action:hover{border-color:#175d99;filter:brightness(.96)}
+.public-link.text,.equipment-action.back{background:none;border:0;color:#185782;padding:7px 0;text-align:left;white-space:normal}
+.public-link.text:hover,.equipment-action.back:hover{color:#a9142e;text-decoration:underline}
+.public-back{margin-bottom:13px}
+.public-list-section{margin:28px 0}
+.public-section-heading{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:0 0 12px}
+.public-section-heading h2{font-size:22px;color:#102c4b;margin:0}
+.public-event-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.public-event-card{border:1px solid var(--catalog-border);border-radius:13px;padding:18px;min-width:0;background:#fff;display:flex;flex-direction:column;box-shadow:0 3px 12px #0e293b06}
+.public-event-meta{display:flex;align-items:center;justify-content:space-between;gap:7px;flex-wrap:wrap;color:#63798d;font-size:11px;font-weight:650;margin-bottom:14px}
+.public-event-status{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:850;border-radius:5px;padding:4px 7px;background:#eaf0f7;color:#33546f}
+.public-event-status.live{background:#dcf6e9;color:#1b6943}
+.public-event-status.upcoming{background:#e8effb;color:#265b97}
+.public-event-status.final{background:#eef1f4;color:#536270}
+.public-event-status .live-dot{width:7px;height:7px;background:#25a365;border-radius:50%}
+.public-event-card h3{font-size:17px;letter-spacing:-.01em;line-height:1.25;margin:0 0 7px;color:#142d47;overflow-wrap:anywhere}
+.public-event-card p{font-size:13px;line-height:1.5;margin:0 0 20px;color:#597086;overflow-wrap:anywhere}
+.public-event-bottom{display:flex;align-items:center;justify-content:space-between;gap:9px;margin-top:auto;padding-top:12px;border-top:1px solid #e7edf3;flex-wrap:wrap}
+.public-event-bottom>span{font-size:12px;color:#667f94}
+.public-event-bottom .public-link{min-height:40px;font-size:12px;flex:none}
+.public-empty{border:1px solid #d9e3ed;background:#fff;border-radius:10px;padding:18px;color:#52697f;font-size:14px}
+.public-directory{padding:0}
+.public-search,.equipment-search{display:grid;gap:8px;font-size:13px;font-weight:800;color:#244561;max-width:500px}
+.public-search input,.equipment-search input{width:100%;min-width:0;min-height:46px;border-radius:9px;border:1px solid #bdccdb;padding:12px 14px;background:#fff;color:#193e60;font-size:15px;font-weight:550}
+.public-search input:focus,.equipment-search input:focus{outline:2px solid #1768a5;outline-offset:2px}
+.public-filters{display:flex;gap:8px;flex-wrap:wrap;margin:18px 0 12px}
+.public-filters button{border:1px solid #c6d5e2;border-radius:8px;background:white;color:#284c68;min-height:42px;padding:9px 15px;font-size:13px;font-weight:750}
+.public-filters button.active{background:#102c4b;border-color:#102c4b;color:#fff}
+.public-result-count{font-size:13px;color:#557086;margin:12px 0}
+.public-tournament-tabs{display:flex;align-items:stretch;gap:8px;margin:0 0 14px;overflow-x:auto}
+.public-tournament-tabs button{background:white;border:1px solid #ccd8e4;min-height:42px;border-radius:8px;padding:10px 13px;font-weight:750;white-space:nowrap;color:#1a476c}
+.public-tournament-tabs button[aria-pressed=true]{background:#102c4b;color:#fff;border-color:#102c4b}
+.public-tournament-title{font-size:26px;color:#142d47;margin:0 0 12px}
+body.entry-browser.in-tournament .wrap{max-width:1280px;padding:18px 20px 50px}
+body.entry-browser.in-tournament .top #nav{grid-template-columns:none}
+.equipment-shell{--company-accent:#102c4b;--company-light:#eef3f8}
+.equipment-preview-note{background:#fff9ed;border:1px solid #e9d4ab;border-left:4px solid #b58037;color:#6d532d;font-size:13px;padding:12px 14px;line-height:1.55;border-radius:8px;margin:0 0 22px}
+.equipment-preview-note strong{color:#654413}
+.equipment-search{margin-bottom:22px}
+.equipment-company-grid,.equipment-product-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+.equipment-company-card,.equipment-bag-card,.equipment-board-card{border:1px solid #d7e2ec;border-radius:14px;background:#fff;overflow:hidden;min-width:0;box-shadow:0 3px 12px #0e293b08}
+.equipment-company-body,.equipment-bag-body{padding:19px}
+.equipment-product-photo,.equipment-board-card figure{margin:0;background:#f1f2f2;position:relative}
+.equipment-product-photo img{display:block;width:100%;height:auto;aspect-ratio:3/2;object-fit:cover}
+.equipment-product-photo figcaption,.equipment-board-card figcaption{padding:8px 13px;color:#596e80;font-size:11px;background:#f3f5f7;text-align:center}
+.equipment-company-body h2,.equipment-bag-body h2,.equipment-board-details h2{font-size:21px;letter-spacing:-.02em;margin:0 0 8px;color:#142d47}
+.equipment-company-body p,.equipment-bag-body p,.equipment-board-details p{color:#587187;font-size:14px;line-height:1.55;margin:0 0 18px}
+.equipment-company-footer{display:flex;align-items:center;justify-content:space-between;gap:9px;flex-wrap:wrap;border-top:1px solid #e3e9ef;padding-top:14px}
+.equipment-company-footer span{font-size:12px;color:#587187}
+.equipment-company-footer .equipment-action{min-height:42px}
+.equipment-brand-heading{margin:12px 0 18px;background:var(--company-light);border-left:5px solid var(--company-accent);padding:22px 24px;border-radius:12px}
+.equipment-brand-heading h1{color:var(--company-accent);font-size:clamp(27px,3.6vw,40px);letter-spacing:-.035em;line-height:1.1;margin:0 0 10px}
+.equipment-brand-heading p{color:#465d69;margin:0;line-height:1.6}
+.equipment-brand-page .equipment-product-grid{grid-template-columns:repeat(2,minmax(0,1fr));max-width:920px}
+.equipment-bag-label{font-size:11px;color:#805b2e;font-weight:750;margin-bottom:10px}
+.equipment-speed-panel{padding:14px;background:var(--company-light);border-radius:10px;margin:17px 0}
+.equipment-speed-panel h3{font-size:12px;font-weight:850;color:#324b5d;margin:0 0 13px}
+.equipment-speed+.equipment-speed{margin-top:12px}
+.equipment-speed>div:first-child{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:7px;color:#36505f;font-size:13px}
+.equipment-speed strong{font-size:23px;line-height:1;color:var(--company-accent)}
+.equipment-speed strong small{font-size:12px;color:#607888;margin-left:2px}
+.equipment-speed-track{height:7px;background:#dce4e6;border-radius:30px;overflow:hidden}
+.equipment-speed-track span{display:block;height:100%;background:var(--company-accent);border-radius:30px}
+.equipment-speed-track span.slow{opacity:.65}
+.equipment-specs{margin:0;display:grid;gap:0}
+.equipment-specs>div{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;align-items:baseline;border-bottom:1px solid #e4ecf2;padding:11px 0;font-size:13px}
+.equipment-specs>div:last-child{border-bottom:0}
+.equipment-specs dt{color:#63798b}
+.equipment-specs dd{margin:0;color:#142d47;font-weight:700;text-align:right;overflow-wrap:anywhere}
+.equipment-catalog-footnote{font-size:12px;max-width:760px;color:#627a8e;margin-top:20px}
+.equipment-board-card{display:grid;grid-template-columns:minmax(0,1.12fr) minmax(0,1fr);align-items:start}
+.equipment-board-card img{width:100%;height:auto;display:block;aspect-ratio:3/2;object-fit:cover}
+.equipment-board-details{padding:24px}
+@media(max-width:1000px){
+ .public-event-grid,.equipment-company-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ body.entry-browser .topin{gap:10px;padding:10px 17px}
+ body.entry-browser .top #nav>button{font-size:13px;padding:9px}
+ body.entry-browser .top .brandname{display:none}
+}
+@media(max-width:780px){
+ body.entry-browser .topin{flex-wrap:wrap;justify-content:flex-end;gap:10px;padding:9px 14px}
+ body.entry-browser .top .brand{margin-right:auto}
+ body.entry-browser .top .brandname{display:inline}
+ body.entry-browser .top .public-menu-toggle{display:grid;order:4}
+ body.entry-browser .top .homeicon{order:2;width:40px;height:40px;min-width:40px}
+ body.entry-browser .top .account{order:3;min-height:42px;padding:8px 12px}
+ body.entry-browser .top #nav{display:none!important;order:5;width:100%;flex:0 0 100%;border-top:1px solid #426383;padding-top:10px;gap:5px}
+ body.entry-browser.public-menu-open .top #nav{display:flex!important;flex-direction:column;align-items:stretch}
+ body.entry-browser .top #nav>button,.equipment-menu summary{min-height:44px;justify-content:flex-start;text-align:left;padding:11px 14px}
+ body.entry-browser .top .equipment-menu summary{justify-content:space-between}
+ body.entry-browser .top .equipment-menu-items{position:static;background:#193a59;border:0;box-shadow:none;padding:3px 8px 6px 15px;min-width:0;margin:4px 0}
+ body.entry-browser:not(.in-tournament) .wrap{padding:18px 15px 50px}
+ body.entry-demo:not(.in-tournament) .top #nav{grid-template-columns:repeat(4,minmax(0,1fr))}
+ body.entry-demo:not(.in-tournament) .equipment-menu{grid-column:1/-1}
+ body.entry-demo .equipment-menu summary{justify-content:center}
+ body.entry-demo .equipment-menu-items{left:0;right:auto;min-width:150px}
+ .equipment-board-card{grid-template-columns:1fr}
+}
+@media(max-width:520px){
+ body.entry-browser .top .brandname{display:none}
+ body.entry-browser .topin{gap:9px;padding:9px 12px}
+ body.entry-browser .top .brandword{font-size:24px}
+ body.entry-browser .top .accountlabel{font-size:13px}
+ body.entry-browser .top .account .avatar{display:none}
+ .public-preview-note{font-size:11px;margin-bottom:17px}
+ .spectator-heading{padding:19px 17px;margin-bottom:22px}
+ .spectator-heading h1,.equipment-heading h1{font-size:31px}
+ .spectator-heading p,.equipment-heading p{font-size:14px}
+ .spectator-shortcuts{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+ .spectator-shortcuts .public-link{font-size:12px;padding:10px 7px}
+ .public-section-heading h2{font-size:19px}
+ .public-event-grid,.equipment-company-grid,.equipment-brand-page .equipment-product-grid{grid-template-columns:1fr;gap:12px}
+ .public-event-card{padding:15px}
+ .public-event-card h3{font-size:17px}
+ .public-list-section{margin:20px 0}
+ .public-filters{gap:6px}
+ .public-filters button{padding:8px 11px}
+ .equipment-company-body,.equipment-bag-body,.equipment-board-details{padding:16px}
+ .equipment-brand-heading{padding:18px}
+ .equipment-board-card figcaption{font-size:11px}
+ .equipment-preview-note{font-size:12px}
+}

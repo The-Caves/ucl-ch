@@ -13,7 +13,7 @@ test("parent event scores are reachable from any tournament bracket",()=>{
  const app=src("src/app.js");
  assert.match(app,/parentForTournament\(state,e\.id\)/);
  assert.match(app,/All Event Scores/);
- assert.match(app,/action==="tournamenttab"\)\{if\(value==="scores"\)/);
+ assert.match(app,/action==="tournamenttab"\)\{if\(value==="scores"&&!isPublicView\(\)\)/);
  assert.match(app,/page==="eventgroup"\?eventGroupPage\(\)/);
 });
 test("bracket has dedicated full viewport canvas and preserved scroll controls",()=>{
