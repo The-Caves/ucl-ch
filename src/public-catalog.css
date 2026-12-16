@@ -241,3 +241,114 @@ body.entry-browser .leaderboard-metrics{margin-top:8px;margin-bottom:20px}
 body.entry-browser .hub-player-detail .hub-profile-heading{justify-content:center;text-align:center}
 body.entry-browser .hub-player-detail .hub-profile-heading>div{width:100%}
 body.entry-browser .leaderboard-page>.eyebrow{display:none}
+
+/* UCL competition palette: strong navy surfaces, red accents, warm-white cards. */
+body.entry-browser,body.entry-demo:not(.in-tournament){background:#edf2f7}
+body.entry-browser{--ucl-ink:#102c4b;--ucl-accent:#b91c3c;--ucl-blue:#204e77;--ucl-border:#c9d7e4;--ucl-surface:#f8fafc}
+body.entry-browser .top .equipment-menu summary:hover,body.entry-browser .top .equipment-menu[open] summary{background:#24415e;color:white}
+body.entry-browser .top .equipment-menu summary:focus-visible{outline:2px solid #ef6079;outline-offset:-2px}
+body.entry-browser .top .equipment-menu-items button:hover{background:#284c70}
+.public-demo-footer{justify-content:center;text-align:center;margin:36px auto 0;padding:12px 0 0;border-top:1px solid #d2dde8;font-size:11px;color:#63768a}
+.discovery-heading,.equipment-heading,.history-heading,.leaderboard-page>h1,body.entry-browser .hub-profile-heading,.hub-event-page>h1{background:linear-gradient(115deg,#102c4b,#1e4b72);color:#fff;border:0;border-bottom:4px solid #be2545;border-radius:12px;padding:26px 22px;box-shadow:0 6px 14px #183a5920}
+.discovery-heading h1,.equipment-heading h1,.history-heading h1,body.entry-browser .hub-profile-heading h1,.hub-event-page>h1{color:#fff}
+.discovery-heading h1{margin-bottom:16px}
+.discovery-toggle,.analytics-format{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;background:#0e2540;border:1px solid #4e6d8b;padding:5px;border-radius:10px;max-width:440px;margin:0 auto}
+.discovery-toggle button,.analytics-format button{background:transparent;color:#e2ecf7;border:0;border-radius:7px;font-weight:800;font-size:15px;min-height:44px}
+.discovery-toggle button[aria-pressed=true],.analytics-format button[aria-pressed=true]{background:#b91c3c;color:white;box-shadow:0 2px 6px #0002}
+.discovery-filter-panel{border:1px solid #c8d6e4;border-top:3px solid #254d72;box-shadow:0 3px 10px #142d4709}
+.discovery-section{border:1px solid #c9d8e7;background:#e2eaf2;border-radius:12px;padding:0 14px 14px;overflow:hidden}
+.discovery-section>.public-section-heading{background:#173a5d;color:#fff;margin:0 -14px 14px;padding:13px 16px}
+.discovery-section>.public-section-heading h2,.discovery-section>.public-section-heading>span{color:#fff}
+.public-event-card{border:1px solid #bdccdc;border-left:4px solid #315d87;box-shadow:0 2px 6px #102c4b0e}
+.public-event-card:has(.public-event-status.live){border-left-color:#21935b}
+.public-event-card:has(.public-event-status.final){border-left-color:#697b8e}
+.public-player-list{display:grid;grid-template-columns:1fr;gap:10px}
+.discovery-player-row{border:1px solid #bdcfde;border-left:4px solid #284f76;padding:15px 17px;grid-template-columns:auto minmax(145px,1fr) minmax(260px,1.2fr) auto;box-shadow:0 2px 6px #142d4710}
+.discovery-player-row .hub-player-avatar{background:#173a5d;color:white;border:1px solid #0e2b47}
+.discovery-player-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;text-align:center;border-left:1px solid #d7e1ec;padding-left:15px}
+.discovery-player-stats>div{display:grid;gap:4px}
+.discovery-player-stats strong{font-size:19px;color:#173a5d;font-variant-numeric:tabular-nums}
+.discovery-player-stats small{font-size:11px;font-weight:750}
+.public-link.primary{background:#173a5d;color:#fff;border-color:#173a5d}
+.public-link.primary:hover{background:#b91c3c;border-color:#b91c3c;filter:none}
+.leaderboard-page>h1{color:white;text-align:center;margin-bottom:14px}
+.leaderboard-format-tabs{background:#173a5d;border:1px solid #173a5d;max-width:540px;margin-left:auto;margin-right:auto}
+.leaderboard-format-tabs button{color:#e0eafa;min-height:44px}
+.leaderboard-format-tabs button.selected{background:#b91c3c;color:white}
+.leaderboard-format-tabs.leaderboard-metrics{grid-template-columns:repeat(3,minmax(0,1fr))}
+.leaderboard-sectionhead{background:#173a5d;color:white;border-radius:9px;padding:15px;margin:0 0 12px}
+.leaderboard-sectionhead h2,.leaderboard-sectionhead .section-kicker{color:white}
+.leaderboard-format-chip{color:#173a5d;background:#f2f5f8}
+.leaderboard-more{text-align:center;margin:20px 0}
+.leaderboard-limit{text-align:center;color:#536d84;font-size:13px;padding:10px}
+body.entry-browser .hub-profile-heading p,body.entry-browser .hub-profile-heading .section-kicker{color:#dce9f5}
+.profile-snapshot{padding:18px;border-color:#c3d3e2;border-top:4px solid #173a5d;margin-bottom:18px}
+.profile-snapshot .competition-section-heading{margin-bottom:12px}
+.profile-snapshot-footer{text-align:right;margin-top:16px}
+body.entry-browser .hub-detail-metric{background:#f2f6fb;border-color:#c6d6e4;border-top:3px solid #315d87;box-shadow:0 2px 5px #173a5d09}
+body.entry-browser .hub-detail-metric:nth-child(2n){border-top-color:#ba2141}
+body.entry-browser .hub-profile-events{border-color:#bfcfde;border-top:4px solid #173a5d;box-shadow:0 3px 10px #173a5d0d}
+body.entry-browser .hub-profile-events .competition-section-heading{padding-bottom:10px;border-bottom:1px solid #cfdae5}
+.history-heading{position:relative}
+.history-heading p{color:#dce9f5}
+.history-heading>button{color:#e4edf7}
+.history-heading .profile-history-actions{margin:16px auto 0}
+.history-heading .profile-history-actions .public-link.primary{background:#be2545;border-color:#be2545}
+.analytics-format{grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:20px;background:#173a5d}
+.analytics-panel{margin:18px 0;border:1px solid #c5d4e2;border-radius:13px;background:white;overflow:hidden;padding:0 18px 18px;box-shadow:0 3px 12px #193a5810}
+.analytics-panel-heading{display:flex;justify-content:space-between;align-items:center;gap:10px;background:#173a5d;color:#e3eef9;margin:0 -18px 17px;padding:15px 18px}
+.analytics-panel-heading h2{font-size:20px;color:white;margin:0}
+.analytics-panel-heading span{font-size:12px}
+.analytics-panel .hub-detail-stats{grid-template-columns:repeat(3,minmax(0,1fr));margin:0}
+.analytics-bag-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.analytics-bag{display:grid;justify-items:center;gap:7px;background:#f2f6fa;border:1px solid #c8d6e3;border-radius:9px;padding:13px 8px;color:#173a5d}
+.analytics-bag>span,.analytics-bag>small{font-size:12px;font-weight:700}
+.analytics-bag>strong{font-size:clamp(22px,4vw,36px);font-variant-numeric:tabular-nums}
+.analytics-distribution{display:flex;height:13px;overflow:hidden;border-radius:10px;background:#dfe6ec;margin:14px 0 18px}
+.analytics-distribution .bag-in{background:#173a5d}.analytics-distribution .bag-on{background:#be2545}.analytics-distribution .bag-off{background:#a7b4c2}
+.analytics-chart-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.analytics-chart{border:1px solid #c7d4e2;border-radius:10px;background:#f5f8fb;padding:13px;min-width:0}
+.analytics-chart-head{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:7px}
+.analytics-chart h3{font-size:14px;color:#173a5d;margin:0}
+.analytics-chart strong{font-size:21px;color:#bb2441;font-variant-numeric:tabular-nums}
+.analytics-chart svg{width:100%;height:auto;display:block;margin-top:9px}
+.analytics-chart-axis{display:flex;justify-content:space-between;font-size:11px;color:#657b8e}
+.analytics-note{color:#61768a;font-size:12px;line-height:1.5;margin:14px 0 0}
+.analytics-opponents{display:grid;gap:8px;margin-top:14px}
+.analytics-opponents article{display:grid;grid-template-columns:minmax(120px,1.3fr) repeat(4,minmax(0,1fr));gap:8px;align-items:center;background:#f2f6fa;border:1px solid #cbd9e5;border-radius:8px;padding:12px;color:#173a5d;font-size:13px}
+.analytics-opponents article strong{font-size:14px}
+.equipment-heading p{color:#e2edf7}
+.equipment-brand-page{background:var(--company-light);border:1px solid var(--company-accent);border-radius:16px;padding:20px;box-shadow:0 8px 24px #122f4920}
+.equipment-brand-heading{background:var(--company-accent);color:white;border:0;border-bottom:4px solid #102c4b;padding:34px 20px;margin:0 0 18px}
+.equipment-brand-heading h1,.equipment-brand-heading p{color:white}
+.brand-catalog-kicker,.brand-catalog-count{display:block;color:#ffffffdb;font-size:12px;font-weight:750;margin:0 0 9px}
+.brand-catalog-count{margin:14px 0 0}
+.equipment-brand-page .discovery-filter-panel{border-color:var(--company-accent);border-top-color:var(--company-accent)}
+.equipment-brand-page .equipment-bag-card{border-top:4px solid var(--company-accent)}
+.equipment-brand-page .equipment-bag-card h2{color:var(--company-accent)}
+.equipment-brand-page .equipment-action.back{color:var(--company-accent)}
+.equipment-company-picker h2,.equipment-all-models .public-section-heading{color:#173a5d}
+.equipment-all-models .public-section-heading{background:#173a5d;color:white;padding:13px 16px;border-radius:9px}
+.equipment-all-models .public-section-heading h2,.equipment-all-models .public-section-heading span{color:white}
+@media(max-width:780px){
+ .discovery-heading,.equipment-heading,.history-heading,.leaderboard-page>h1,body.entry-browser .hub-profile-heading{padding:20px 14px}
+ .discovery-player-row{grid-template-columns:auto minmax(0,1fr) auto;gap:10px}
+ .discovery-player-stats{grid-column:1/-1;grid-row:2;border-left:0;border-top:1px solid #d7e1ec;padding:10px 0 0}
+ .discovery-player-row>.public-link{grid-column:3;grid-row:1}
+ .analytics-chart-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .equipment-brand-page{padding:12px}
+}
+@media(max-width:520px){
+ .discovery-heading h1,.equipment-heading h1,.history-heading h1{font-size:29px}
+ .analytics-panel{padding:0 12px 14px}
+ .analytics-panel-heading{margin:0 -12px 14px;padding:13px 12px}
+ .analytics-panel-heading h2{font-size:17px}
+ .analytics-panel-heading span{font-size:10px;text-align:right}
+ .analytics-panel .hub-detail-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .analytics-chart-grid{grid-template-columns:1fr}
+ .analytics-opponents article{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .analytics-opponents article strong{grid-column:1/-1}
+ .analytics-format button{font-size:12px}
+ .analytics-bag-grid{gap:7px}
+ .profile-snapshot-footer{text-align:center}
+}

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
-import {entryView,accountView,directorApplicationView,publicNotice,PUBLIC_ACTIONS,PUBLIC_PAGES,STATES} from "../src/entry-views.js";
+import {entryView,accountView,directorApplicationView,publicNotice,directorPendingView,PUBLIC_ACTIONS,PUBLIC_PAGES,STATES} from "../src/entry-views.js";
 
 const read=path=>readFileSync(new URL("../"+path,import.meta.url),"utf8");
 test("landing offers real sign-in, registration, public spectator and a secondary director entry",()=>{
@@ -36,7 +36,7 @@ test("spectators have only read/navigation actions, not submission or profile mu
  assert.equal(PUBLIC_PAGES.has("director"),false);
  assert.equal(PUBLIC_PAGES.has("practice"),false);
  assert.equal(PUBLIC_PAGES.has("events"),true);
- assert.match(publicNotice(false),/Spectator Preview/);
+ assert.match(publicNotice(false),/Demonstration Data/);assert.doesNotMatch(publicNotice(false),/Spectator Preview/);
 });
 test("app separates real auth state from local demo, with explicit spectator guards",()=>{
  const js=read("src/app.js");
@@ -97,3 +97,18 @@ test("browse uses anonymous navigation rather than demo identity",()=>{
  assert.match(read("index.html"),/class="avatar" hidden><\/span>/);
 });
 
+
+
+test("registration requires city and state; director account explicitly requests a governed role",()=>{
+ const player=entryView("register"),director=entryView("register","",true);
+ for(const view of [player,director]){assert.match(view,/name="city" required/);assert.match(view,/name="state" required/)}
+ assert.match(director,/name="requestedRole" required/);
+ assert.match(director,/name="directorStatement"/);
+ assert.doesNotMatch(player,/requestedRole|directorStatement/);
+});
+test("pending director sees reference and only refresh or signout actions",()=>{
+ const h=directorPendingView({applications:[{mine:true,id:"abc-reference",requested_role:"local",state_code:"NC",status:"pending"}]});
+ assert.match(h,/Director Approval Pending/);assert.match(h,/abc-reference/);
+ assert.match(h,/entryrefresh/);assert.match(h,/entrysignout/);
+ assert.doesNotMatch(h,/page:events|entrybackbrowse|entryapply|entrywelcome/);
+});
