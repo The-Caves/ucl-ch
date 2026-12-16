@@ -27,7 +27,7 @@ function validateProfile(profile){
  }
  return changes;
 }
-export function createProductionAccountService(supabase,{passwordResetRedirectTo}={}){
+export function createProductionAccountService(supabase,{passwordResetRedirectTo,emailConfirmRedirectTo}={}){
  if(!supabase?.auth?.signUp||!supabase?.auth?.getUser||!supabase?.from||!supabase?.rpc)throw Error("A configured Supabase client is required");
  return {
   async signUp({email,password,displayName}){
@@ -36,7 +36,7 @@ export function createProductionAccountService(supabase,{passwordResetRedirectTo
    passwordInput(password);
    if(name.length<2||name.length>NAME_LIMIT)throw Error("Display name must be 2–80 characters");
    const data=expect(await supabase.auth.signUp({
-    email:normalized,password,options:{data:{display_name:name}}
+    email:normalized,password,options:{data:{display_name:name},...(emailConfirmRedirectTo?{emailRedirectTo:emailConfirmRedirectTo}:{})}
    }));
    // An email confirmation may be required; do not claim the user is signed in.
    return {userId:data?.user?.id??null,emailConfirmationRequired:!data?.session};

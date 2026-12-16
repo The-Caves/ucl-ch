@@ -38,3 +38,6 @@ Run locally: `npm test`, `npm run qa:simulate`; for browser tests install `@play
 6. Report findings by role, device/browser, severity, reproduction steps, expected vs actual, screenshot/trace link and whether each is a confirmed bug, product gap, or speculative UX suggestion.
 
 **Release order:** protect scoring integrity and authorization first; then multi-device reliability; then navigation/accessibility and visual polish. The private organization demo should demonstrate the same *committed* round on independent director/tablet/spectator devices before making such a claim.
+
+## Public access and real governance update (2026-12-16)
+The UCL welcome screen now offers sign-in, create account, director application access and **Continue as Spectator**. The public browser uses fictional local events; all registration/director actions are removed or rejected. Tests cover these transitions on mobile and desktop. National, state and local director application/approval logic now lives in staging SQL with RLS; no real test accounts have been created yet. The next QA jobs need real staging identities and a safe, resettable fixture scope, and a dedicated RLS test proving state isolation and no self-approval.

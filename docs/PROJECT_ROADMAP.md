@@ -159,3 +159,14 @@ See [Staging Database Foundation](STAGING_DATABASE_FOUNDATION.md).
 - [ ] Validate independent director laptop, scoring tablet and spectator phone. Browser-local demo unchanged.
 
 See [Staging Tournament Foundation](STAGING_TOURNAMENT_FOUNDATION.md). Applied staging schema is not proof of cross-device scoring.
+
+## Governance and public entry release gate (2026-12-16)
+- [x] Staging-only migration: local/state director application queue, state/national review hierarchy, operator-appointed national roles, one active state director per state, private immutable review audit, and RLS; no browser can self-grant director roles.
+- [x] UCL-branded landing interface with real Supabase sign-in/sign-up/forgot password, unauthenticated spectator entry, and a small director access callout.
+- [x] Isolate existing browser-local interactive demonstration from authenticated staging account workspace; show honest fictional-data disclosure.
+- [ ] Complete real Supabase Auth E2E testing: email confirmation, reset-password callbacks, multiple account roles and state-level permissions; provision staging-only test identities and trusted national director.
+- [ ] Authorize official event writes using BOTH organization membership and applicable approved state/national director appointment, with trusted event/board APIs.
+- [ ] Replace fictional spectator feed with RLS-safe public projections and subscribe to server-owned confirmed scores.
+- [ ] Create independent-device live score demonstration; never claim browser-local demo is live production.
+
+See [Access and Director Governance](ACCESS_AND_DIRECTOR_GOVERNANCE.md).
