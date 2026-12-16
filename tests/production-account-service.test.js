@@ -40,7 +40,7 @@ test("production signup never accepts role or account privileges",async()=>{
  assert.equal(created.emailConfirmationRequired,true);
  const payload=sdk.calls.find(x=>x[0]==="signUp")[1];
  assert.equal(payload.email,"player@example.com");
- assert.deepEqual(payload.options.data,{first_name:"Player",last_name:"One",display_name:"Player One",city:"Raleigh",state:"NC"});
+ assert.deepEqual(payload.options.data,{first_name:"Player",last_name:"One",display_name:"Player One",city:"Raleigh",state:"NC",registration_kind:"player"});
  assert.equal("role" in payload.options.data,false);
  assert.equal(created.userId,"user-1");
 });
@@ -87,3 +87,13 @@ test("session observer gives only user identity, not trusted role claims",()=>{
  assert.ok(sdk.calls.some(x=>x[0]==="unsubscribe"));
 });
 
+
+test("director signup requests local or state review without granting privileges",async()=>{
+ const sdk=mockSupabase(),service=createProductionAccountService(sdk);
+ const base={email:"qa@example.invalid",password:"valid-long-password",confirmPassword:"valid-long-password",firstName:"QA",lastName:"Director",city:"Raleigh",state:"NC",registrationKind:"director",directorStatement:"Fictional tournament experience."};
+ await assert.rejects(service.signUp({...base,requestedRole:"national"}),/director role/);
+ await assert.rejects(service.signUp({...base,requestedRole:"local",city:""}),/city and state/);
+ await service.signUp({...base,requestedRole:"local"});
+ const meta=sdk.calls.find(c=>c[0]==="signUp")[1].options.data;
+ assert.equal(meta.registration_kind,"director");assert.equal(meta.requested_director_role,"local");assert.equal("role" in meta,false);
+});

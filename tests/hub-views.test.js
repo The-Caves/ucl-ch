@@ -47,3 +47,10 @@ test("public profile limits completed event previews and history supports search
  assert.equal(filterPlayerHistory(history,"Player 11","matches").length,1);
  assert.match(renderPlayerHistory({player,kind:"stats",metrics}),/Opponent PPR/);
 });
+
+test("player discovery only renders five results and computes visible metrics",()=>{
+ const players=Array.from({length:50},(_,i)=>({id:i+1,name:"Test "+i,city:"Raleigh",state:"NC"}));
+ let called=0;const h=renderPublicPlayerSearch({players,page:2,metricsFor:()=>{called++;return{csr:1600,ppr:7.5,winPct:80}}});
+ assert.equal((h.match(/class="discovery-player-row"/g)||[]).length,5);assert.equal(called,5);
+ assert.match(h,/50 Players · Showing 6–10/);assert.match(h,/1600/);assert.match(h,/7.50/);
+});

@@ -37,3 +37,11 @@ test("structured names and director contact fields preserve existing UUIDs and p
  assert.match(sql,/alter table public\.director_applications/);assert.match(sql,/add column venue_address text/);
  assert.doesNotMatch(sql,/grant select.*to anon|grant update.*director_applications|insert into app_private\.director_appointments/i);
 });
+test("confirmed director signup is private, requires location, and queues without assigning roles",()=>{
+ const sql=read("supabase/migrations/20261216222512_confirmed_director_signup_workflow.sql");
+ assert.match(sql,/alter table app_private.director_signup_requests enable row level security/);
+ assert.match(sql,/revoke all on app_private.director_signup_requests from public, anon, authenticated/);
+ assert.match(sql,/after update of email_confirmed_at on auth.users/);
+ assert.match(sql,/insert into public.director_applications/);
+ assert.doesNotMatch(sql,/insert into app_private.director_appointments|grant update.*account_kind/);
+});

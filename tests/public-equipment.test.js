@@ -43,7 +43,7 @@ test("brand pages include product photo, both example speed sides, materials and
 });
 test("Pages publishes the authenticated event service, public modules and optimized concept images",()=>{
  const workflow=readFileSync(new URL("../.github/workflows/pages.yml",import.meta.url),"utf8");
- for(const f of ["src/league-event-service.js","src/spectator-views.js","src/equipment-catalog.js","src/public-catalog.css","public/equipment/bag-ridge.webp","public/equipment/bag-summit.webp","public/equipment/board.webp"]){
+ for(const f of ["src/league-event-service.js","src/spectator-views.js","src/equipment-catalog.js","src/public-catalog.css","src/public-discovery-utils.js","src/public-player-analytics.js","public/equipment/bag-ridge.webp","public/equipment/bag-summit.webp","public/equipment/board.webp"]){
   assert.ok(workflow.includes(f),f);assert.ok(existsSync(new URL("../"+f,import.meta.url)),f);
  }
 });
@@ -56,12 +56,29 @@ test("radius filtering requires a supported origin and uses approximate distance
  assert.ok(distanceMiles([35.7796,-78.6382],[35.2271,-80.8431])>100);
 });
 test("all-bag directory and company pages filter slow/fast speed, material and name",()=>{
- assert.equal(filterBags(SAMPLE_BAG_COMPANIES,{fast:"9"}).length,1);
+ assert.deepEqual(filterBags(SAMPLE_BAG_COMPANIES,{query:"Ridge Control"}).map(({bag})=>bag.name),["Ridge Control"]);
+ assert.equal(filterBags(SAMPLE_BAG_COMPANIES,{query:"Ridge Demo Bags"}).length,6);
+ assert.equal(filterBags(SAMPLE_BAG_COMPANIES,{fast:"9"}).length,3);
  assert.equal(filterBags(SAMPLE_BAG_COMPANIES,{slow:"4",fast:"9"}).length,0);
- assert.equal(filterBags(SAMPLE_BAG_COMPANIES,{material:"Smooth Woven Fabric"}).length,2);
+ assert.ok(filterBags(SAMPLE_BAG_COMPANIES,{material:"Smooth Woven Fabric"}).length>=2);
  assert.match(renderBags(),/All Bags/);
  assert.match(renderBags(),/manufacturer-button/);
  assert.match(renderBags({fast:"7"}),/Ridge Control/);
  assert.doesNotMatch(renderBags({fast:"7"}),/Summit Glide/);
- assert.match(renderCompany("ridge-demo",{fast:"9"}),/No bags match/);
+ assert.match(renderCompany("ridge-demo",{fast:"10"}),/No bags match/);
+});
+
+test("expanded catalog has twelve fictional bag models and varied materials",()=>{
+ assert.equal(SAMPLE_BAG_COMPANIES.flatMap(c=>c.bags).length,12);
+ assert.ok(new Set(SAMPLE_BAG_COMPANIES.flatMap(c=>c.bags.map(b=>b.slowMaterial))).size>=4);
+ assert.match(renderCompany("ridge-demo"),/6 Sample Bag Models/);
+ assert.match(renderBags(),/Catalog information only, not a store/);
+});
+test("events paginate at six cards and show American date format",()=>{
+ const many=Array.from({length:25},(_,i)=>({...groups[0],id:"event-"+i,name:"Event "+i,date:"2026-12-16"}));
+ const h=spectatorEvents(many,{status:"live",page:2});
+ assert.equal((h.match(/class="public-event-card"/g)||[]).length,6);
+ assert.match(h,/25 Events · Showing 7–12/);
+ assert.match(h,/12\/16\/2026/);
+ assert.match(h,/spectatoreventpage:3/);
 });

@@ -30,16 +30,21 @@ function validateProfile(profile){
 export function createProductionAccountService(supabase,{passwordResetRedirectTo,emailConfirmRedirectTo}={}){
  if(!supabase?.auth?.signUp||!supabase?.auth?.getUser||!supabase?.from||!supabase?.rpc)throw Error("A configured Supabase client is required");
  return {
-  async signUp({email,password,confirmPassword,firstName,lastName,city="",state=""}){
+  async signUp({email,password,confirmPassword,firstName,lastName,city="",state="",registrationKind="player",requestedRole="",directorStatement=""}){
    const normalized=userEmail(email),first=safeName(firstName),last=safeName(lastName);
    if(!validEmail(normalized))throw Error("Enter a valid email address");
    passwordInput(password);
    if(password!==confirmPassword)throw Error("Passwords must match");
    if(!first||first.length>39||!last||last.length>40)throw Error("Enter your first and last name");
-   const locationCity=safeName(city),locationState=safeName(state);
-   if(locationCity.length>100||locationState.length>100)throw Error("Location is too long");
+   const locationCity=safeName(city),locationState=safeName(state).toUpperCase();
+   if(!locationCity||locationCity.length>100||!["AL","AK","AZ","AR","CA","CO","CT","DE","DC","FL","GA","HI","ID","IL","IN","IA","KS","KY","LA","ME","MD","MA","MI","MN","MS","MO","MT","NE","NV","NH","NJ","NM","NY","NC","ND","OH","OK","OR","PA","RI","SC","SD","TN","TX","UT","VT","VA","WA","WV","WI","WY"].includes(locationState))throw Error("Enter your city and state");
+   if(!["player","director"].includes(registrationKind))throw Error("Invalid registration type");
+   const statement=safeName(directorStatement);
+   if(registrationKind==="director"&&(!["local","state"].includes(requestedRole)||statement.length<15||statement.length>1200))throw Error("Choose a director role and describe your experience");
+   const request=registrationKind==="director"?{requested_director_role:requestedRole,director_statement:statement}:{};
+   
    const data=expect(await supabase.auth.signUp({
-    email:normalized,password,options:{data:{first_name:first,last_name:last,display_name:first+" "+last,city:locationCity||null,state:locationState||null},...(emailConfirmRedirectTo?{emailRedirectTo:emailConfirmRedirectTo}:{})}
+    email:normalized,password,options:{data:{first_name:first,last_name:last,display_name:first+" "+last,city:locationCity,state:locationState,registration_kind:registrationKind,...request},...(emailConfirmRedirectTo?{emailRedirectTo:emailConfirmRedirectTo}:{})}
    }));
    // An email confirmation may be required; do not claim the user is signed in.
    return {userId:data?.user?.id??null,emailConfirmationRequired:!data?.session};
@@ -65,7 +70,7 @@ export function createProductionAccountService(supabase,{passwordResetRedirectTo
    const user=result.data?.user;
    if(!user)return null;
    const profile=expect(await supabase.from("profiles")
-     .select("id,display_name,first_name,last_name,username,city,state,avatar_url,discoverable")
+     .select("id,display_name,first_name,last_name,account_kind,username,city,state,avatar_url,discoverable")
      .eq("id",user.id).single());
    const access=expect(await supabase.rpc("get_my_access"));
    return {user:{id:user.id,email:user.email??null,emailConfirmed:Boolean(user.email_confirmed_at)},
@@ -77,7 +82,7 @@ export function createProductionAccountService(supabase,{passwordResetRedirectTo
    if(result.error)throw result.error;
    if(!result.data?.user?.id)throw Error("Sign in before updating your profile");
    return expect(await supabase.from("profiles").update(data).eq("id",result.data.user.id)
-     .select("id,display_name,first_name,last_name,username,city,state,avatar_url,discoverable").single());
+     .select("id,display_name,first_name,last_name,account_kind,username,city,state,avatar_url,discoverable").single());
   },
   watchSession(listener){
    if(typeof listener!=="function")throw Error("A session listener is required");

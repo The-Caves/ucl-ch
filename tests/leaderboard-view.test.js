@@ -44,3 +44,13 @@ test("player detail escapes names, shows separate ratings and recent matches",()
  assert.match(html,/Provisional/);
  assert.match(html,/data-action="match:t-1"/);
 });
+
+
+test("leaderboard shows 25 at a time and caps at 100",()=>{
+ const rows=Array.from({length:130},(_,i)=>({id:i+1,name:"Player "+i,qualified:true,csr:2000-i,games:20,wins:10,losses:10,areaRank:i+1}));
+ const base={rows,states:[],cities:[],format:"singles",state:"all",city:"all",query:""};
+ const first=renderLeaderboardDirectory(base),last=renderLeaderboardDirectory({...base,limit:1000});
+ assert.equal((first.match(/class="leaderboard-player-row"/g)||[]).length,25);
+ assert.match(first,/leaderboardmore/);assert.equal((last.match(/class="leaderboard-player-row"/g)||[]).length,100);
+ assert.doesNotMatch(last,/data-action="leaderboardmore"/);assert.match(last,/Showing up to 100/);
+});
