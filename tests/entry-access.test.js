@@ -8,13 +8,13 @@ test("landing offers real sign-in, registration, public spectator and a secondar
  const h=entryView("landing");
  for(const v of ['data-action="entrylogin"','data-action="entryregister"','data-action="entryspectate"','data-action="entrydirector"','data-action="entrydemo"','public/ucl-mark.svg'])assert.ok(h.includes(v),v);
  assert.match(h,/Continue as Spectator/);
- assert.match(h,/Every board/);
+ assert.match(h,/<h1>United Cornhole <em>League<\/em><\/h1>/);assert.doesNotMatch(h,/Every board|Every match|One community/i);
 });
 test("landing includes functional auth entry screens but never a director role selector during signup",()=>{
  const register=entryView("register"),director=entryView("director"),login=entryView("login"),forgot=entryView("forgot");
  assert.match(register,/uclAuthForm/);assert.match(register,/minlength="12"/);
  assert.doesNotMatch(register,/name="role"|name="director"/);
- assert.match(director,/verified and approved/i);assert.match(director,/director access/i);
+ assert.match(director,/Apply for a local or state director role/i);assert.match(director,/director access/i);
  assert.match(login,/Sign In/);assert.match(forgot,/uclResetForm/);
 });
 test("director request stays pending and lists all supported state codes",()=>{
@@ -36,7 +36,7 @@ test("spectators have only read/navigation actions, not submission or profile mu
  assert.equal(PUBLIC_PAGES.has("director"),false);
  assert.equal(PUBLIC_PAGES.has("practice"),false);
  assert.equal(PUBLIC_PAGES.has("events"),true);
- assert.match(publicNotice(false),/Spectator mode/);
+ assert.match(publicNotice(false),/Spectator Preview/);
 });
 test("app separates real auth state from local demo, with explicit spectator guards",()=>{
  const js=read("src/app.js");
@@ -66,4 +66,33 @@ test("governance migration protects review flow with RLS and approved-only appoi
  assert.match(sql,/public\.review_director_application\(/);
  assert.match(sql,/security invoker/);
  assert.doesNotMatch(sql,/grant update on public\.director_applications to authenticated/i);
+});
+
+test("player registration excludes director application messaging; director registration uses names without granting a role",()=>{
+ const player=entryView("register"),director=entryView("register","",true),signin=entryView("login");
+ assert.match(player,/name="displayName"/);
+ assert.doesNotMatch(player,/apply for director|director privileges|Supabase/i);
+ assert.match(director,/name="firstName"/);assert.match(director,/name="lastName"/);
+ assert.doesNotMatch(director,/name="displayName"|name="role"/);
+ assert.match(director,/After Creating Your Account/);
+ assert.doesNotMatch(signin,/public event previews|Supabase/i);
+});
+test("password control exposes an accessible visibility toggle and consistent help text",()=>{
+ const player=entryView("register");
+ assert.match(player,/data-password-toggle="ucl-password"/);
+ assert.match(player,/aria-label="Show password"/);
+ assert.match(player,/aria-describedby="ucl-password-help"/);
+ assert.match(player,/12–256 characters/);
+ assert.match(player,/minlength="12" maxlength="256"/);
+});
+test("browse uses anonymous navigation rather than demo identity",()=>{
+ const js=read("src/app.js");
+ assert.match(js,/browserAudience="spectator";accountId=null/);
+ assert.match(js,/isPublicView\(\)\?\[\]:accounts/);
+ assert.match(js,/page="spectatorhome"/);
+ assert.equal(PUBLIC_PAGES.has("spectatorhome"),true);
+ assert.equal(PUBLIC_PAGES.has("equipmentbags"),true);
+ assert.equal(PUBLIC_PAGES.has("equipmentboards"),true);
+ assert.equal(PUBLIC_ACTIONS.has("eventgroupscores"),true);
+ assert.match(read("index.html"),/class="avatar" hidden><\/span>/);
 });
