@@ -108,3 +108,13 @@ body.entry-browser .top .account{border-color:#87546b}
  .entry-preview-notice .entry-button{margin-left:0}
 }
 @media(prefers-reduced-motion:reduce){.entry-button{transition:none}.entry-button:hover:not(:disabled),.entry-button:active:not(:disabled){transform:none}}
+
+/* Staging drafts reuse account theme and collapse into one column on narrow devices. */
+.entry-league-drafts{margin-top:18px}
+.entry-league-drafts h3{font-size:17px;margin:12px 0}
+.entry-league-drafts .entry-form{margin-top:12px}
+.entry-league-drafts .entry-form input[type=datetime-local]{color-scheme:dark;min-width:0}
+.entry-league-drafts .entry-workspace-grid>div{min-width:0}
+.entry-league-drafts #uclEventDraftStatus:empty{display:none}
+.entry-league-drafts .entry-application-item strong,.entry-league-drafts .entry-application-item small{overflow-wrap:anywhere}
+@media(max-width:700px){.entry-league-drafts .entry-workspace-grid{grid-template-columns:1fr}}
