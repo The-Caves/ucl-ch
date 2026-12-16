@@ -32,7 +32,7 @@ test("sign-in, registration, recovery and director process are reachable",async(
  await expect(page.locator('#uclAuthForm [name="displayName"]')).toBeVisible();
  await expect(page.locator('#uclAuthForm [name="password"]')).toHaveAttribute("minlength","12");
  await expect(page.locator('#uclAuthForm [name="role"]')).toHaveCount(0);
- await page.locator('[data-action="entrywelcome"]').first().click();
+ await page.locator('.entry-auth-back [data-action="entrywelcome"]').click();
  await page.locator('[data-action="entrydirector"]').click();
  await expect(page.locator("#view h1")).toContainText("Help run");
  await expect(page.locator("#view")).toContainText("approved");
