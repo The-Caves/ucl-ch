@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 
-const sql=readFileSync(new URL("../supabase/migrations/202611170001_account_foundation.sql",import.meta.url),"utf8");
+const sql=readFileSync(new URL("../supabase/migrations/20261216183704_account_foundation_hardened.sql",import.meta.url),"utf8");
 const app=readFileSync(new URL("../src/app.js",import.meta.url),"utf8");
 
 test("user profile references Supabase Auth and excludes passwords and email",()=>{
@@ -32,7 +32,7 @@ test("users cannot insert their own director or platform admin membership",()=>{
  assert.match(sql,/only.*trusted|BOOTSTRAP ADMIN/i);
 });
 test("privileged definer functions have fixed search paths and access is scoped",()=>{
- for(const fn of ["public.is_platform_admin","public.is_org_member","public.is_org_manager"])
+ for(const fn of ["app_private.is_platform_admin","app_private.is_org_member","app_private.is_org_manager"])
   assert.ok(sql.includes("function "+fn),"Missing function "+fn);
  assert.ok((sql.match(/security definer set search_path = ''/g)||[]).length>=4);
  assert.match(sql,/m\.status = 'active'/);
