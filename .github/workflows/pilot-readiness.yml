@@ -2,6 +2,7 @@ name: UCL Pilot Readiness Checks
 
 on:
   workflow_dispatch:
+  pull_request:
   schedule:
     # 06:15 Eastern Standard Time / 07:15 Eastern Daylight Time
     - cron: '15 11 * * *'
@@ -32,7 +33,7 @@ jobs:
     name: Staging Auth and RLS read-only smoke
     needs: prototype-regression
     # Do not use staging secrets in pull-request jobs.
-    if: ${{ vars.UCL_STAGING_READY == 'true' }}
+    if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.UCL_STAGING_READY == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: staging
@@ -44,6 +45,8 @@ jobs:
       UCL_STAGING_PLAYER_EMAIL: ${{ secrets.UCL_STAGING_PLAYER_EMAIL }}
       UCL_STAGING_PLAYER_PASSWORD: ${{ secrets.UCL_STAGING_PLAYER_PASSWORD }}
       UCL_STAGING_DIRECTOR_EMAIL: ${{ secrets.UCL_STAGING_DIRECTOR_EMAIL }}
+      UCL_STAGING_DIRECTOR_EVENT_ID: ${{ secrets.UCL_STAGING_DIRECTOR_EVENT_ID }}
+      UCL_STAGING_OTHER_EVENT_ID: ${{ secrets.UCL_STAGING_OTHER_EVENT_ID }}
       UCL_STAGING_DIRECTOR_PASSWORD: ${{ secrets.UCL_STAGING_DIRECTOR_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
