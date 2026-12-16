@@ -11,6 +11,8 @@ test.beforeEach(async ({page})=>{
  await page.goto("/");
  await expect(page.locator("#view")).not.toBeEmpty();
  await expect(page.locator("#view h1").first()).toBeVisible();
+ await page.locator('[data-action="entrydemo"]').click();
+ await expect(page.locator("#view h1").first()).toContainText("Welcome Back");
 });
 test("player QA agent explores primary navigation and back-to-dashboard",async({page},info)=>{
  for(const [tab,title] of [["events","Tournaments"],["players","Players"],["stats","Statistics"],["home","Welcome Back"]]){

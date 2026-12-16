@@ -1,0 +1,69 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {entryView,accountView,directorApplicationView,publicNotice,PUBLIC_ACTIONS,PUBLIC_PAGES,STATES} from "../src/entry-views.js";
+
+const read=path=>readFileSync(new URL("../"+path,import.meta.url),"utf8");
+test("landing offers real sign-in, registration, public spectator and a secondary director entry",()=>{
+ const h=entryView("landing");
+ for(const v of ['data-action="entrylogin"','data-action="entryregister"','data-action="entryspectate"','data-action="entrydirector"','data-action="entrydemo"','public/ucl-mark.svg'])assert.ok(h.includes(v),v);
+ assert.match(h,/Continue as Spectator/);
+ assert.match(h,/Every board/);
+});
+test("landing includes functional auth entry screens but never a director role selector during signup",()=>{
+ const register=entryView("register"),director=entryView("director"),login=entryView("login"),forgot=entryView("forgot");
+ assert.match(register,/uclAuthForm/);assert.match(register,/minlength="12"/);
+ assert.doesNotMatch(register,/name="role"|name="director"/);
+ assert.match(director,/verified and approved/i);assert.match(director,/director access/i);
+ assert.match(login,/Sign In/);assert.match(forgot,/uclResetForm/);
+});
+test("director request stays pending and lists all supported state codes",()=>{
+ const h=directorApplicationView();
+ assert.match(h,/id="uclDirectorApplyForm"/);assert.match(h,/value="local"/);assert.match(h,/value="state"/);
+ assert.equal(STATES.length,51);assert.equal(new Set(STATES.map(s=>s[0])).size,51);
+ assert.match(h,/pending until an authorized director reviews/i);
+});
+test("UI escapes supplied profile and application content",()=>{
+ const h=accountView({profile:{display_name:'<img src=x onerror=alert(1)>'},applications:[{
+ mine:true,requested_role:"local",state_code:"NC",created_at:"2026-12-16",status:"pending"
+ }]});
+ assert.doesNotMatch(h,/<img src=x/);
+ assert.match(h,/&lt;img src=x/);
+ assert.match(h,/pending/);
+});
+test("spectators have only read/navigation actions, not submission or profile mutations",()=>{
+ for(const name of ["register","unregister","favorite","director","boardassign","boardtablet","toggleplayerfollow","entrypaid","doorpaid","login","logout"])assert.equal(PUBLIC_ACTIONS.has(name),false,name);
+ assert.equal(PUBLIC_PAGES.has("director"),false);
+ assert.equal(PUBLIC_PAGES.has("practice"),false);
+ assert.equal(PUBLIC_PAGES.has("events"),true);
+ assert.match(publicNotice(false),/Spectator mode/);
+});
+test("app separates real auth state from local demo, with explicit spectator guards",()=>{
+ const js=read("src/app.js");
+ assert.match(js,/entryMode="landing"/);assert.match(js,/getUclAuth\(/);
+ assert.match(js,/refreshRealAccount/);
+ assert.match(js,/client\.from\("director_applications"\)\.insert\(input\)/);
+ assert.match(js,/client\.rpc\("review_director_application"/);
+ assert.match(js,/entryMode==="browse"&&!publicActionAllowed\(action,value\)/);
+ assert.match(js,/entryMode==="demo"/);
+ const index=read("index.html");
+ assert.match(index,/data-action="entrywelcome"/);
+ assert.match(index,/src\/entry\.css/);
+});
+test("public config contains publishable key only and never a secret key",()=>{
+ const config=read("src/ucl-public-config.js");
+ assert.match(config,/UCL_SUPABASE_URL/);
+ assert.match(config,/sb_publishable_/);
+ assert.doesNotMatch(config,/^(?:export|const|let)\s+[^\n]*(?:service_role|sb_secret_|DATABASE_PASSWORD|PRIVATE_KEY)/im);
+});
+test("governance migration protects review flow with RLS and approved-only appointments",()=>{
+ const sql=read("supabase/migrations/20261216202816_director_governance_applications_and_approvals.sql");
+ for(const table of ["public.director_applications","app_private.director_appointments","app_private.director_review_audit"])
+   assert.match(sql,new RegExp("alter table "+table.replace(".","\\.")+" enable row level security"));
+ assert.match(sql,/create unique index director_appointments_one_active_state_idx/i);
+ assert.match(sql,/if req\.applicant_user_id=actor then raise exception 'Cannot approve own application'/i);
+ assert.match(sql,/p_role='local'/);assert.match(sql,/p_role='state'/);
+ assert.match(sql,/public\.review_director_application\(/);
+ assert.match(sql,/security invoker/);
+ assert.doesNotMatch(sql,/grant update on public\.director_applications to authenticated/i);
+});
