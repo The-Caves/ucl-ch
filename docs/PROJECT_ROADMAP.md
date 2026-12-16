@@ -120,13 +120,13 @@ Supabase Pro spending-capped Realtime (500 sockets / 500 messages per second) is
 - [ ] Deliver a rehearsed **10–15 minute organization demo**: Today/Live, player search, multi-bracket event hub, board tablet scores, PPR, director correction, role boundaries.
 - [ ] Conduct venue pilot and 5k-viewer load tests as separate later release gates; never claim public capacity based on demo.
 
-**Current gate:** no database is connected and the new staging smoke cannot run until Supabase credentials/fixtures are provisioned. The scheduler does not provision Supabase, access production data, or autonomously repair failures. Details: [Private Pilot & Organization Demo Readiness](PILOT_DEMO_READINESS.md).
+**Current gate:** Supabase staging and the account schema are connected, but there are no real test accounts, no shared tournament/scoring schema or secure API yet; the optional staging smoke has not been enabled. The scheduler does not provision Supabase, access production data, or autonomously repair failures. Details: [Private Pilot & Organization Demo Readiness](PILOT_DEMO_READINESS.md).
 
 ## Separate UCL database and secret management (2026-11-18)
 - [x] Confirm existing Supabase connection belongs to a Supabase account with an unrelated project; **do not modify that project**.
 - [x] Add `.gitignore` protection for local `.env` files, a blank `.env.example`, and [safe configuration instructions](ENVIRONMENT_AND_SECRETS.md).
-- [ ] Confirm which Supabase organization will own the new **UCL staging project**, review any creation/billing confirmation, and create that independent project.
-- [ ] Review and apply the UCL auth/RLS migration to the new project only; run live schema and security tests.
+- [x] Created isolated Supabase organization `ucl-cornhole` and project `ucl-ch-staging` (US East), verified healthy and separate from the unrelated application.
+- [x] Hardened and applied UCL Auth/profile/organization membership RLS foundation to staging only; verified five tables, five policies, three triggers, function privileges, and no provider advisory issues. No test users yet.
 - [ ] Configure protected GitHub `staging` Environment secrets and enable the optional staging smoke checks.
 - [ ] Build compiled frontend public config for URL/publishable key and trusted server-only secret handling; the current static GitHub Pages app cannot load `.env`.
 - [ ] Build the shared event and scoring schema/API, then end-to-end test laptop, tablet and spectator across separate devices.
@@ -136,6 +136,16 @@ Supabase Pro spending-capped Realtime (500 sockets / 500 messages per second) is
 - [ ] Implement board pairing and **authenticated** cross-device battery heartbeat in the new UCL Supabase database, visible only to authorized event directors.
 - [ ] Test Android Chrome tablet telemetry, iPad Safari unsupported fallback, reconnects, heartbeats while backgrounded, and real physical device swaps.
 - [ ] Support optional parent-event classification (local, regional, state, open, national) independently of bracket format and player volume.
-- [ ] Provision a **new UCL organization and a single UCL staging project**; leave the unrelated The-Caves project untouched. Add production only before actual live users.
+- [x] Provisioned `ucl-cornhole` / `ucl-ch-staging` as the sole UCL Supabase hosted project. Leave the unrelated app untouched; add production only before actual live users.
 
 See [Board Device Health](BOARD_DEVICE_HEALTH.md). Browser-only telemetry does **not** cross to separate devices, and its reports are not proof of connectivity.
+
+## Supabase staging foundation deployed (2026-12-16)
+- [x] Verified Supabase project `ucl-ch-staging` belongs to independent organization `ucl-cornhole`.
+- [x] Reproduced provider-executed migrations in `supabase/migrations`: restrict `rls_auto_enable()` execution and apply hardened account foundation.
+- [x] All five application tables have RLS, profile discoverability is opt-in, privileged helpers are in `app_private`, public API access is invoker-only, and Supabase security/performance/health checks returned zero warnings.
+- [ ] Configure staging Auth provider settings, safe non-production accounts, RLS integration tests with authentic JWTs, and GitHub protected `staging` secrets without exposing credentials.
+- [ ] Implement server-owned tenant-scoped event/tournament/board/match/round tables and authorized mutation endpoints; prove separate device synchronization.
+- [ ] Prepare seeded fictional demo organization only after authentication and tenant isolation are proven.
+
+See [Staging Database Foundation](STAGING_DATABASE_FOUNDATION.md).
