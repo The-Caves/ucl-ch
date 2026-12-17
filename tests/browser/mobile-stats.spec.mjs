@@ -350,7 +350,7 @@ test("published live scorecard remains centered with two-digit scores and update
     .evaluateAll((nodes) =>
       nodes.map((node) => (node.src || node.href).match(/\/releases\/([a-f0-9]{20})\/src\//)?.[1])
     );
-  expect(paths).toHaveLength(6);
+  expect(paths).toHaveLength(7);
   expect(paths.every(Boolean)).toBe(true);
   expect(new Set(paths).size).toBe(1);
   await page.locator('[data-action="entrypreview"]').click();
