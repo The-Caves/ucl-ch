@@ -4463,6 +4463,10 @@ body .favorite-profile-heading > .profile-person {
 }
 .recent-match-card {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-content: stretch;
+  align-items: stretch;
+  min-width: 0;
   gap: 10px;
   background: var(--ucl-dark-surface-fbfdff, #fbfdff);
   border-left: 3px solid var(--ucl-brand-panel);
@@ -4486,6 +4490,8 @@ body .favorite-profile-heading > .profile-person {
 }
 .recent-match-scoreboard {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   border: 1px solid var(--ucl-dark-edge-cddbe7, #cddbe7);
   border-radius: 8px;
   overflow: hidden;
@@ -4524,6 +4530,53 @@ body .favorite-profile-heading > .profile-person {
 }
 .recent-match-card > footer .hub-outline-button {
   min-width: 76px;
+}
+@media (min-width: 900px) {
+  .recent-match-card {
+    grid-template-columns: minmax(150px, 1fr) minmax(0, 2.5fr) minmax(110px, 0.65fr);
+    align-items: center;
+    gap: 18px;
+    padding: 14px 16px;
+  }
+  .recent-match-card > header {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 6px;
+  }
+  .recent-match-card > header > strong {
+    font-size: 17px;
+  }
+  .recent-match-scoreboard {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .recent-match-team {
+    padding: 12px;
+    grid-template-columns: minmax(0, 1fr) 3ch;
+  }
+  .recent-match-team + .recent-match-team {
+    border-top: 0;
+    border-left: 1px solid var(--ucl-dark-edge-cddbe7, #cddbe7);
+  }
+  .recent-match-team > div {
+    font-size: 15px;
+  }
+  .recent-match-team .recent-match-score {
+    font-size: 24px;
+  }
+  .recent-match-card > footer {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: stretch;
+    text-align: center;
+  }
+  .recent-match-card > footer .history-outcome {
+    justify-self: center;
+  }
+  .recent-match-card > footer .hub-outline-button {
+    width: 100%;
+    min-height: 40px;
+  }
 }
 .bag-accuracy-chart .dashboard-chart-top {
   justify-content: center;

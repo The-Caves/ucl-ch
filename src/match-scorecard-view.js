@@ -297,7 +297,7 @@ export function renderNextMatch({ match, matches, person }) {
               " (" +
               resultLabel +
               ')">Next Match</button>'
-            : '<span class="match-next-status">' + finished + "</span>") +
+            : '<span class="match-next-result">' + finished + "</span>") +
           "</div>"
         );
       })

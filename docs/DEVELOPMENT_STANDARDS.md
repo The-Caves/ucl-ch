@@ -10,3 +10,9 @@
 - Run `npm run security:check` locally; CI also runs it. Never add real .env files, privileged Supabase keys, passwords or user session tokens. Public client keys are compatible with restrictive RLS; see [Environment and Secrets](ENVIRONMENT_AND_SECRETS.md).
 
 - Publish with `node scripts/prepare-pages.mjs`. The allowlist and content-fingerprinted release paths keep styles and JavaScript imports from mixing across releases. Browser QA exercises the published artifact as well as the source; open tabs must be refreshed to load a new release.
+
+- Responsive UI must be tested at narrow phone widths (320–390px), intermediate widths and desktop (1280px+), in addition to touch/WebKit QA. Use available desktop width for structured content rather than stretching a mobile layout or leaving unintended empty tracks. Preserve readable wrapping and consistent actions. Navigation buttons must lead somewhere; terminal statuses such as Champion and Eliminated are text, not buttons.
+
+## Mobile app direction
+
+The current client is responsive HTML, CSS and JavaScript ES modules, deployed as a static web app. Supabase Auth and PostgreSQL form the staging backend; public demonstration competition records are not yet a complete shared database-backed tournament system. Keep scoring, rating, and API contracts independent of the DOM so the web client can be reused or replaced without rewriting league rules. Evaluate a hybrid mobile wrapper (such as Capacitor) after shared scoring and authenticated tournament journeys are stable. A native distribution still needs mobile navigation, secure auth redirects, device pairing, network reconnect behavior, app icons, signing, store review, and separate real-device QA. Responsive CSS is a prerequisite, not a completed native app.
