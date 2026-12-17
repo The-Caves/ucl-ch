@@ -12,7 +12,8 @@ export default defineConfig({
  use:{baseURL:"http://127.0.0.1:8765",trace:"retain-on-failure",screenshot:"only-on-failure"},
  projects:[
   {name:"director-desktop",use:{viewport:{width:1365,height:860}}},
-  {name:"player-mobile",use:{viewport:{width:390,height:844},isMobile:true,hasTouch:true}}
+  {name:"player-mobile",use:{viewport:{width:390,height:844},isMobile:true,hasTouch:true}},
+  {name:"player-mobile-webkit",testMatch:"**/mobile-stats.spec.mjs",use:{browserName:"webkit",viewport:{width:390,height:844},isMobile:true,hasTouch:true}}
  ],
  webServer:{
   command:"python3 -m http.server 8765 --bind 127.0.0.1",
@@ -21,3 +22,4 @@ export default defineConfig({
   reuseExistingServer:!process.env.CI
  }
 });
+

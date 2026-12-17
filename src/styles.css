@@ -763,8 +763,6 @@ body.bracket-mode .tournamentbracket{margin:0}
 }
 
 /* Keep long completed-event histories readable without hiding older events. */
-.hub-profile-section-grid>.hub-profile-events{max-height:570px;overflow-y:auto;overscroll-behavior:contain}
-@media(max-width:550px){.hub-profile-section-grid>.hub-profile-events{max-height:490px}}
 
 
 /* Board Command Center — director-run local scoring pilot */
