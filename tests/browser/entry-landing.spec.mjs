@@ -827,7 +827,7 @@ test("director switches into player view, restores route, and reviews applicatio
   await expect(page.locator(".favorite-card")).toContainText("Jordan Matthews");
   await page.locator(".favorite-card [data-action^=playerdetail]").click();
   await expect(page.locator(".member-preview-banner")).toContainText("QA Preview");
-  await page.locator(".top .homeicon").click();
+  await page.getByRole("button", { name: "Return to Player Dashboard" }).click();
   await expect(page.locator("#view h1")).toHaveText("Welcome, QA Director.");
   await page.locator(".top .account").click();
   await expect(page.locator("#view h1")).toHaveText("My Profile");
