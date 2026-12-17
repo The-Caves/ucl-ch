@@ -921,7 +921,7 @@ test("director creates a private event, configures a tournament and restores its
   await form.getByRole("button", { name: "Save Event Draft" }).click();
   await expect(page.getByRole("heading", { name: "Friday QA Competition" })).toBeVisible();
   await expect(page).toHaveURL(/#director\/competition\/[0-9a-f-]{36}$/);
-  await page.getByText("Add Tournament", { exact: true }).click();
+  await page.locator("summary").filter({ hasText: "Add Tournament" }).click();
   const tournament = page.locator('[data-competition-command="create_tournament"]');
   await tournament.locator("[name=name]").fill("Doubles Swap QA");
   await tournament.locator("[name=format]").selectOption("doubles_swap");
