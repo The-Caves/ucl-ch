@@ -2350,6 +2350,8 @@ let entryMode = "landing",
   entryDirectorIntent = false,
   entryMessage = "",
   entryBusy = false;
+// QA credentials exist only in this tab until the administrator downloads or signs out.
+let qaProvision = null;
 let realAccount = null,
   realDirectorRoles = [],
   realApplications = [],
@@ -2454,6 +2456,7 @@ async function refreshRealAccount({ autoRestore = false } = {}) {
   if (seq !== accountLoadSeq) return;
   if (!result) {
     realAccount = null;
+    qaProvision = null;
     clearAccountFavorites();
     realDirectorRoles = [];
     realApplications = [];
@@ -2462,6 +2465,8 @@ async function refreshRealAccount({ autoRestore = false } = {}) {
     if (!autoRestore) showEntry("login", "Please sign in.");
     return;
   }
+  if (realAccount?.user?.id !== result.user.id || !result.access?.platform_admin)
+    qaProvision = null;
   realAccount = result;
   realAdminOverview = null;
   realDirectorRoles = [];
@@ -2719,6 +2724,110 @@ async function submitLeagueEventDraft(e) {
     if (button) button.disabled = false;
   }
 }
+// Each bounded server batch returns only newly created synthetic account credentials.
+async function provisionStagingQA() {
+  if (
+    entryMode !== "account" ||
+    !isPlatformAdmin() ||
+    entryBusy ||
+    qaProvision?.busy ||
+    qaProvision?.credentials.length
+  )
+    return;
+  if (
+    !window.confirm(
+      "Create up to 41 dedicated, private staging QA accounts? Existing accounts will not be changed. Save the generated credentials in your password manager."
+    )
+  )
+    return;
+  const adminId = realAccount.user.id;
+  const run = {
+    busy: true,
+    processed: 0,
+    created: 0,
+    failed: 0,
+    credentials: [],
+    finished: false,
+    error: "",
+  };
+  qaProvision = run;
+  entryBusy = true;
+  render();
+  try {
+    const { client } = await getUclAuth();
+    for (let batch = 0; batch < 6; batch++) {
+      if (realAccount?.user?.id !== adminId || !isPlatformAdmin() || qaProvision !== run) break;
+      const result = await client.functions.invoke("phase1-provision", { body: { batch } });
+      if (result.error || !Array.isArray(result.data?.results)) {
+        run.error = "A batch did not complete. Review staging records before retrying.";
+        break;
+      }
+      for (const item of result.data.results) {
+        run.processed++;
+        if (item.status === "created" && item.email && item.password && item.id) {
+          run.created++;
+          run.credentials.push({
+            email: item.email,
+            password: item.password,
+            slot: item.slot,
+            id: item.id,
+          });
+        } else run.failed++;
+      }
+      if (entryMode === "account") render();
+    }
+    run.finished = run.processed === 41;
+  } catch {
+    run.error =
+      "Provisioning could not finish. Save any new credentials and review staging records.";
+  } finally {
+    run.busy = false;
+    entryBusy = false;
+    if (qaProvision === run && isPlatformAdmin() && realAccount?.user?.id === adminId) {
+      try {
+        await refreshRealAccount();
+      } catch {
+        /* The completed batch results remain available. */
+      }
+      if (entryMode === "account") render();
+    }
+  }
+}
+function downloadStagingQACredentials() {
+  if (
+    !isPlatformAdmin() ||
+    entryMode !== "account" ||
+    !qaProvision ||
+    qaProvision.busy ||
+    !qaProvision.credentials.length
+  )
+    return;
+  const content = [
+    "Slot,Email,Password,Account ID",
+    ...qaProvision.credentials.map((item) =>
+      [item.slot, item.email, item.password, item.id].join(",")
+    ),
+  ].join("\n");
+  const url = URL.createObjectURL(new Blob([content], { type: "text/csv;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "ucl-staging-qa-credentials.csv";
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+function discardStagingQACredentials() {
+  if (!isPlatformAdmin() || !qaProvision || qaProvision.busy) return;
+  if (
+    !window.confirm(
+      "Clear the temporary credentials from this tab? Make sure you have saved them securely first."
+    )
+  )
+    return;
+  qaProvision.credentials = [];
+  render();
+}
 async function refreshEventWorkspace() {
   if (entryBusy || !realAccount) return;
   entryBusy = true;
@@ -2732,6 +2841,8 @@ async function refreshEventWorkspace() {
   }
 }
 async function signOutReal() {
+  if (qaProvision?.busy) return;
+  qaProvision = null;
   pendingFavorite = null;
   try {
     const { accounts } = await getUclAuth();
@@ -3352,6 +3463,18 @@ function render() {
             draftWorkspace: realDraftWorkspace,
             adminOverview: realAdminOverview,
             isAdmin: isPlatformAdmin(),
+            qaSetup:
+              isPlatformAdmin() && qaProvision
+                ? {
+                    busy: qaProvision.busy,
+                    processed: qaProvision.processed,
+                    created: qaProvision.created,
+                    failed: qaProvision.failed,
+                    finished: qaProvision.finished,
+                    error: qaProvision.error,
+                    hasCredentials: qaProvision.credentials.length > 0,
+                  }
+                : null,
           })
         : entryMode === "mystats"
           ? '<div class="spectator-shell my-analytics"><div class="history-heading"><h1>My Statistics</h1><p>' +
@@ -4417,6 +4540,18 @@ document.addEventListener("click", (e) => {
       entryDirectorIntent = true;
       showEntry("login");
     }
+    return;
+  }
+  if (action === "entryqaprovision") {
+    void provisionStagingQA();
+    return;
+  }
+  if (action === "entryqadownload") {
+    downloadStagingQACredentials();
+    return;
+  }
+  if (action === "entryqaclear") {
+    discardStagingQACredentials();
     return;
   }
   if (action === "entryreview") {
