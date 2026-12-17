@@ -48,6 +48,7 @@ import {
 import {
   competitionFields,
   syncCompetitionForm,
+  manualSeedOrder,
   parseCompetitionRoute,
 } from "./competition-management.js";
 import { loadLeagueEventDrafts } from "./league-event-service.js";
@@ -2460,29 +2461,41 @@ async function loadDirectorOperations(client) {
     const response =
       competition?.view === "new_event"
         ? { data: { counts: {} } }
-        : record
-          ? await connection.rpc("competition_record", {
+        : competition?.view === "bracket"
+          ? await connection.rpc("competition_bracket", {
               p_event: eventId,
-              p_tournament: competition.tournamentId || null,
-              p_roster: ["roster", "participant"].includes(competition.view),
-              p_participant: competition.participantId || null,
-              p_offset: directorFilters.offset,
-              p_search: directorFilters.search,
+              p_tournament: competition.tournamentId,
             })
-          : eventId
-            ? await connection.rpc("competition_event_detail", {
+          : record
+            ? await connection.rpc("competition_record", {
                 p_event: eventId,
+                p_tournament: competition.tournamentId || null,
+                p_roster: ["roster", "participant"].includes(competition.view),
+                p_participant: competition.participantId || null,
                 p_offset: directorFilters.offset,
-              })
-            : await connection.rpc("director_operations", {
-                p_section: currentDirectorPage(),
-                p_status: directorFilters.status,
                 p_search: directorFilters.search,
-                p_sort: directorFilters.sort,
-                p_offset: directorFilters.offset,
-                p_director: directorProfileId(),
-              });
-    if (response.error || !(eventId ? response.data?.event : response.data?.counts))
+              })
+            : eventId
+              ? await connection.rpc("competition_event_detail", {
+                  p_event: eventId,
+                  p_offset: directorFilters.offset,
+                })
+              : await connection.rpc("director_operations", {
+                  p_section: currentDirectorPage(),
+                  p_status: directorFilters.status,
+                  p_search: directorFilters.search,
+                  p_sort: directorFilters.sort,
+                  p_offset: directorFilters.offset,
+                  p_director: directorProfileId(),
+                });
+    if (
+      response.error ||
+      !(competition?.view === "bracket"
+        ? response.data?.tournament_name
+        : eventId
+          ? response.data?.event
+          : response.data?.counts)
+    )
       throw Error("Workspace unavailable");
     let candidates = [],
       candidateError = false;
@@ -2498,7 +2511,8 @@ async function loadDirectorOperations(client) {
     if (seq === directorRequestSeq && actor === realAccount?.user?.id && route === location.hash)
       directorOperations = eventId
         ? {
-            [record ? "record" : "eventDetail"]: response.data,
+            [competition?.view === "bracket" ? "bracket" : record ? "record" : "eventDetail"]:
+              response.data,
             counts: {},
             route: competition,
             candidates,
@@ -3108,33 +3122,69 @@ async function submitSeedPlan(e) {
     actor = realAccount.user.id,
     route = location.hash;
   const { seedCommand: command, event: eventId, tournament: tournamentId, plan } = form.dataset;
-  if (
-    command === "lock" &&
-    !window.confirm("Lock this seed preview and close registration? This will not create matches.")
-  )
-    return;
   const status = form.querySelector(".registration-message"),
     button = form.querySelector("button");
+  if (command === "lock") {
+    const reorder = document.querySelector('form[data-seed-command="reorder"]');
+    if (
+      reorder &&
+      [...new FormData(reorder)].some(([key, value]) => Number(key.slice(5)) !== Number(value))
+    ) {
+      status.textContent = "Save your manual seed order before locking.";
+      return;
+    }
+    if (
+      !window.confirm(
+        "Lock this seed preview and close registration? This will not create matches."
+      )
+    )
+      return;
+  }
+  if (
+    command === "generate" &&
+    !window.confirm(
+      "Generate the elimination bracket from these locked seeds? This does not start scoring."
+    )
+  )
+    return;
   entryBusy = true;
   button.disabled = true;
   status.textContent = "Saving…";
   try {
     const { client } = await getUclAuth();
-    const result = await client.rpc("competition_seed_write", {
-      p_event: eventId,
-      p_tournament: tournamentId,
-      p_command: command,
-      p_plan: plan || null,
-    });
-    if (result.error || !result.data?.status)
-      throw new Error(result.error?.message || "Unable to prepare seeds.");
+    const args = { p_event: eventId, p_tournament: tournamentId };
+    const result =
+      command === "reorder"
+        ? await client.rpc("competition_seed_reorder", {
+            ...args,
+            p_plan: plan,
+            p_order: manualSeedOrder(new FormData(form)),
+          })
+        : command === "generate"
+          ? await client.rpc("competition_generate_bracket", args)
+          : await client.rpc("competition_seed_write", {
+              ...args,
+              p_command: command,
+              p_plan: plan || null,
+            });
+    if (result.error || !(command === "generate" ? result.data?.id : result.data?.status))
+      throw Error(result.error?.message || "Unable to save competition setup.");
     if (realAccount?.user.id !== actor || location.hash !== route || entryMode !== "account")
       return;
-    entryMessage = command === "lock" ? "Seeds locked." : "Seed preview prepared.";
-    void loadDirectorOperations(client);
+    entryMessage =
+      command === "lock"
+        ? "Seeds locked."
+        : command === "reorder"
+          ? "Manual seed order saved."
+          : command === "generate"
+            ? "Bracket generated."
+            : "Seed preview prepared.";
+    if (command === "generate") navigateDirector(route + "/bracket");
+    else void loadDirectorOperations(client);
   } catch (error) {
     if (realAccount?.user.id === actor && location.hash === route && form.isConnected)
-      status.textContent = error.message || "Unable to prepare seeds. Refresh and try again.";
+      status.textContent =
+        error.message || "Unable to save competition setup. Refresh and try again.";
   } finally {
     entryBusy = false;
     button.disabled = false;
@@ -4093,6 +4143,15 @@ function render() {
       bindVenuePicker(form);
       form.addEventListener("change", () => syncCompetitionForm(form));
       form.addEventListener("submit", submitCompetitionForm);
+    });
+    document.querySelector("[data-comp-bracket-zoom]")?.addEventListener("input", (event) => {
+      const extent = document.querySelector(".comp-bracket-extent"),
+        map = extent?.firstElementChild;
+      if (!extent || !map) return;
+      const scale = Number(event.target.value) / 100;
+      extent.style.width = Number(extent.dataset.width) * scale + "px";
+      extent.style.height = Number(extent.dataset.height) * scale + "px";
+      map.style.transform = "scale(" + scale + ")";
     });
     document
       .querySelectorAll("form[data-seed-command]")
