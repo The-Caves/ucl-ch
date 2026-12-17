@@ -1,3 +1,4 @@
+import { nextMatch, winner, loser } from "./engine.js";
 import { scorecard } from "./scorecard.js";
 import { OPPR_LABEL } from "./metric-labels.js";
 import { roundSide } from "./player-statistics.js";
@@ -54,7 +55,7 @@ export function renderMatchRoundHistory(match, history, person, openRounds = [])
   const heading =
     '<section class="panel match-round-section" data-round-match="' +
     esc(match.id) +
-    '"><header class="match-section-heading"><h2>Round-by-Round</h2><span>' +
+    '"><header class="match-section-heading"><h2>Round by Round</h2><span>' +
     history.length +
     (history.length === 1 ? " Round" : " Rounds") +
     "</span></header>";
@@ -79,7 +80,7 @@ export function renderMatchRoundHistory(match, history, person, openRounds = [])
     heading +
     '<div class="round-side-legend">' +
     sides +
-    '</div><div class="round-column-head" aria-hidden="true"><span>Round</span><span>Round Points</span><span>Match Score</span><span></span></div>' +
+    '</div><div class="round-column-head" aria-hidden="true"><span>Round Points</span><span>Round</span><span>Match Score</span></div>' +
     '<div class="match-rounds">' +
     history
       .map((row, i) => {
@@ -101,7 +102,6 @@ export function renderMatchRoundHistory(match, history, person, openRounds = [])
           row.scoreA +
           " to " +
           row.scoreB;
-        const awarded = Math.abs(row.delta);
         return (
           '<details class="match-round" data-round-number="' +
           number +
@@ -109,22 +109,17 @@ export function renderMatchRoundHistory(match, history, person, openRounds = [])
           (openRounds.includes(number) ? " open" : "") +
           '><summary aria-label="' +
           esc(descriptor) +
-          '"><strong class="round-number">' +
-          number +
-          "</strong>" +
+          '">' +
           scorePair(a, b, "round-raw-points") +
+          '<span class="round-number"><strong>' +
+          number +
+          '</strong><span class="round-chevron" aria-hidden="true"></span></span>' +
           scorePair(row.scoreA, row.scoreB, "round-match-score") +
-          '<span class="round-chevron" aria-hidden="true"></span></summary>' +
+          "</summary>" +
           '<div class="round-expanded"><div class="round-throws">' +
           roundThrowCard(row, match.a, "a", person) +
           roundThrowCard(row, match.b, "b", person) +
-          '</div><div class="round-award"><span>' +
-          (awarded ? "Cancellation" : "Tied Round") +
-          "</span><strong>" +
-          (awarded
-            ? esc(person(row.delta > 0 ? match.a : match.b)) + " +" + awarded
-            : "No Points Awarded") +
-          "</strong></div></div></details>"
+          "</div></div></details>"
         );
       })
       .join("") +
@@ -151,39 +146,50 @@ function playerMetrics(history, id) {
   const n = rows.length,
     off = n * 4 - holes - on;
   const avg = (total) => (n ? (total / n).toFixed(2) : "—");
-  const bags = (count) => (n ? count + " · " + pct(count, n * 4) : "—");
+  const count = (value) => (n ? value : "—");
   return [
     ["Rounds", n],
     ["PPR", avg(points)],
     [OPPR_LABEL, avg(opposing)],
     ["DPR", avg(points - opposing)],
     ["Total Points", n ? points : "—"],
-    ["Bags In", bags(holes)],
-    ["Bags On", bags(on)],
-    ["Bags Off", bags(off)],
-    ["4-Baggers", n ? fours + " · " + pct(fours, n) : "—"],
+    ["Bags In", count(holes)],
+    ["Bags In %", pct(holes, n * 4)],
+    ["Bags On", count(on)],
+    ["Bags On %", pct(on, n * 4)],
+    ["Bags Off", count(off)],
+    ["Bags Off %", pct(off, n * 4)],
+    ["4 Baggers", count(fours)],
+    ["4 Bagger %", pct(fours, n)],
   ];
 }
 
 function statsTable(history, competitors, person, colors, label) {
   const metrics = competitors.map((id) => playerMetrics(history, id));
+  const playerHeading = (index) =>
+    '<th scope="col" class="team-' +
+    colors[index] +
+    '">' +
+    esc(person(competitors[index])) +
+    "</th>";
+  const valueCell = (index, row) => "<td>" + esc(metrics[index][row][1]) + "</td>";
   return (
-    '<div class="match-stats-table" style="--player-count:' +
-    competitors.length +
-    '"><table aria-label="' +
+    '<div class="match-stats-table"><table aria-label="' +
     esc(label) +
-    '"><thead><tr><th scope="col">Stat</th>' +
-    competitors
-      .map((id, i) => '<th scope="col" class="team-' + colors[i] + '">' + esc(person(id)) + "</th>")
-      .join("") +
+    '"><thead><tr>' +
+    playerHeading(0) +
+    '<th scope="col">Stat</th>' +
+    playerHeading(1) +
     "</tr></thead><tbody>" +
     metrics[0]
       .map(
         ([name], i) =>
-          '<tr><th scope="row">' +
+          "<tr>" +
+          valueCell(0, i) +
+          '<th scope="row">' +
           esc(name) +
           "</th>" +
-          metrics.map((values) => "<td>" + esc(values[i][1]) + "</td>").join("") +
+          valueCell(1, i) +
           "</tr>"
       )
       .join("") +
@@ -204,7 +210,7 @@ export function renderMatchScorecard({ match, rounds, person, maxRounds = 0, ope
   const status =
     match.status === "Final" ? "Final" : match.status === "In Progress" ? "Live" : "Scheduled";
   const scoreSide = (side, competitor, score) =>
-    '<div class="scoreplayer match-score-side team-' +
+    '<div class="match-score-side team-' +
     side +
     '"><span class="scorename">' +
     esc(person(competitor)) +
@@ -212,7 +218,6 @@ export function renderMatchScorecard({ match, rounds, person, maxRounds = 0, ope
     esc(score) +
     "</strong></div>";
   const meta = [
-    ["Format", doubles ? "Doubles" : "Singles"],
     ["Board", match.court || "Unassigned"],
     ["Rounds", history.length],
   ];
@@ -223,7 +228,7 @@ export function renderMatchScorecard({ match, rounds, person, maxRounds = 0, ope
     '">' +
     status +
     "</span></header>" +
-    '<div class="scoreline match-scoreline">' +
+    '<div class="match-scoreline">' +
     scoreSide("a", match.a, a) +
     '<span class="match-score-divider" aria-hidden="true">–</span>' +
     scoreSide("b", match.b, b) +
@@ -248,4 +253,54 @@ export function renderMatchScorecard({ match, rounds, person, maxRounds = 0, ope
       "</section>"
     : "";
   return summary + renderMatchRoundHistory(match, history, person, openRounds) + stats;
+}
+
+/** Follow bracket routing past automatic byes to the next playable game.
+ * A canceled reset is excluded by nextMatch; a rounder loss is not elimination.
+ */
+function nextPlayableMatch(matches, id, outcome) {
+  let next = nextMatch(matches, id, outcome);
+  const seen = new Set([id]);
+  while (next?.status === "Bye" && !seen.has(next.id)) {
+    seen.add(next.id);
+    next = nextMatch(matches, next.id, "winner");
+  }
+  return next && !seen.has(next.id) ? next : null;
+}
+
+export function renderNextMatch({ match, matches, person }) {
+  if (match.status !== "Final" || match.rounder || match.side === "R") return "";
+  const rows = [
+    { competitor: winner(match), outcome: "winner", finished: "Champion" },
+    { competitor: loser(match), outcome: "loser", finished: "Eliminated" },
+  ];
+  return (
+    '<section class="panel match-next-section"><header class="match-section-heading"><h2>Next Match</h2></header><div class="match-next-list">' +
+    rows
+      .filter(({ competitor }) => competitor != null)
+      .map(({ competitor, outcome, finished }) => {
+        const name = person(competitor);
+        const destination = nextPlayableMatch(matches, match.id, outcome);
+        const resultLabel = outcome === "winner" ? "Winner" : "Loser";
+        return (
+          '<div class="match-next-row match-next-' +
+          outcome +
+          '"><strong>' +
+          esc(name) +
+          "</strong>" +
+          (destination
+            ? '<button type="button" class="action match-next-status" data-action="match:' +
+              esc(destination.id) +
+              '" aria-label="Next Match for ' +
+              esc(name) +
+              " (" +
+              resultLabel +
+              ')">Next Match</button>'
+            : '<span class="match-next-status">' + finished + "</span>") +
+          "</div>"
+        );
+      })
+      .join("") +
+    "</div></section>"
+  );
 }

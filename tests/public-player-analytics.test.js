@@ -48,7 +48,7 @@ test("statistics exclude live matches and partner's rounds; format and opponent 
   assert.equal(all.checkpoints.at(-1).winPct, 50);
   const h = renderAnalytics(all, { opponentQuery: "Morgan" });
   assert.match(h, /Bag Distribution/);
-  const head = h.split("Head-to-Head")[1].split("Doubles Partners")[0];
+  const head = h.split("Head to Head")[1].split("Doubles Partners")[0];
   assert.match(head, /Morgan/);
   assert.doesNotMatch(head, /Alex/);
   assert.match(h, /Performance Progression/);
@@ -259,7 +259,7 @@ test("progression is cumulative and round-weighted across competition days, unli
   assert.match(html, /top:0%">12</);
   assert.match(html, /top:100%">0</);
   assert.match(html, /02\/15\/2026 · PPR: 7.50/);
-  const head = html.split("Head-to-Head")[1].split("Doubles Partners")[0];
+  const head = html.split("Head to Head")[1].split("Doubles Partners")[0];
   assert.match(head, /league-player-avatar/);
   assert.match(head, />Matches</);
   assert.doesNotMatch(head, /Avg. Margin|4-Bagger|Bags In/);
