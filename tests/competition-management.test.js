@@ -94,7 +94,7 @@ test("competition routes are strict and restore dedicated pages", () => {
   );
 });
 
-test("registration controls are limited to scheduled unrestricted singles", () => {
+test("registration controls use scheduled singles and server-side eligibility", () => {
   const e = { id: "12345678-1234-1234-1234-123456789abc", status: "scheduled", name: "QA" };
   const t = {
     id: "23456789-1234-1234-1234-123456789abc",
@@ -107,13 +107,7 @@ test("registration controls are limited to scheduled unrestricted singles", () =
   );
   assert.equal(route.view, "add_participant");
   assert.equal(singlesRegistrationAvailable(e, t), true);
-  for (const modified of [
-    { csr_min: 1400 },
-    { ppr_max: 7 },
-    { format: "fixed_doubles" },
-    { status: "ready" },
-    { frozen: true },
-  ]) {
+  for (const modified of [{ format: "fixed_doubles" }, { status: "ready" }, { frozen: true }]) {
     assert.equal(singlesRegistrationAvailable(e, { ...t, ...modified }), false);
   }
   assert.equal(singlesRegistrationAvailable({ ...e, status: "draft" }, t), false);
@@ -166,7 +160,16 @@ test("registration controls are limited to scheduled unrestricted singles", () =
     [],
     {}
   );
-  assert.doesNotMatch(limited, /Register Player|data-registration-command/);
+  assert.match(limited, /Register Player/);
+  const ratedSearch = competitionPage(
+    route,
+    { record: { event: e, tournament: { ...t, csr_min: 1400 } }, candidates: [] },
+    {},
+    [],
+    [],
+    { search: "QA" }
+  );
+  assert.match(ratedSearch, /No eligible players match your search/);
 });
 
 test("fixed doubles registration is pair-based and team roster actions do not split partners", () => {
@@ -185,7 +188,7 @@ test("fixed doubles registration is pair-based and team roster actions do not sp
     { id: "p2", display_name: "QA Player B", has_profile: true },
   ];
   assert.equal(registrationAvailable(e, t), true);
-  assert.equal(registrationAvailable(e, { ...t, csr_min: 1200 }), false);
+  assert.equal(registrationAvailable(e, { ...t, csr_min: 1200 }), true);
   assert.equal(registrationAvailable(e, { ...t, format: "blind_draw_doubles" }), true);
   const first = competitionPage(
     route,
@@ -256,7 +259,7 @@ test("blind draw and swap intake is an individual pool, not a team or seeded ent
       ],
     };
     assert.equal(registrationAvailable(e, t), true);
-    assert.equal(registrationAvailable(e, { ...t, ppr_max: 7 }), false);
+    assert.equal(registrationAvailable(e, { ...t, ppr_max: 7 }), true);
     assert.equal(registrationAvailable({ ...e, status: "draft" }, t), false);
     const add = competitionPage(
       route,
@@ -287,4 +290,49 @@ test("blind draw and swap intake is an individual pool, not a team or seeded ent
     );
     assert.doesNotMatch(locked, /Register Player|data-registration-command/);
   }
+});
+
+test("seed previews are server-owned, visibly reviewable and separately locked", () => {
+  const e = { id: "12345678-1234-1234-1234-123456789abc", status: "scheduled", name: "QA Event" };
+  const t = {
+    id: "23456789-1234-1234-1234-123456789abc",
+    name: "QA Blind Draw",
+    status: "registration",
+    format: "blind_draw_doubles",
+    seeding_method: "random",
+  };
+  const route = parseCompetitionRoute("#director/competition/" + e.id + "/tournaments/" + t.id);
+  const render = (t, seed_plan) =>
+    competitionPage(
+      route,
+      {
+        record: { event: e, tournament: t, entry_count: 0, pool_registration_count: 3, seed_plan },
+      },
+      {},
+      [],
+      [],
+      {}
+    );
+  assert.match(render(t, null), /Prepare Seed Preview/);
+  assert.doesNotMatch(render(t, null), /data-seed-command="lock"/);
+  const plan = {
+    id: "plan",
+    locked: false,
+    entries: [
+      { seed: 1, display_name: "<QA> / Partner", members: ["a", "b"] },
+      { seed: 2, display_name: "Solo", members: ["c"], solo: true },
+    ],
+  };
+  const preview = render(t, plan);
+  assert.match(preview, /Regenerate Preview/);
+  assert.match(preview, /data-seed-command="lock"/);
+  assert.match(preview, /data-plan="plan"/);
+  assert.match(preview, /Seed 1 · &lt;QA&gt; \/ Partner/);
+  assert.match(preview, /Solo Slot/);
+  assert.doesNotMatch(preview, /<QA>/);
+  const locked = render({ ...t, status: "ready" }, { ...plan, locked: true });
+  assert.match(locked, /Seeds are locked/);
+  assert.doesNotMatch(locked, /data-seed-command/);
+  assert.doesNotMatch(render({ ...t, seeding_method: "manual" }, null), /data-seed-command/);
+  assert.doesNotMatch(render({ ...t, format: "doubles_swap" }, null), /data-seed-command/);
 });
