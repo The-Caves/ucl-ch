@@ -4995,3 +4995,226 @@ body .favorite-profile-heading > .profile-person {
   color: var(--ucl-dark-ink-60758a, #60758a);
   font-variant-numeric: tabular-nums;
 }
+
+/* Signed-in player experience uses the same public header, theme and responsive
+   drawer as competition pages. The admin-only layout must not leak into it. */
+body.entry-player.entry-browser {
+  min-height: 100dvh;
+}
+body.entry-player.entry-browser .top #nav {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  max-width: 740px;
+}
+.member-workspace {
+  display: grid;
+  gap: 18px;
+  width: min(100%, 1140px);
+  margin-inline: auto;
+}
+.member-context {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.member-context > span {
+  font-weight: 800;
+  color: var(--ucl-dark-ink-173a5d, var(--ucl-brand-panel));
+}
+.member-context .entry-button {
+  width: auto;
+  min-height: 40px;
+  padding: 8px 14px;
+  font-size: 13px;
+  background: var(--ucl-dark-surface-ffffff, #fff);
+  color: var(--ucl-dark-ink-173a5d, var(--ucl-brand-panel));
+  border: 1px solid var(--ucl-dark-edge-c6d8e9, #c6d8e9);
+}
+.member-heading {
+  text-align: center;
+}
+.member-heading h1 {
+  margin: 0;
+}
+.member-heading p {
+  margin: 8px 0 0;
+  color: #e2edf8;
+  font-weight: 600;
+}
+.member-stat-grid {
+  margin: 0;
+}
+.member-stat-grid .statfeature {
+  min-height: 128px;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+}
+.member-stat-grid .statfeature strong {
+  margin: 4px 0 0;
+}
+.member-panel {
+  margin: 0;
+  min-width: 0;
+  display: grid;
+  gap: 15px;
+  padding: clamp(14px, 2vw, 24px);
+  border-top: 4px solid var(--ucl-brand-info);
+}
+.member-panel h2 {
+  margin: 0;
+  text-align: center;
+}
+.member-panel .member-empty {
+  margin: 0;
+  padding: 12px 4px;
+  text-align: center;
+}
+.member-panel-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: auto;
+}
+.member-panel-actions .public-link,
+.member-panel-actions .entry-button {
+  width: auto;
+  min-height: 44px;
+}
+.member-home-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+.member-home-grid .member-panel {
+  grid-template-rows: auto 1fr auto;
+}
+.member-person {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-width: 0;
+}
+.member-person strong {
+  display: block;
+  overflow-wrap: anywhere;
+  font-size: 1.1rem;
+}
+.member-person p {
+  margin: 4px 0 0;
+}
+.member-registration,
+.member-player-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 15px;
+  border: 1px solid var(--ucl-dark-edge-c6d8e9, #c6d8e9);
+  border-radius: 10px;
+  background: var(--ucl-dark-surface-f5f7fa, #f5f7fa);
+}
+.member-registration h3,
+.member-registration p {
+  margin: 3px 0;
+}
+.member-status {
+  text-transform: capitalize;
+  font-size: 12px;
+  font-weight: 750;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--ucl-dark-surface-e8eff7, #e8eff7);
+}
+.member-search {
+  display: flex;
+  gap: 12px;
+  align-items: end;
+}
+.member-search label {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 6px;
+  font-weight: 700;
+}
+.member-search .field {
+  width: 100%;
+  min-width: 0;
+}
+.member-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.member-metrics > div {
+  text-align: center;
+  border: 1px solid var(--ucl-dark-edge-c6d8e9, #c6d8e9);
+  border-radius: 8px;
+  padding: 12px 4px;
+  display: grid;
+  gap: 8px;
+}
+.member-metrics strong {
+  font-size: 1.3rem;
+}
+.member-preview-notice {
+  text-align: center;
+  border: 1px solid var(--ucl-dark-edge-c6d8e9, #c6d8e9);
+  border-radius: 8px;
+  padding: 10px 14px;
+  margin: 0;
+}
+.member-preview-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+@media (max-width: 780px) {
+  .member-workspace {
+    gap: 14px;
+  }
+  .member-heading {
+    padding: 18px 10px;
+  }
+  .member-heading h1 {
+    font-size: clamp(24px, 6vw, 32px);
+  }
+  .member-stat-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 7px;
+  }
+  .member-stat-grid .statfeature {
+    min-height: 90px;
+    padding: 10px 4px;
+  }
+  .member-stat-grid .statlabel {
+    font-size: 13px;
+    letter-spacing: 0;
+  }
+  .member-stat-grid .statfeature strong {
+    font-size: 28px;
+  }
+  .member-home-grid,
+  .member-metrics {
+    gap: 10px;
+  }
+  .member-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .member-home-grid {
+    grid-template-columns: 1fr;
+  }
+  .member-context {
+    flex-wrap: wrap;
+  }
+  .member-preview-banner {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+}

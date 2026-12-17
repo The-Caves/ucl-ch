@@ -756,7 +756,10 @@ test("director switches into player view, restores route, and reviews applicatio
     const application = {id:"application",applicant_user_id:"candidate",applicant_name:"QA Candidate",applicant_city:"Greenville",applicant_state:"SC",requested_role:"state",state_code:"SC",statement:"Experienced league operator",status:"pending",created_at:"2026-12-17",business_name:"QA Venue"};
     const pending = () => !sessionStorage.getItem("qa-decision");
     const query = {select:()=>query,order:()=>query,eq:()=>query,limit:async()=>({data:pending()?[application]:[],error:null})};
-    const client={auth:{onAuthStateChange:()=>({}),getSession:async()=>({data:{session:sessionStorage.getItem("qa-signed")?{user:{id:"director"}}:null}})},from:()=>query,rpc:async(name,args)=>{
+    const profiles={select:()=>profiles,order:()=>profiles,eq:()=>profiles,ilike:()=>profiles,limit:async()=>({data:[{id:"player-id",display_name:"Real Staging Player",city:"Raleigh",state:"NC"}],error:null})};
+    const saved={select:()=>saved,order:()=>saved,eq:()=>saved,limit:async()=>({data:[{kind:"player",target_key:"1"}],error:null})};
+    const client={auth:{onAuthStateChange:()=>({}),getSession:async()=>({data:{session:sessionStorage.getItem("qa-signed")?{user:{id:"director"}}:null}})},from:table=>table==="profiles"?profiles:table==="preview_favorites"?saved:query,rpc:async(name,args)=>{
+      if(name==="player_competition_summary") return {data:[{tournament_name:"Real QA Tournament",event_name:"QA Event",city:"Raleigh",state:"NC",starts_at:"2026-12-17",registration_status:"registered"}]};
       if(name==="get_my_director_roles") return {data:[{role:"national"}]};
       if(name==="get_director_workspace") return {data:{directors:[{role:"state",state_code:"NC",display_name:"QA State Director"}],applications:[application]}};
       if(name==="director_operations") {
@@ -792,6 +795,48 @@ test("director switches into player view, restores route, and reviews applicatio
   await expect(page.locator("#view h1")).toHaveText("Welcome, QA Director.");
   await expect(page.getByRole("heading", { name: "My Tournaments", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Apply to Direct", exact: true })).toHaveCount(0);
+  await expect(page.locator(".top")).toBeVisible();
+  await expect(page.locator(".member-stat-grid")).toBeVisible();
+  await expect(page.getByText("Real QA Tournament", { exact: true })).toBeVisible();
+  await expect(page.getByText("Jordan Matthews", { exact: true })).toHaveCount(0);
+  await page.locator('#view [data-action="entryplayer:players"]').click();
+  await expect(page.locator("#view h1")).toHaveText("Find Players");
+  await expect(page.getByText("Real Staging Player", { exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/#player\/players$/);
+  await page.reload();
+  await expect(page.getByText("Real Staging Player", { exact: true })).toBeVisible();
+  await page.locator('input[name="search"]').fill("Staging");
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  await expect(page.getByText("Real Staging Player", { exact: true })).toBeVisible();
+  await menu(page);
+  await page.locator('#nav [data-action="entryplayer:events"]').click();
+  await expect(page.locator("#view h1")).toHaveText("Tournaments");
+  await expect(page.getByText("Real QA Tournament", { exact: true })).toBeVisible();
+  await page.goBack();
+  await expect(page.locator("#view h1")).toHaveText("Find Players");
+  await menu(page);
+  await page.locator('#nav [data-action="entryplayer:stats"]').click();
+  await expect(page.locator("#view h1")).toHaveText("My Statistics");
+  await expect(page.locator(".member-stat-grid")).toBeVisible();
+  await expect(page.locator(".top .accountlabel")).toHaveText("Profile");
+  await page.locator(".top .homeicon").click();
+  await expect(page.locator("#view h1")).toHaveText("Welcome, QA Director.");
+  await page.locator('#view [data-action="page:favorites"]').click();
+  await expect(page.locator("#view h1")).toHaveText("Favorites");
+  await expect(page.locator(".member-preview-notice")).toContainText("QA preview favorites only");
+  await expect(page.locator(".favorite-card")).toContainText("Jordan Matthews");
+  await page.locator(".favorite-card [data-action^=playerdetail]").click();
+  await expect(page.locator(".member-preview-banner")).toContainText("QA Preview");
+  await page.getByRole("button", { name: "Return to Player Dashboard" }).click();
+  await expect(page.locator("#view h1")).toHaveText("Welcome, QA Director.");
+  await page.locator(".top .account").click();
+  await expect(page.locator("#view h1")).toHaveText("My Profile");
+  await expect(page.locator(".member-person")).toContainText("QA Director");
+  await page.locator(".top .homeicon").click();
+  await expect(page.locator("#view h1")).toHaveText("Welcome, QA Director.");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+    true
+  );
   await page.reload();
   await expect(page.locator('[data-action="entryswitch:director"]')).toBeVisible();
   await page.locator('[data-action="entryswitch:director"]').click();

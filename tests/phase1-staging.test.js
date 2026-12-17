@@ -134,3 +134,37 @@ test("director workspace separates player tools and role-scoped operations", () 
   assert.doesNotMatch(player, /entryreview:application|Director Dashboard/);
   assert.doesNotMatch(accountView({ ...options, isAdmin: true }), /entryswitch:player/);
 });
+
+test("player workspace has distinct views, personal identity, and no simulated ratings", () => {
+  const data = {
+    profile: { display_name: "QA Director", city: "Raleigh", state: "NC" },
+    roles: [{ role: "national" }],
+    playerMode: true,
+    playerCompetition: [
+      {
+        tournament_name: "Real QA Event",
+        event_name: "NC QA",
+        registration_status: "registered",
+        starts_at: "2026-12-17",
+      },
+    ],
+  };
+  for (const page of ["home", "events", "players", "stats", "favorites", "profile"]) {
+    const html = accountView({
+      ...data,
+      playerPage: page,
+      playerDirectory: {
+        players: [{ display_name: "Real QA Player", city: "Raleigh", state: "NC" }],
+      },
+    });
+    assert.match(html, /member-workspace/);
+    assert.match(html, /entryswitch:director/);
+    assert.doesNotMatch(
+      html,
+      /Spectator Home|admin-command-header|Jordan Matthews|Director Applications/
+    );
+    if (page === "home" || page === "events") assert.match(html, /Real QA Event/);
+    if (page === "players") assert.match(html, /Real QA Player/);
+    if (page === "stats") assert.match(html, /My Statistics/);
+  }
+});
