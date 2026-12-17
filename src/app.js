@@ -45,7 +45,11 @@ import {
   renderBoards,
   equipmentCompanies,
 } from "./equipment-catalog.js";
-import { competitionFields, syncCompetitionForm } from "./competition-management.js";
+import {
+  competitionFields,
+  syncCompetitionForm,
+  parseCompetitionRoute,
+} from "./competition-management.js";
 import { loadLeagueEventDrafts } from "./league-event-service.js";
 import { seedDemoSeason, DEMO_VERSION } from "./demo.js";
 import { scorecard, addScorecardRound } from "./scorecard.js";
@@ -2388,6 +2392,7 @@ const currentAdminPage = () => {
   return ADMIN_PAGES.some((item) => item.id === id) ? id : "overview";
 };
 const currentDirectorPage = () => {
+  if (parseCompetitionRoute(location.hash)) return "competition";
   const id = location.hash.match(/^#director\/([a-z]+)(?:\/[^/]+)?$/)?.[1];
   if (id === "approvals" && !realDirectorRoles.some((r) => ["national", "state"].includes(r.role)))
     return "overview";
@@ -2410,23 +2415,19 @@ const memberNavigation = () => isPublicView() || memberWorkspace();
 
 const accountRoute = () => {
   if (isPlatformAdmin()) return "#admin/" + currentAdminPage();
+  if (directorMode() && parseCompetitionRoute(location.hash)) return location.hash;
   if (directorMode())
     return (
       "#director/" +
       currentDirectorPage() +
-      (currentDirectorPage() === "profile" && directorProfileId()
-        ? "/" + directorProfileId()
-        : currentDirectorPage() === "competition" && directorEventId()
-          ? "/" + directorEventId()
-          : "")
+      (currentDirectorPage() === "profile" && directorProfileId() ? "/" + directorProfileId() : "")
     );
   return playerRoute() === "home" ? "#player" : "#player/" + playerRoute();
 };
-const directorEventId = () =>
-  location.hash.match(/^#director\/competition\/([0-9a-f-]{36})$/i)?.[1] || null;
 const directorProfileId = () =>
   location.hash.match(/^#director\/profile\/([0-9a-f-]{36})$/i)?.[1] || null;
 const hasAccountRoute = () =>
+  Boolean(parseCompetitionRoute(location.hash)) ||
   /^#(?:admin\/[a-z]+|director\/[a-z]+(?:\/[0-9a-f-]{36})?|player(?:\/[a-z]+)?)$/i.test(
     location.hash
   );
@@ -2445,24 +2446,42 @@ async function loadDirectorOperations(client) {
   if (entryMode === "account") render();
   try {
     const connection = client || (await getUclAuth()).client;
-    const eventId = directorEventId();
-    const response = eventId
-      ? await connection.rpc("competition_event_detail", {
-          p_event: eventId,
-          p_offset: directorFilters.offset,
-        })
-      : await connection.rpc("director_operations", {
-          p_section: currentDirectorPage(),
-          p_status: directorFilters.status,
-          p_search: directorFilters.search,
-          p_sort: directorFilters.sort,
-          p_offset: directorFilters.offset,
-          p_director: directorProfileId(),
-        });
+    const competition = parseCompetitionRoute(route);
+    const eventId = competition?.eventId;
+    const record =
+      competition &&
+      (competition.tournamentId || ["roster", "participant"].includes(competition.view));
+    const response =
+      competition?.view === "new_event"
+        ? { data: { counts: {} } }
+        : record
+          ? await connection.rpc("competition_record", {
+              p_event: eventId,
+              p_tournament: competition.tournamentId || null,
+              p_roster: ["roster", "participant"].includes(competition.view),
+              p_participant: competition.participantId || null,
+              p_offset: directorFilters.offset,
+              p_search: directorFilters.search,
+            })
+          : eventId
+            ? await connection.rpc("competition_event_detail", {
+                p_event: eventId,
+                p_offset: directorFilters.offset,
+              })
+            : await connection.rpc("director_operations", {
+                p_section: currentDirectorPage(),
+                p_status: directorFilters.status,
+                p_search: directorFilters.search,
+                p_sort: directorFilters.sort,
+                p_offset: directorFilters.offset,
+                p_director: directorProfileId(),
+              });
     if (response.error || !(eventId ? response.data?.event : response.data?.counts))
       throw Error("Workspace unavailable");
     if (seq === directorRequestSeq && actor === realAccount?.user?.id && route === location.hash)
-      directorOperations = eventId ? { eventDetail: response.data, counts: {} } : response.data;
+      directorOperations = eventId
+        ? { [record ? "record" : "eventDetail"]: response.data, counts: {}, route: competition }
+        : { ...response.data, route: competition };
   } catch {
     if (seq === directorRequestSeq && actor === realAccount?.user?.id && route === location.hash)
       directorOperations = { error: "Unable to load authorized records. Refresh and try again." };
@@ -2894,6 +2913,89 @@ async function openDirectorReview(id) {
     entryBusy = false;
   }
 }
+/** Search only the selected operator's saved venues; ignore stale form responses. */
+function bindVenuePicker(form) {
+  const picker = form.querySelector("[data-venue-picker]");
+  if (!picker) return;
+  const fields = form.elements,
+    selected = fields.namedItem("venue_id");
+  const info = picker.querySelector("[data-venue-status]");
+  const org = () => fields.namedItem("organization_id")?.value || picker.dataset.organization;
+  let venues = [],
+    request = 0;
+  const search = async () => {
+    const organization = org(),
+      seq = ++request;
+    if (!organization) {
+      info.textContent = "Choose an organization first.";
+      return;
+    }
+    info.textContent = "Finding saved venues…";
+    try {
+      const { client } = await getUclAuth();
+      const { data, error } = await client.rpc("competition_venues", {
+        p_organization: organization,
+        p_search: fields.namedItem("venue_search").value.trim().slice(0, 80),
+      });
+      if (!form.isConnected || seq !== request || organization !== org()) return;
+      if (error || !Array.isArray(data)) throw Error("Unable to load saved venues.");
+      venues = data.filter((v) => !picker.dataset.state || picker.dataset.state === v.state);
+      const current = selected.value,
+        currentLabel = selected.selectedOptions[0]?.text;
+      selected.replaceChildren(new Option("Enter a Venue", ""));
+      for (const v of venues)
+        selected.add(
+          new Option(v.name + " · " + v.city + ", " + v.state + " " + v.postal_code, v.id)
+        );
+      if (current && !venues.some((v) => v.id === current))
+        selected.add(new Option(currentLabel, current));
+      selected.value = current;
+      info.textContent = venues.length
+        ? venues.length === 50
+          ? "50 results. Search to narrow by name or location."
+          : venues.length + " saved venue" + (venues.length === 1 ? "" : "s")
+        : "No saved venues found. Enter a new venue below.";
+    } catch {
+      if (form.isConnected && seq === request)
+        info.textContent = "Unable to load venues. You can enter the address manually.";
+    }
+  };
+  picker.querySelector("[data-venue-search]").addEventListener("click", search);
+  fields.namedItem("venue_search").addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      void search();
+    }
+  });
+  fields.namedItem("organization_id")?.addEventListener("change", () => {
+    selected.value = "";
+    void search();
+  });
+  selected.addEventListener("change", () => {
+    const v = venues.find((v) => v.id === selected.value);
+    if (!v) return;
+    for (const [field, key] of Object.entries({
+      venue: "name",
+      venue_address: "street_address",
+      city: "city",
+      state: "state",
+      postal_code: "postal_code",
+      time_zone: "time_zone",
+    })) {
+      if (fields.namedItem(field)) fields.namedItem(field).value = v[key];
+    }
+  });
+  // Editing the copied address intentionally creates/uses a new location instead of silently changing a shared venue.
+  for (const name of ["venue", "venue_address", "city", "state", "postal_code", "time_zone"])
+    fields.namedItem(name)?.addEventListener("change", () => {
+      if (selected.value) {
+        selected.value = "";
+        info.textContent = "Location changed. Save as a new venue if needed.";
+      }
+    });
+  if (org()) void search();
+}
+
 async function submitCompetitionForm(e) {
   e.preventDefault();
   if (entryBusy || entryMode !== "account" || !directorMode() || !realAccount) return;
@@ -2929,8 +3031,8 @@ async function submitCompetitionForm(e) {
       );
     if (realAccount?.user.id !== actor || location.hash !== route || entryMode !== "account")
       return;
-    if (command === "create_event") navigateDirector("#director/competition/" + eventId);
-    else await loadDirectorOperations(client);
+    const eventPath = "#director/competition/" + eventId;
+    navigateDirector(tournamentId ? eventPath + "/tournaments/" + tournamentId : eventPath);
     entryMessage = "Competition changes saved to staging.";
     render();
   } catch (error) {
@@ -3819,6 +3921,7 @@ function render() {
     $("#uclDirectorApplyForm")?.addEventListener("submit", submitDirectorApplication);
     document.querySelectorAll("form[data-competition-command]").forEach((form) => {
       syncCompetitionForm(form);
+      bindVenuePicker(form);
       form.addEventListener("change", () => syncCompetitionForm(form));
       form.addEventListener("submit", submitCompetitionForm);
     });
@@ -4884,6 +4987,12 @@ document.addEventListener("click", (e) => {
     )
       return;
     navigateDirector("#director/" + value);
+    return;
+  }
+  if (action === "entrycompetition" && entryMode === "account" && directorMode()) {
+    e.preventDefault();
+    const target = "#director/competition" + value;
+    if (parseCompetitionRoute(target)) navigateDirector(target);
     return;
   }
   if (action === "entrydirectorevent" && entryMode === "account" && directorMode()) {
