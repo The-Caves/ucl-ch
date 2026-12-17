@@ -3984,7 +3984,7 @@ function render() {
   if (memberPreview()) {
     $("#view").insertAdjacentHTML(
       "afterbegin",
-      '<div class="member-preview-notice member-preview-banner"><strong>QA Preview</strong><button class="public-link" data-action="entryplayer:home">Return to Player Dashboard</button></div>'
+      '<div class="member-preview-notice member-preview-banner"><strong>QA Preview</strong><button class="public-link" data-action="page:spectatorhome">Return to Player Dashboard</button></div>'
     );
   }
   if (isPublicView() && !page.startsWith("equipment"))
