@@ -182,8 +182,11 @@ See [Phase 2 — Private competition setup](PHASE_2_COMPETITION.md) for the data
 - [x] Server-enforced CSR/PPR eligibility using private authoritative rating snapshots; real ratings require the trusted official-results projection or approved source.
 - [x] Checked-in singles/fixed doubles/blind draw seed preview and lock (random, CSR, PPR); atomic blind draw pairing, odd solo entry, no fabricated matches.
 - [x] Manual seed preview reorder, validation, audit and lock.
-- [ ] Rotating swap qualification, post-rounder team formation, and qualification-based seeding.
+- [x] Database-owned Rounders scheduling, standings (PPR or record), rotating sit-outs, five pairing methods and elimination team formation/seeding.
 - [x] Transactional single/double elimination generation, 2–128 entries, sibling-section loser crossover, seeded byes and conditional reset; internal advancement resolver tested.
-- [ ] Integrate trusted scoring finalization with bracket advancement and audited corrections.
-- [ ] Board assignment, secure tablet pairing/device health, transactional scoring and cross-device spectator synchronization.
-- [ ] Incremental official rating/stat projection, real Auth and cross-device pilot, director UI polish.
+- [x] Trusted round scoring and atomic finalization/advancement, board release, immutable request receipts, audited last-round corrections preserving finalized winners.
+- [ ] Supervised correction of finalized winners/dependent matches, forfeits, whole-tournament freeze and rebuild.
+- [x] Event board assignment, single-use tablet pairing, revoked/expired session enforcement, passive battery heartbeat, shared score snapshots and expiring private spectator access.
+- [ ] Realtime push/fan-out and independent physical device pilot; private staging uses bounded four-second polling.
+- [x] Per-match staging player facts and owner-only PPR, games, recorded rounds and win/loss summaries.
+- [ ] League-approved official CSR/PPR publication and correction policy, real Auth/physical-device pilot, director UI polish.
