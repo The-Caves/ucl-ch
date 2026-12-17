@@ -376,6 +376,7 @@ export function accountView({
   playerMode = false,
   playerCompetition = null,
   playerStagingStats = null,
+  playerRatingCandidate = null,
   playerPage = "home",
   playerDirectory = {},
   favoritesHtml = "",
@@ -420,6 +421,7 @@ export function accountView({
     message,
     playerCompetition,
     playerStagingStats,
+    playerRatingCandidate,
     page: playerPage,
     directory: playerDirectory,
     favoritesHtml,
@@ -442,6 +444,39 @@ export function playerHeaderNav(current) {
     .join("");
 }
 
+// Candidate history is owner-only and never used for official eligibility.
+export function renderRatingCandidate(data) {
+  if (data?.status === "reconciliation_required")
+    return '<p class="admin-empty">Rating preview paused pending score reconciliation.</p>';
+  if (!data?.ratings?.length)
+    return '<p class="admin-empty">No candidate ratings yet. Completed tournaments with verified throws are processed separately from live scoring.</p>';
+  const signed = (n) =>
+    Number.isFinite(Number(n)) ? (Number(n) > 0 ? "+" : "") + Number(n).toFixed(2) : "—";
+  const discipline = (d) => (d === "doubles" ? "Doubles" : "Singles");
+  return (
+    '<p class="competition-hint">Private staging preview · not official CSR or tournament eligibility. Candidate v1.</p>' +
+    data.ratings
+      .map(
+        (r) =>
+          `<article class="member-registration"><div><h3>${escapeHtml(discipline(r.discipline))} CSR ${escapeHtml(r.csr)}</h3><p>${escapeHtml(r.games)} rated games${r.provisional ? " · Provisional (under 10 games)" : ""}</p></div></article>`
+      )
+      .join("") +
+    (data.tournaments || [])
+      .map(
+        (t) =>
+          `<details class="live-rounder-wave"><summary>${escapeHtml(t.tournament_name)} · ${escapeHtml(discipline(t.discipline))} · ${escapeHtml(t.before_csr)} → ${escapeHtml(t.after_csr)}</summary><p>Team result: ${escapeHtml(signed(t.team_delta))} · Individual performance: ${escapeHtml(signed(t.individual_delta))}</p><div class="live-table-scroll"><table><thead><tr><th>Match</th><th>Result</th><th>Your PPR</th><th>Opponent PPR</th><th>Team</th><th>Individual</th></tr></thead><tbody>${(
+            data.matches || []
+          )
+            .filter((m) => m.job_id === t.job_id && m.discipline === t.discipline)
+            .map(
+              (m) =>
+                `<tr><td>${escapeHtml(m.match_number)}</td><td>${m.won ? "Win" : "Loss"}</td><td>${escapeHtml(m.ppr)}</td><td>${escapeHtml(m.opponent_ppr)}</td><td>${escapeHtml(signed(m.team_delta))}</td><td>${escapeHtml(signed(m.individual_delta))}</td></tr>`
+            )
+            .join("")}</tbody></table></div></details>`
+      )
+      .join("")
+  );
+}
 // Authenticated competition records are intentionally never taken from the local simulator.
 export function playerWorkspaceView({
   profile,
@@ -450,6 +485,7 @@ export function playerWorkspaceView({
   message = "",
   playerCompetition = null,
   playerStagingStats = null,
+  playerRatingCandidate = null,
   page = "home",
   directory = {},
   favoritesHtml = "",
@@ -522,6 +558,7 @@ export function playerWorkspaceView({
               .join("")
           : empty("No recorded staging results yet.")
       ) +
+      panel("Candidate CSR History", renderRatingCandidate(playerRatingCandidate)) +
       panel("Match History", empty("No official match history is connected to this account yet."));
   } else if (page === "favorites") {
     body =

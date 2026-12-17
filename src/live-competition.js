@@ -52,7 +52,7 @@ export function renderRoundForm(m, { eventId = "", tablet = false } = {}) {
 }
 function renderCorrectionForm(m, eventId) {
   const r = m.rounds?.at(-1);
-  if (!r) return "";
+  if (!r || m.forfeit_winner) return "";
   const side = (id, team, members) =>
     `<fieldset class="live-bag-side"><legend>${h(team)}</legend><label>Thrower<select name="${id}_thrower">${options(
       members.map((x) => [x.id, x.name]),
@@ -64,7 +64,7 @@ function renderCorrectionForm(m, eventId) {
       [0, 1, 2, 3, 4].map((x) => [x, x]),
       r[id + "_on"]
     )}</select></label></div></fieldset>`;
-  return `<details class="live-rounder-wave"><summary>Correct Last Round (${h(r.round_number)})</summary><form class="live-round-form" data-live-correction data-event="${h(eventId)}" data-match="${h(m.id)}" data-version="${h(m.version)}" data-round="${h(r.round_number)}"><p class="competition-hint">Original scores remain in the audit history. A finalized winner cannot be changed here.</p><div class="live-bags-grid">${side("a", m.a, m.a_members || [])}${side("b", m.b, m.b_members || [])}</div><label>Correction Reason<input name="reason" required minlength="3" maxlength="1000"></label><button class="entry-button secondary" type="submit">Save Correction</button><p class="registration-message" role="status"></p></form></details>`;
+  return `<details class="live-rounder-wave"><summary>Correct Last Round (${h(r.round_number)})</summary><form class="live-round-form" data-live-correction data-event="${h(eventId)}" data-match="${h(m.id)}" data-version="${h(m.version)}" data-round="${h(r.round_number)}"><p class="competition-hint">Original scores remain in the audit history. Changing a finalized winner requires a frozen active elimination tournament and no started dependent matches.</p><div class="live-bags-grid">${side("a", m.a, m.a_members || [])}${side("b", m.b, m.b_members || [])}</div><label>Correction Reason<input name="reason" required minlength="3" maxlength="1000"></label><button class="entry-button secondary" type="submit">Save Correction</button><p class="registration-message" role="status"></p></form></details>`;
 }
 export function buildRoundRequest(form, requestId) {
   const fd = new FormData(form),
@@ -92,7 +92,8 @@ export function buildRoundRequest(form, requestId) {
   return out;
 }
 export function liveMatchDisplay(m) {
-  return `<div class="live-match-header"><div><small>${h(m.tournament_name || "")}${m.rounder_round ? " · Rounders " + h(m.rounder_round) : ""}</small><strong>Match ${h(m.match_number)}</strong></div><span class="director-status ${h(m.status)}">${h(m.status)}</span></div><div class="live-scoreline"><span>${h(m.a || "Awaiting player")}</span><strong>${h(m.score_a)}</strong><span>–</span><strong>${h(m.score_b)}</strong><span>${h(m.b || "Awaiting player")}</span></div>`;
+  const awarded = m.forfeit_winner;
+  return `<div class="live-match-header"><div><small>${h(m.tournament_name || "")}${m.rounder_round ? " · Rounders " + h(m.rounder_round) : ""}</small><strong>Match ${h(m.match_number)}</strong></div><span class="director-status ${h(m.status)}">${awarded ? "Final · Forfeit" : h(m.status)}</span></div><div class="live-scoreline"><span>${h(m.a || "Awaiting player")}</span><strong>${awarded ? (awarded === "a" ? "W" : "F") : h(m.score_a)}</strong><span>–</span><strong>${awarded ? (awarded === "b" ? "W" : "F") : h(m.score_b)}</strong><span>${h(m.b || "Awaiting player")}</span></div>`;
 }
 function battery(b) {
   if (!b.paired) return b.pairing_pending ? "Pairing code issued" : "Not paired";
@@ -103,6 +104,34 @@ function battery(b) {
     charging: b.charging,
   };
   return batterySummary(report).label;
+}
+export function renderTournamentControl(eventId, t) {
+  if (!["ready", "live"].includes(t?.status)) return "";
+  const command = t.frozen ? "resume_tournament" : "freeze_tournament";
+  return action(
+    command,
+    eventId,
+    null,
+    { version: t.revision },
+    t.frozen ? "Resume Tournament" : "Pause Tournament",
+    `<input type="hidden" name="tournament" value="${h(t.id)}"><label>Reason<input name="reason" required minlength="3" maxlength="1000"></label>`
+  );
+}
+function renderForfeit(eventId, m) {
+  if (!m || m.frozen || !["ready", "live"].includes(m.status)) return "";
+  return `<details class="live-rounder-wave"><summary>Record Forfeit · Match ${h(m.match_number)}</summary>${action(
+    "forfeit",
+    eventId,
+    null,
+    m,
+    "Confirm Forfeit",
+    `<input type="hidden" name="tournament" value="${h(m.tournament_id)}"><label>Winning Side<select name="winner" required><option value="">Select winner</option>${options(
+      [
+        ["a", m.a],
+        ["b", m.b],
+      ]
+    )}</select></label><label>Reason<input name="reason" required minlength="3" maxlength="1000"></label><p class="competition-hint">Advances the chosen side, releases any board, and excludes this match from rating calculations.</p>`
+  )}</details>`;
 }
 export function renderBoardFloor(eventId, data, invite) {
   if (!data) return '<p class="admin-empty">Board floor unavailable.</p>';
@@ -115,7 +144,7 @@ export function renderBoardFloor(eventId, data, invite) {
         x.id + "|" + x.version,
         `#${x.match_number} · ${x.tournament_name} · ${x.a} / ${x.b}`,
       ]);
-      return `<article class="admin-data-panel live-board-card"><header><h3>${h(b.label)}</h3><span class="live-battery">${h(battery(b))}</span></header>${m ? liveMatchDisplay(m) + renderRoundForm(m, { eventId }) + renderCorrectionForm(m, eventId) + `<div class="competition-actions">${action(m.frozen ? "unfreeze" : "freeze", eventId, b.id, m, m.frozen ? "Resume" : "Pause")}${action("release", eventId, b.id, m, "Release Board")}</div>` : queue.length ? action("assign", eventId, b.id, null, "Assign Match", `<label>Ready Match<select name="assignment" required>${options(queue)}</select></label>`) : '<p class="competition-hint">No ready matches.</p>'}<div class="competition-actions">${action("pair", eventId, b.id, null, b.paired ? "Replace Tablet" : "Pair Tablet")}${b.paired || b.pairing_pending ? action("revoke", eventId, b.id, null, "Revoke Tablet") : ""}</div></article>`;
+      return `<article class="admin-data-panel live-board-card"><header><h3>${h(b.label)}</h3><span class="live-battery">${h(battery(b))}</span></header>${m ? liveMatchDisplay(m) + renderRoundForm(m, { eventId }) + renderCorrectionForm(m, eventId) + renderForfeit(eventId, m) + `<div class="competition-actions">${action(m.frozen ? "unfreeze" : "freeze", eventId, b.id, m, m.frozen ? "Resume" : "Pause")}${action("release", eventId, b.id, m, "Release Board")}</div>` : queue.length ? action("assign", eventId, b.id, null, "Assign Match", `<label>Ready Match<select name="assignment" required>${options(queue)}</select></label>`) : '<p class="competition-hint">No ready matches.</p>'}<div class="competition-actions">${action("pair", eventId, b.id, null, b.paired ? "Replace Tablet" : "Pair Tablet")}${b.paired || b.pairing_pending ? action("revoke", eventId, b.id, null, "Revoke Tablet") : ""}</div></article>`;
     })
     .join("");
   const recent = (data.recent || [])
@@ -124,7 +153,7 @@ export function renderBoardFloor(eventId, data, invite) {
         `<article class="admin-data-panel live-board-card">${liveMatchDisplay(m)}${renderCorrectionForm(m, eventId)}</article>`
     )
     .join("");
-  return `${link("← Event", path)}<header class="comp-hero"><h1>Board Control</h1><p>${h(data.event_name)}</p></header><div class="competition-actions">${action("add", eventId, null, null, "Add Board", '<label>Board Name (Optional)<input name="label" maxlength="80" placeholder="Board"></label>')}${action("share", eventId, null, null, "Create Spectator Code")}${action("share_revoke", eventId, null, null, "Revoke Spectator Code")}<button class="entry-button secondary" data-live-refresh>Refresh</button></div>${invite ? `<section class="admin-data-panel live-invite"><h2>${invite.kind === "pair" ? "Tablet Pairing Code" : "Spectator Access Code"}</h2><p>Open <a href="live.html?mode=${invite.kind === "pair" ? "tablet" : "spectator"}" target="_blank" rel="noopener">the ${invite.kind === "pair" ? "scoring tablet" : "spectator"} page</a> on the other device and enter this code. Valid for ${invite.kind === "pair" ? "10 minutes and one use" : "24 hours"}.</p><input aria-label="Access code" readonly value="${h(invite.code)}"><button class="entry-button secondary" type="button" data-live-copy>Copy Code</button></section>` : ""}<p class="competition-hint">${ready.length} of ${h(data.ready_count)} ready matches shown. Scores are server-confirmed; this private staging view refreshes periodically.</p><div class="live-board-grid">${boardCards || '<p class="admin-empty">Add a board to begin.</p>'}</div>${recent ? `<section class="admin-data-panel live-rounder-setup"><h2>Recent Completed Matches</h2><div class="live-board-grid">${recent}</div></section>` : ""}`;
+  return `${link("← Event", path)}<header class="comp-hero"><h1>Board Control</h1><p>${h(data.event_name)}</p></header><div class="competition-actions">${action("add", eventId, null, null, "Add Board", '<label>Board Name (Optional)<input name="label" maxlength="80" placeholder="Board"></label>')}${action("share", eventId, null, null, "Create Spectator Code")}${action("share_revoke", eventId, null, null, "Revoke Spectator Code")}<button class="entry-button secondary" data-live-refresh>Refresh</button></div>${invite ? `<section class="admin-data-panel live-invite"><h2>${invite.kind === "pair" ? "Tablet Pairing Code" : "Spectator Access Code"}</h2><p>Open <a href="live.html?mode=${invite.kind === "pair" ? "tablet" : "spectator"}" target="_blank" rel="noopener">the ${invite.kind === "pair" ? "scoring tablet" : "spectator"} page</a> on the other device and enter this code. Valid for ${invite.kind === "pair" ? "10 minutes and one use" : "24 hours"}.</p><input aria-label="Access code" readonly value="${h(invite.code)}"><button class="entry-button secondary" type="button" data-live-copy>Copy Code</button></section>` : ""}<p class="competition-hint">${ready.length} of ${h(data.ready_count)} ready matches shown. Scores are server-confirmed; this private staging view refreshes periodically.</p><div class="live-board-grid">${boardCards || '<p class="admin-empty">Add a board to begin.</p>'}</div>${ready.length ? `<details class="admin-data-panel live-rounder-setup"><summary>Ready Match Forfeits</summary>${ready.map((m) => renderForfeit(eventId, m)).join("")}</details>` : ""}${recent ? `<section class="admin-data-panel live-rounder-setup"><h2>Recent Completed Matches</h2><div class="live-board-grid">${recent}</div></section>` : ""}`;
 }
 export function renderRounders(eventId, tournamentId, data) {
   const path = "#director/competition/" + eventId + "/tournaments/" + tournamentId,

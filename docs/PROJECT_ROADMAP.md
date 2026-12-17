@@ -185,8 +185,11 @@ See [Phase 2 — Private competition setup](PHASE_2_COMPETITION.md) for the data
 - [x] Database-owned Rounders scheduling, standings (PPR or record), rotating sit-outs, five pairing methods and elimination team formation/seeding.
 - [x] Transactional single/double elimination generation, 2–128 entries, sibling-section loser crossover, seeded byes and conditional reset; internal advancement resolver tested.
 - [x] Trusted round scoring and atomic finalization/advancement, board release, immutable request receipts, audited last-round corrections preserving finalized winners.
-- [ ] Supervised correction of finalized winners/dependent matches, forfeits, whole-tournament freeze and rebuild.
+- [x] Whole-tournament pause/resume, audited ready/live forfeits without fabricated scores, frozen active elimination winner reversal with atomic unplayed-descendant repair.
+- [ ] Commissioner-supervised repair of already-started dependencies, completed winner reversals, finalized forfeits and roster/substitution errors.
 - [x] Event board assignment, single-use tablet pairing, revoked/expired session enforcement, passive battery heartbeat, shared score snapshots and expiring private spectator access.
 - [ ] Realtime push/fan-out and independent physical device pilot; private staging uses bounded four-second polling.
 - [x] Per-match staging player facts and owner-only PPR, games, recorded rounds and win/loss summaries.
-- [ ] League-approved official CSR/PPR publication and correction policy, real Auth/physical-device pilot, director UI polish.
+- [x] Private candidate Singles/Doubles rating pipeline, individual direct-end vs team contribution, tournament-completion queue, staging cron worker, owner history and bounded versioned replay.
+- [ ] League-approved official CSR/PPR calibration, publication and official correction policy; candidate ratings do not determine eligibility.
+- [ ] Real Auth/physical-device pilot, director UI polish.

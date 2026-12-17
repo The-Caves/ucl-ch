@@ -907,6 +907,15 @@ async function mockCompetitionAuth(page) {
         const boards=JSON.parse(sessionStorage.getItem("qa-live-boards")||"[]");
         return{data:{event_name:getEvent().name,event_status:getEvent().status,boards,ready:[],ready_count:0,recent:[]}};
       }
+      if(name==="competition_director_control"){
+        const ts=getTournaments(),t=ts.find(x=>x.id===args.p_tournament);
+        if(t && ["freeze_tournament","resume_tournament"].includes(args.p_command) && args.p_version===t.revision){
+          t.frozen=args.p_command==="freeze_tournament";t.revision++;
+          sessionStorage.setItem("competition-tournaments",JSON.stringify(ts));
+          return{data:{changed:true,result:{frozen:t.frozen,revision:t.revision}}};
+        }
+        return{error:{message:"Invalid control"}};
+      }
       if(name==="competition_board_command"){
         const boards=JSON.parse(sessionStorage.getItem("qa-live-boards")||"[]");
         if(args.p_command==="add"){
@@ -1371,4 +1380,55 @@ test("director configures record-ranked top/top Rounders then pairs an event boa
   await page.getByRole("button", { name: "Pair Tablet" }).click();
   await expect(page.getByRole("heading", { name: "Tablet Pairing Code" })).toBeVisible();
   await expect(page.getByLabel("Access code")).toHaveValue("12345678-1234-4234-8234-123456789abc");
+});
+
+test("director pauses and resumes an entire active tournament with a reason", async ({ page }) => {
+  const event = {
+    id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    organization_id: "12345678-1234-1234-1234-123456789abc",
+    name: "QA Control Event",
+    status: "scheduled",
+    time_zone: "America/New_York",
+  };
+  const tournament = {
+    id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    event_id: event.id,
+    name: "QA Active Singles",
+    format: "singles",
+    status: "live",
+    seeding_method: "manual",
+    revision: 3,
+    frozen: false,
+  };
+  await page.addInitScript(
+    ({ event, tournament }) => {
+      if (!sessionStorage.getItem("competition-event")) {
+        sessionStorage.setItem("competition-event", JSON.stringify(event));
+        sessionStorage.setItem("competition-tournaments", JSON.stringify([tournament]));
+      }
+    },
+    { event, tournament }
+  );
+  await mockCompetitionAuth(page);
+  await page.goto("/");
+  await page.locator('[data-action="entrylogin"]').click();
+  await page.locator("[name=email]").fill("qa@example.invalid");
+  await page.locator("[name=password]").fill("not-real-password");
+  await page.locator("#uclAuthSubmit").click();
+  await expect(page.locator("#view h1")).toHaveText("Director Dashboard");
+  await page.getByRole("link", { name: "Manage Events", exact: false }).click();
+  await page.getByRole("link", { name: "Manage Event", exact: true }).click();
+  await page.getByRole("link", { name: "Manage Tournament", exact: true }).click();
+  const freeze = page.locator('form[data-live-command="freeze_tournament"]');
+  await freeze.getByLabel("Reason").fill("QA pause");
+  page.once("dialog", (d) => d.accept());
+  await freeze.getByRole("button", { name: "Pause Tournament" }).click();
+  await expect(
+    page.getByText("Tournament paused. Tablets and new assignments are blocked.")
+  ).toBeVisible();
+  const resume = page.locator('form[data-live-command="resume_tournament"]');
+  await resume.getByLabel("Reason").fill("QA resume");
+  page.once("dialog", (d) => d.accept());
+  await resume.getByRole("button", { name: "Resume Tournament" }).click();
+  await expect(freeze).toBeVisible();
 });
