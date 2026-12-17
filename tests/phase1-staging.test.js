@@ -94,20 +94,36 @@ test("director workspace separates player tools and role-scoped operations", () 
   const options = {
     profile: { display_name: "QA Director" },
     roles: [{ role: "national" }],
-    applications: [
-      {
-        id: "application",
-        applicant_name: "QA Candidate",
-        requested_role: "state",
-        state_code: "SC",
-        status: "pending",
-      },
-    ],
+    operations: {
+      counts: { pending: 1, directors: 1 },
+      directors: [],
+      events: [],
+      applications: [
+        {
+          id: "application",
+          applicant_name: "QA Candidate",
+          requested_role: "state",
+          state_code: "SC",
+          status: "pending",
+          created_at: "2026-12-17",
+        },
+      ],
+    },
   };
   const manager = accountView(options);
   assert.match(manager, /Director Dashboard/);
   assert.match(manager, /entryswitch:player/);
-  assert.doesNotMatch(manager, /QA Preview Favorites|My Statistics/);
+  assert.doesNotMatch(manager, /QA Preview Favorites|My Statistics|Apply for Another Role/);
+  assert.match(manager, /Welcome, QA Director/);
+  const local = accountView({
+    ...options,
+    roles: [{ role: "local", state_code: "SC" }],
+    directorPage: "approvals",
+  });
+  assert.doesNotMatch(
+    local,
+    /entrydirectorpage:approvals|entryreview:application|Your Approval Queue/
+  );
   const queue = accountView({ ...options, directorPage: "approvals" });
   assert.match(queue, /QA Candidate/);
   assert.match(queue, /entryreview:application"/);
