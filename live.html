@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <title>UCL Live Competition</title>
+    <link rel="stylesheet" href="src/live-competition.css" />
+  </head>
+  <body class="ucl-live-page">
+    <main class="live-page-shell">
+      <header class="live-page-top">
+        <a href="index.html" class="live-brand"
+          ><img src="public/ucl-mark.svg" alt="UCL" /> United Cornhole League</a
+        >
+        <button class="entry-button secondary" id="liveDisconnect" hidden>Disconnect</button>
+      </header>
+      <p id="liveConnection" role="status">Private Staging</p>
+      <div id="liveContent"></div>
+      <div class="competition-actions">
+        <button class="entry-button secondary" id="liveRefresh" hidden>Refresh</button>
+      </div>
+    </main>
+    <script type="module" src="src/live-device.js"></script>
+  </body>
+</html>
