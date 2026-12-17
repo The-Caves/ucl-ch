@@ -1,4 +1,5 @@
 import { renderProgressionChart, combineRatings } from "./progression-chart.js";
+import { VALID_ROUND_SCORES } from "./scoring.js";
 import { CSR_LABEL, OPPR_LABEL } from "./metric-labels.js";
 // Shared competition-only dashboard. No practice, contact, registration or account data.
 import { renderPlayerAvatar } from "./favorites.js";
@@ -363,6 +364,54 @@ export function playerAnalytics({
   }
   return { ...scoped(format, filters), scope: scoped };
 }
+const compactRoundCount = (count) =>
+  count < 1000
+    ? String(count)
+    : new Intl.NumberFormat("en-US", {
+        notation: "compact",
+        maximumFractionDigits: count < 10000 ? 1 : 0,
+      }).format(count);
+
+/** Compact bar labels fit phone widths; selected bars show the exact round count. */
+export function renderRoundScoreDistribution(distribution) {
+  const rows = VALID_ROUND_SCORES.map((score) => ({ score, count: distribution[score] || 0 }));
+  const max = Math.max(1, ...rows.map((row) => row.count));
+  const selected = rows.reduce((best, row) => (row.count > best.count ? row : best));
+  const label = ({ score, count }) =>
+    score +
+    (score === 1 ? " Point" : " Points") +
+    " · " +
+    count.toLocaleString("en-US") +
+    (count === 1 ? " Round" : " Rounds");
+  return (
+    '<div class="round-distribution-chart"><div class="dashboard-round-hist" role="group" aria-label="Round Score Distribution">' +
+    rows
+      .map(
+        (row) =>
+          '<button type="button" aria-pressed="' +
+          (row === selected) +
+          '" aria-label="' +
+          esc(label(row)) +
+          '" data-round-frequency="' +
+          esc(label(row)) +
+          '" data-round-score="' +
+          row.score +
+          '">' +
+          "<strong>" +
+          compactRoundCount(row.count) +
+          '</strong><span style="height:' +
+          (row.count / max) * 105 +
+          'px"></span><small>' +
+          row.score +
+          "</small></button>"
+      )
+      .join("") +
+    '</div><output class="round-distribution-readout" aria-live="polite">' +
+    esc(label(selected)) +
+    "</output></div>"
+  );
+}
+
 const metric = (label, value, sub = "") =>
   '<article class="dashboard-kpi"><span>' +
   label +
@@ -914,21 +963,7 @@ export function renderAnalytics(
         ft.closeWins + " of " + ft.closeGames + " Won (≤3 Points)"
       ) +
       metric("Average Match Margin", fmt(ft.averageMargin, 1), "Points Per Match");
-  const scoreDistribution =
-    '<div class="dashboard-round-hist" role="img" aria-label="Recorded round score frequencies">' +
-    ft.distribution
-      .map(
-        (n, i) =>
-          "<div><strong>" +
-          n +
-          '</strong><span style="height:' +
-          Math.max(0, (n / Math.max(1, ...ft.distribution)) * 70) +
-          'px"></span><small>' +
-          i +
-          "</small></div>"
-      )
-      .join("") +
-    "</div>";
+  const scoreDistribution = renderRoundScoreDistribution(ft.distribution);
   const scope = (x) => x.totals.games + " Matches · " + x.totals.rounds + " Rounds";
   const breakdown = section(
     "Compare Performance",
@@ -1019,7 +1054,7 @@ export function renderAnalytics(
           range,
           hiddenSeries: hiddenProgressionSeries,
           decimals: 2,
-          differential: true,
+          showDpr: true,
           maximum: 12,
         }) +
         renderProgressionChart({
@@ -1079,7 +1114,11 @@ export function renderAnalytics(
         metric("Round Win %", fmt(pct(ft.roundWin, ft.rounds), 1, "%")) +
         metric("Round Tie %", fmt(pct(ft.roundTie, ft.rounds), 1, "%")) +
         metric("Round Loss %", fmt(pct(ft.roundLoss, ft.rounds), 1, "%")) +
-        metric("PPR Std. Dev.", fmt(ft.consistency, 2), "Lower = Less Variation") +
+        metric(
+          "Round Score Variation",
+          fmt(ft.consistency, 2, " pts"),
+          "Lower = Steadier Scoring"
+        ) +
         "</div></div>"
     ) +
     section(

@@ -444,6 +444,10 @@ test("advanced stats independent filters, date progression and drill-through his
   await opponent.locator(".matchup-analyze").click();
   await expect(page.locator(".history-drill-chip")).toContainText("Morgan Hayes");
   await expect(page.locator("#historyFormat")).toHaveValue("singles");
+  await expect(page.locator("#playerHistorySearch")).toHaveAttribute(
+    "placeholder",
+    "Event or Tournament"
+  );
   for (const row of await page.locator(".match-history-card").all())
     await expect(row).toContainText("Morgan Hayes");
   await page.locator('[data-action="statsback"]').click();

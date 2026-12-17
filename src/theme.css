@@ -701,8 +701,7 @@ html[data-theme="dark"] .dashboard-chart svg circle {
   fill: #a7c7e9;
 }
 html[data-theme="dark"] .dashboard-bar-track > span,
-html[data-theme="dark"] .dashboard-month-track > span,
-html[data-theme="dark"] .dashboard-round-hist > div > span {
+html[data-theme="dark"] .dashboard-month-track > span {
   background: #558fc5;
 }
 html[data-theme="dark"] .dashboard-bar-track > span.negative,

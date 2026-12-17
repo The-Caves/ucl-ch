@@ -42,7 +42,13 @@ import {
 import { loadLeagueEventDrafts, createLeagueEventDraft } from "./league-event-service.js";
 import { seedDemoSeason, DEMO_VERSION } from "./demo.js";
 import { scorecard, addScorecardRound } from "./scorecard.js";
-import { addRound, summarizeRounds, exportRoundsCSV } from "./scoring.js";
+import {
+  addRound,
+  summarizeRounds,
+  exportRoundsCSV,
+  VALID_ROUND_SCORES,
+  isValidRoundScore,
+} from "./scoring.js";
 import {
   makeBracket,
   makeDoubleElimination,
@@ -1994,9 +2000,8 @@ function gameMode() {
               "<div><h3>" +
               safe(names[k]) +
               '</h3><div class="scoreboard-numbers">' +
-              Array.from(
-                { length: 13 },
-                (_, n) =>
+              VALID_ROUND_SCORES.map(
+                (n) =>
                   '<button class="' +
                   (entry[k]?.points === n ? "picked" : "") +
                   '" data-action="practicenumber:' +
@@ -3285,6 +3290,16 @@ function selectChartPoint(target) {
   }
 }
 function bindStatCharts() {
+  for (const chart of document.querySelectorAll(".round-distribution-chart")) {
+    const buttons = chart.querySelectorAll("[data-round-frequency]");
+    for (const button of buttons) {
+      button.addEventListener("click", () => {
+        for (const bar of buttons) bar.setAttribute("aria-pressed", String(bar === button));
+        chart.querySelector(".round-distribution-readout").textContent =
+          button.dataset.roundFrequency;
+      });
+    }
+  }
   for (const button of document.querySelectorAll("[data-chart-toggle]"))
     button.addEventListener("click", () => {
       const key = button.dataset.chartToggle,
@@ -3298,13 +3313,12 @@ function bindStatCharts() {
         if (el.dataset.chartSeries === key) el.toggleAttribute("hidden", !on);
       for (const el of chart.querySelectorAll("[data-chart-value]"))
         if (el.dataset.chartValue === key) el.toggleAttribute("data-series-off", !on);
-      const shade = chart.querySelector("[data-chart-differential]");
-      if (shade) {
+      const dpr = chart.querySelector('[data-chart-value="dpr"]');
+      if (dpr) {
         const hide =
           hiddenProgressionSeries.includes("ppr") ||
           hiddenProgressionSeries.includes("opponentPpr");
-        shade.toggleAttribute("hidden", hide);
-        chart.querySelector('[data-chart-value="dpr"]').toggleAttribute("data-series-off", hide);
+        dpr.toggleAttribute("data-series-off", hide);
       }
     });
   for (const svg of document.querySelectorAll(".interactive-progression")) {
@@ -3919,8 +3933,8 @@ function render() {
     const d = new FormData(e.target),
       a = Number(d.get("a")),
       b = Number(d.get("b"));
-    if (!Number.isInteger(a) || !Number.isInteger(b) || a < 0 || b < 0 || a > 12 || b > 12)
-      return alert("Enter scores from 0 to 12");
+    if (!isValidRoundScore(a) || !isValidRoundScore(b))
+      return alert("Enter a valid four-bag score (0–10 or 12).");
     practice.rounds.push({ a, b });
     render();
   });
@@ -4570,6 +4584,14 @@ document.addEventListener("click", (e) => {
     window.scrollTo({ top: 0, behavior: "instant" });
     return;
   }
+  if (action === "historyclearscope") {
+    delete playerHistoryFilters.opponentId;
+    delete playerHistoryFilters.partnerId;
+    delete playerHistoryFilters.tier;
+    playerHistoryPage = 1;
+    render();
+    return;
+  }
   if (action === "historyreset") {
     playerHistoryQuery = "";
     playerHistoryFilters = { from: "", to: "", location: "", format: "all", result: "all" };
@@ -4798,6 +4820,7 @@ document.addEventListener("click", (e) => {
     const [k, n] = value.split(":"),
       points = Number(n),
       opts = bagOptions(points);
+    if (!["a", "b"].includes(k) || !isValidRoundScore(points) || !opts.length) return;
     practiceEntry[k] = { points, holes: null, on: null };
     if (opts.length === 1) {
       practiceEntry[k] = { points, ...opts[0] };
@@ -4830,8 +4853,12 @@ document.addEventListener("click", (e) => {
       return;
     }
     const a = practiceEntry.a.points,
-      b = practice.mode === "solo" ? 0 : practiceEntry.b.points,
-      diff = a - b,
+      b = practice.mode === "solo" ? 0 : practiceEntry.b.points;
+    if (!isValidRoundScore(a) || !isValidRoundScore(b)) {
+      alert("Enter a valid four-bag score (0–10 or 12).");
+      return;
+    }
+    const diff = a - b,
       old = practiceTotals(),
       row = {
         a,

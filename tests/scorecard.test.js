@@ -50,3 +50,11 @@ test("DPR uses uncanceled point differential rather than match score", () => {
   assert.equal(s.statsA.dpr, 4);
   assert.equal(s.statsB.dpr, -4);
 });
+
+test("eleven is a valid cancellation score, but never a raw four-bag total", () => {
+  const result = scorecard([{ matchId: "m", a: 1, b: 2, aIn: 4, aOn: 0, bIn: 0, bOn: 1 }], 1, 2);
+  assert.equal(result.history[0].pointsA, 12);
+  assert.equal(result.history[0].pointsB, 1);
+  assert.equal(result.scoreA, 11);
+  assert.equal(result.history[0].delta, 11);
+});

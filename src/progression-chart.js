@@ -34,29 +34,6 @@ export function combineRatings(careerSeries) {
   return [...dates.values()].sort((a, b) => a.date.localeCompare(b.date));
 }
 
-/** Split a crossing into two colored areas at its interpolated intersection. */
-export function differentialSegments(points) {
-  const segments = [];
-  for (let i = 1; i < points.length; i++) {
-    const a = points[i - 1],
-      b = points[i];
-    if (![a.ppr, a.opponentPpr, b.ppr, b.opponentPpr].every(Number.isFinite)) continue;
-    const d1 = a.ppr - a.opponentPpr,
-      d2 = b.ppr - b.opponentPpr;
-    if (d1 === 0 && d2 === 0) continue;
-    if (d1 * d2 < 0) {
-      const fraction = d1 / (d1 - d2),
-        value = a.ppr + (b.ppr - a.ppr) * fraction;
-      const crossing = { x: a.x + (b.x - a.x) * fraction, ppr: value, opponentPpr: value };
-      segments.push(
-        { from: a, to: crossing, positive: d1 > 0 },
-        { from: crossing, to: b, positive: d2 > 0 }
-      );
-    } else segments.push({ from: a, to: b, positive: (d1 || d2) > 0 });
-  }
-  return segments;
-}
-
 function axisBounds(values, maximum, rating) {
   const min = values.reduce((a, b) => Math.min(a, b), Infinity),
     max = values.reduce((a, b) => Math.max(a, b), -Infinity);
@@ -94,8 +71,8 @@ function contiguousRuns(rows, key) {
 
 /**
  * All progression cards use one layout and a stable scale, even when a series
- * is hidden. The optional DPR area is derived from the same cumulative PPR
- * and OPPR checkpoints; no contribution is inferred from missing data.
+ * is hidden. The optional DPR readout uses the same cumulative PPR
+ * and OPPR checkpoints.
  */
 export function renderProgressionChart({
   label,
@@ -107,7 +84,7 @@ export function renderProgressionChart({
   suffix = "",
   maximum,
   rating = false,
-  differential = false,
+  showDpr = false,
   bag = false,
 }) {
   const rows = points.filter(
@@ -191,28 +168,7 @@ export function renderProgressionChart({
     )
     .join("");
   const dprHidden = hiddenSeries.includes("ppr") || hiddenSeries.includes("opponentPpr");
-  const area = differential
-    ? "<g data-chart-differential" +
-      (dprHidden ? " hidden" : "") +
-      ">" +
-      differentialSegments(rows.map((p) => ({ ...p, x: x(p) })))
-        .map(
-          ({ from, to, positive }) =>
-            '<polygon class="chart-dpr-area ' +
-            (positive ? "positive" : "negative") +
-            '" points="' +
-            [
-              pos(from.x, y(from.ppr)),
-              pos(to.x, y(to.ppr)),
-              pos(to.x, y(to.opponentPpr)),
-              pos(from.x, y(from.opponentPpr)),
-            ].join(" ") +
-            '"/>'
-        )
-        .join("") +
-      "</g>"
-    : "";
-  const definitions = differential
+  const definitions = showDpr
     ? [...series, { key: "dpr", label: "DPR", color: "differential" }]
     : series;
   const display = (p, v) => (v.key === "dpr" ? signed(p.dpr) : fmt(p[v.key], decimals, suffix));
@@ -303,7 +259,7 @@ export function renderProgressionChart({
   return (
     '<article class="dashboard-chart progression-chart' +
     (bag ? " bag-accuracy-chart" : "") +
-    (differential ? " ppr-progression-chart" : "") +
+    (showDpr ? " ppr-progression-chart" : "") +
     (rating ? " csr-progression-chart" : "") +
     '"><div class="dashboard-chart-top"><h3>' +
     esc(label) +
@@ -313,7 +269,6 @@ export function renderProgressionChart({
     esc(label) +
     ' progression over time" viewBox="0 0 320 132">' +
     grid +
-    area +
     lines +
     '<line class="chart-crosshair" x1="' +
     left +

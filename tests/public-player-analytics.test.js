@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   playerAnalytics,
   renderAnalytics,
+  renderRoundScoreDistribution,
   monthlyWindow,
   statsPickerResults,
   progressionWindow,
@@ -302,4 +303,17 @@ test("partner stats distinguish attributed individual turns and round-weighted t
   assert.match(html, /Team OPPR/);
   assert.match(html, /Team DPR/);
   assert.doesNotMatch(html, /O PPR/);
+});
+
+test("round score histogram omits impossible 11 and keeps exact career counts", () => {
+  const html = renderRoundScoreDistribution([
+    1, 123, 999, 1234, 9876, 10000, 21500, 99999, 123456, 987654, 42, 0, 12345,
+  ]);
+  assert.equal((html.match(/data-round-score=/g) || []).length, 12);
+  assert.doesNotMatch(html, /data-round-score="11"/);
+  assert.match(html, /data-round-score="12"/);
+  assert.match(html, /99,999 Rounds/);
+  assert.match(html, />100K</);
+  assert.match(html, />1.2K</);
+  assert.match(html, />987,654 Rounds|987,654 Rounds/);
 });

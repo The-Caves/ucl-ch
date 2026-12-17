@@ -1,4 +1,7 @@
 export const BAG_VALUES = [0, 1, 3];
+// Raw four-bag scores, not the cancellation difference or running match total.
+export const VALID_ROUND_SCORES = Object.freeze([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12]);
+export const isValidRoundScore = (points) => VALID_ROUND_SCORES.includes(points);
 export function validateBags(bags) {
   if (!Array.isArray(bags) || bags.length !== 4 || bags.some((x) => !BAG_VALUES.includes(x)))
     throw Error("A round requires four bags (0 off, 1 board, 3 hole)");
