@@ -2729,10 +2729,13 @@ async function openDirectorReview(id) {
         if (result.error) throw result.error;
         saved = true;
         dialog.close();
+        if (realAccount?.user?.id !== actor) return;
         await refreshRealAccount();
-        showEntry("account", "Director application " + decision + ".");
+        if (realAccount?.user?.id === actor)
+          showEntry("account", "Director application " + decision + ".");
       } catch {
-        if (saved) showEntry("account", "Decision saved. Refresh to update the queue.");
+        if (saved && realAccount?.user?.id === actor)
+          showEntry("account", "Decision saved. Refresh to update the queue.");
         else
           status.textContent =
             "Unable to save the decision. The application may already have been reviewed or your access may have changed.";
@@ -2743,7 +2746,8 @@ async function openDirectorReview(id) {
     });
     dialog.showModal();
   } catch {
-    showEntry("account", "Unable to load application details. Refresh the queue and try again.");
+    if (realAccount?.user?.id === actor)
+      showEntry("account", "Unable to load application details. Refresh the queue and try again.");
   } finally {
     entryBusy = false;
   }
@@ -2961,6 +2965,7 @@ async function signOutReal() {
   realDirectorRoles = [];
   realApplications = [];
   realDraftWorkspace = null;
+  realDirectorDirectory = null;
   realAdminOverview = null;
   pendingConfirmationEmail = "";
   entryDirectorIntent = false;
@@ -3497,6 +3502,8 @@ function bindStatCharts() {
   }
 }
 function render() {
+  if (entryMode !== "account" || !(directorMode() || isPlatformAdmin()))
+    $("#uclDirectorReview")?.remove();
   // A native select/date picker must not retain focus on a detached element during a render.
   if (document.activeElement?.matches('select,input[type="date"],input[type="month"]'))
     document.activeElement.blur();
@@ -5551,7 +5558,9 @@ getUclAuth()
         realDirectorRoles = [];
         realApplications = [];
         realDraftWorkspace = null;
+        realDirectorDirectory = null;
         realAdminOverview = null;
+        $("#uclDirectorReview")?.remove();
         if (hasAccountRoute()) history.replaceState(null, "", location.pathname + location.search);
         if (
           entryMode === "account" ||
