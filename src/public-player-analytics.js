@@ -74,6 +74,9 @@ function finish(a) {
     dpr: a.rounds ? (a.points - a.opponent) / a.rounds : null,
     winPct: pct(a.wins, a.games),
     fourBagPct: pct(a.fours, a.rounds),
+    roundWinPct: pct(a.roundWin, a.rounds),
+    roundLossPct: pct(a.roundLoss, a.rounds),
+    roundTiePct: pct(a.roundTie, a.rounds),
     averageMargin: a.games ? a.margin / a.games : null,
     consistency: a.rounds ? Math.sqrt(Math.max(0, a.squared / a.rounds - ppr * ppr)) : null,
   };
@@ -334,6 +337,12 @@ export function playerAnalytics({
         bagOnPct: t.bagOnPct,
         bagOffPct: t.bagOffPct,
         fourBagPct: t.fourBagPct,
+        roundWinPct: t.roundWinPct,
+        roundLossPct: t.roundLossPct,
+        roundTiePct: t.roundTiePct,
+        roundWin: t.roundWin,
+        roundLoss: t.roundLoss,
+        roundTie: t.roundTie,
       });
     }
     const checkpoints = [...byDate.values()];
@@ -961,8 +970,7 @@ export function renderAnalytics(
         "Close Matches",
         fmt(pct(ft.closeWins, ft.closeGames), 1, "%"),
         ft.closeWins + " of " + ft.closeGames + " Won (≤3 Points)"
-      ) +
-      metric("Average Match Margin", fmt(ft.averageMargin, 1), "Points Per Match");
+      );
   const scoreDistribution = renderRoundScoreDistribution(ft.distribution);
   const scope = (x) => x.totals.games + " Matches · " + x.totals.rounds + " Rounds";
   const breakdown = section(
@@ -996,6 +1004,7 @@ export function renderAnalytics(
     { key: "bagInPct", label: "In", color: "primary" },
     { key: "bagOnPct", label: "On", color: "secondary" },
     { key: "bagOffPct", label: "Off", color: "tertiary" },
+    { key: "fourBagPct", label: "4-Bagger", color: "quaternary" },
   ];
   return (
     '<div class="analytics-dashboard"><div class="dashboard-kpis">' +
@@ -1037,7 +1046,6 @@ export function renderAnalytics(
         "</div>"
     ) +
     "</div></div>" +
-    breakdown +
     section(
       "Performance Progression",
       "",
@@ -1090,9 +1098,15 @@ export function renderAnalytics(
           bag: true,
         }) +
         renderProgressionChart({
-          label: "4-Bagger %",
+          label: "Round Results",
           points: p.checkpoints,
-          series: [{ key: "fourBagPct", label: "4-Bagger %", color: "primary" }],
+          series: [
+            { key: "roundWinPct", label: "Won", color: "secondary", countKey: "roundWin" },
+            { key: "roundLossPct", label: "Lost", color: "primary", countKey: "roundLoss" },
+            { key: "roundTiePct", label: "Tied", color: "tertiary", countKey: "roundTie" },
+          ],
+          chartClass: "round-results-chart",
+          hiddenSeries: hiddenProgressionSeries,
           range,
           decimals: 1,
           suffix: "%",
@@ -1110,15 +1124,10 @@ export function renderAnalytics(
         recent +
         '</div><div class="dashboard-form-layout"><div><h3>Round Score Distribution</h3>' +
         scoreDistribution +
-        '</div><div class="dashboard-small-grid">' +
-        metric("Round Win %", fmt(pct(ft.roundWin, ft.rounds), 1, "%")) +
-        metric("Round Tie %", fmt(pct(ft.roundTie, ft.rounds), 1, "%")) +
-        metric("Round Loss %", fmt(pct(ft.roundLoss, ft.rounds), 1, "%")) +
-        metric(
-          "Round Score Variation",
-          fmt(ft.consistency, 2, " pts"),
-          "Lower = Steadier Scoring"
-        ) +
+        '</div><div class="dashboard-small-grid round-results-summary">' +
+        metric("Round Win %", fmt(ft.roundWinPct, 1, "%"), ft.roundWin + " Won") +
+        metric("Round Loss %", fmt(ft.roundLossPct, 1, "%"), ft.roundLoss + " Lost") +
+        metric("Round Tie %", fmt(ft.roundTiePct, 1, "%"), ft.roundTie + " Tied") +
         "</div></div>"
     ) +
     section(
@@ -1143,6 +1152,7 @@ export function renderAnalytics(
         '<p class="matchup-scope">Player and partner PPR use their own turns; team metrics combine both players’ recorded turns in matches together.</p>' +
         table(partners, "partner", "doubles", card("partners").tier)
     ) +
+    breakdown +
     "</div>"
   );
 }

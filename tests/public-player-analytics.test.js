@@ -317,3 +317,24 @@ test("round score histogram omits impossible 11 and keeps exact career counts", 
   assert.match(html, />1.2K</);
   assert.match(html, />987,654 Rounds|987,654 Rounds/);
 });
+
+test("round outcome progression uses cumulative recorded rounds, with no partner turns included", () => {
+  const a = playerAnalytics(args);
+  const first = a.checkpoints[0],
+    last = a.checkpoints.at(-1);
+  assert.equal(first.roundWinPct, 100);
+  assert.equal(last.roundWinPct, 50);
+  assert.equal(last.roundLossPct, 50);
+  assert.equal(last.roundTiePct, 0);
+  assert.equal(last.roundWin + last.roundLoss + last.roundTie, a.totals.rounds);
+  const html = renderAnalytics(a, {
+    now: "2026-12",
+    progressionRange: { from: "2026-01", to: "2026-12" },
+  });
+  assert.match(html, /data-chart-value="fourBagPct"/);
+  assert.match(html, /data-bag-series="fourBagPct"/);
+  assert.match(html, /round-results-chart/);
+  assert.match(html, /data-count-roundwinpct="1"/);
+  assert.doesNotMatch(html, /Average Match Margin|Round Score Variation/);
+  assert.ok(html.indexOf("Compare Performance") > html.indexOf("Doubles Partners"));
+});

@@ -42,6 +42,7 @@ import {
 import { loadLeagueEventDrafts, createLeagueEventDraft } from "./league-event-service.js";
 import { seedDemoSeason, DEMO_VERSION } from "./demo.js";
 import { scorecard, addScorecardRound } from "./scorecard.js";
+import { renderMatchScorecard } from "./match-scorecard-view.js";
 import {
   addRound,
   summarizeRounds,
@@ -2285,182 +2286,22 @@ function director() {
   );
 }
 function liveMatchCard(m) {
-  const rounds = state.scorecards.filter((r) => r.matchId === m.id),
-    sc =
-      m.a && m.b
-        ? scorecard(rounds, m.a, m.b, { maxRounds: Number(event(m.eventId)?.roundLimit || 0) })
-        : null;
-  const doubles = Array.isArray(m.a) && Array.isArray(m.b),
-    teamA = Array.isArray(m.a) ? m.a : [m.a],
-    teamB = Array.isArray(m.b) ? m.b : [m.b];
-  const a = sc?.scoreA ?? (m.scoreA || 0),
-    b = sc?.scoreB ?? (m.scoreB || 0);
-  function throwerIndex(r, i, side, team) {
-    const explicit = side === "a" ? r.throwerA : r.throwerB;
-    const found = team.findIndex((id) => String(id) === String(explicit));
-    return found >= 0 ? found : i % team.length;
-  }
-  function playerCard(id, index, side, team) {
-    const own = rounds.filter((r, i) => throwerIndex(r, i, side, team) === index);
-    const holes = own.reduce((n, r) => n + Number(r[side + "In"] || 0), 0),
-      on = own.reduce((n, r) => n + Number(r[side + "On"] || 0), 0),
-      off = own.length * 4 - holes - on;
-    const points = holes * 3 + on,
-      oppSide = side === "a" ? "b" : "a",
-      oppPoints = own.reduce(
-        (n, r) => n + 3 * Number(r[oppSide + "In"] || 0) + Number(r[oppSide + "On"] || 0),
-        0
-      );
-    const pct = (n, d) => (d ? ((n / d) * 100).toFixed(1) + "%" : "—");
-    const metrics = [
-      ["PPR", own.length ? (points / own.length).toFixed(2) : "—"],
-      [OPPR_LABEL, own.length ? (oppPoints / own.length).toFixed(2) : "—"],
-      ["Total Points", points],
-      ["DPR", own.length ? ((points - oppPoints) / own.length).toFixed(2) : "—"],
-      ["Bags In", holes],
-      ["Bags In %", pct(holes, own.length * 4)],
-      ["Bags On", on],
-      ["Bags On %", pct(on, own.length * 4)],
-      ["Bags Off", off],
-      ["Bags Off %", pct(off, own.length * 4)],
-      ["Four Baggers", own.filter((r) => Number(r[side + "In"]) === 4).length],
-      ["Four Bagger %", pct(own.filter((r) => Number(r[side + "In"]) === 4).length, own.length)],
-    ];
-    return (
-      '<article class="doubles-player team-' +
-      side +
-      '"><div class="doubles-player-heading"><strong>' +
-      safe(person(id)) +
-      '</strong><span class="throwing-position">vs ' +
-      safe(person((side === "a" ? teamB : teamA)[index] ?? (side === "a" ? teamB : teamA)[0])) +
-      '</span></div><div class="doubles-player-metrics">' +
-      metrics
-        .map(([label, value]) => "<div><small>" + label + "</small><b>" + value + "</b></div>")
-        .join("") +
-      "</div></article>"
-    );
-  }
-  const playersPanel = doubles
-    ? '<div class="doubles-matchup"><div class="doubles-team team-a"><h3>Team 1</h3>' +
-      teamA.map((id, i) => playerCard(id, i, "a", teamA)).join("") +
-      '</div><div class="doubles-versus">VS</div><div class="doubles-team team-b"><h3>Team 2</h3>' +
-      teamB.map((id, i) => playerCard(id, i, "b", teamB)).join("") +
-      "</div></div>"
-    : "";
-  const history = rounds.length
-    ? '<section class="panel"><h2>Round-by-Round</h2><div class="match-rounds">' +
-      sc.history
-        .map((x, i) => {
-          const r = rounds[i],
-            pairA = throwerIndex(r, i, "a", teamA),
-            pairB = throwerIndex(r, i, "b", teamB);
-          const playerTiles = doubles
-            ? '<div class="round-all-players">' +
-              [
-                ...teamA.map((id, j) => ({
-                  id,
-                  j,
-                  side: "a",
-                  active: j === pairA,
-                  points: x.pointsA,
-                })),
-                ...teamB.map((id, j) => ({
-                  id,
-                  j,
-                  side: "b",
-                  active: j === pairB,
-                  points: x.pointsB,
-                })),
-              ]
-                .map(
-                  (p) =>
-                    '<div class="round-player team-' +
-                    p.side +
-                    (p.active ? " is-throwing" : "") +
-                    '"><span>' +
-                    safe(person(p.id)) +
-                    "</span>" +
-                    (p.active
-                      ? "<b>" + p.points + " pts</b>"
-                      : '<span class="not-throwing">—</span>') +
-                    "</div>"
-                )
-                .join("") +
-              "</div>"
-            : '<div class="round-throwers"><div class="round-thrower team-a"><span>' +
-              safe(person(teamA[0])) +
-              "</span><b>" +
-              x.pointsA +
-              '</b></div><div class="round-thrower team-b"><span>' +
-              safe(person(teamB[0])) +
-              "</span><b>" +
-              x.pointsB +
-              "</b></div></div>";
-          return (
-            '<div class="match-round"><div class="round-label">Round ' +
-            (i + 1) +
-            "</div>" +
-            playerTiles +
-            '<div class="round-running">Match score <strong>' +
-            x.scoreA +
-            "–" +
-            x.scoreB +
-            "</strong></div></div>"
-          );
-        })
-        .join("") +
-      "</div></section>"
-    : "";
-  return (
-    '<section class="panel scorecard"><div class="sectionhead"><h2>Match Score</h2><span class="pill ' +
-    (m.status === "In Progress" ? "red" : "") +
-    '">' +
-    (m.status === "In Progress" ? "● LIVE" : m.status === "Final" ? "Final" : "Scheduled") +
-    '</span></div><div class="scoreline"><div class="scoreplayer"><span class="scorename">' +
-    safe(person(m.a)) +
-    "</span><strong>" +
-    a +
-    '</strong></div><span class="versus">–</span><div class="scoreplayer"><span class="scorename">' +
-    safe(person(m.b)) +
-    "</span><strong>" +
-    b +
-    '</strong></div></div><div class="matchmetadata">Board ' +
-    (m.court || "Unassigned") +
-    " · " +
-    rounds.length +
-    " rounds</div>" +
-    playersPanel +
-    (!doubles && rounds.length
-      ? '<div class="practice-player-grid">' +
-        practicePlayerCard(
-          person(m.a),
-          rounds.map((r) => ({
-            aIn: r.aIn,
-            aOn: r.aOn,
-            bIn: r.bIn,
-            bOn: r.bOn,
-            a: 3 * r.aIn + r.aOn,
-            b: 3 * r.bIn + r.bOn,
-          })),
-          "a"
-        ) +
-        practicePlayerCard(
-          person(m.b),
-          rounds.map((r) => ({
-            aIn: r.aIn,
-            aOn: r.aOn,
-            bIn: r.bIn,
-            bOn: r.bOn,
-            a: 3 * r.aIn + r.aOn,
-            b: 3 * r.bIn + r.bOn,
-          })),
-          "b"
-        ) +
-        "</div>"
-      : "") +
-    "</section>" +
-    history
-  );
+  // Preserve an expanded round during a same-match live refresh, but not when
+  // navigating to a different match.
+  const previous = document.querySelector(".match-round-section");
+  const openRounds =
+    previous?.dataset.roundMatch === String(m.id)
+      ? [...previous.querySelectorAll("details[open]")].map((item) =>
+          Number(item.dataset.roundNumber)
+        )
+      : [];
+  return renderMatchScorecard({
+    match: m,
+    rounds: state.scorecards.filter((r) => r.matchId === m.id),
+    person,
+    maxRounds: Number(event(m.eventId)?.roundLimit || 0),
+    openRounds,
+  });
 }
 
 function matchPage() {
@@ -2477,13 +2318,11 @@ function matchPage() {
       ? btn("Back to Match History", "page:publicplayerhistory", "ghost")
       : "") +
     btn("Back to Tournament", "event:" + m.eventId, "ghost") +
-    '<span class="muted small">' +
+    '</div><div class="match-page-heading"><h1 class="matchtitle">Match Details</h1>' +
+    "<p>" +
     safe(e?.name) +
-    " · Board " +
-    (m.court || "TBD") +
-    " · Round " +
-    m.round +
-    '</span></div><h1 class="matchtitle">Match Details</h1>' +
+    (m.round != null ? " · Bracket Round " + safe(m.round) : "") +
+    "</p></div>" +
     liveMatchCard(m) +
     (state.director
       ? '<div class="director-match-quick-action">' +
@@ -3285,6 +3124,10 @@ function selectChartPoint(target) {
   for (const el of readout.querySelectorAll("[data-chart-value]")) {
     const v = target.getAttribute("data-value-" + el.dataset.chartValue.toLowerCase()) || "—";
     el.querySelector("strong").textContent = v;
+    const count = el.querySelector(".progression-count");
+    if (count)
+      count.textContent =
+        target.getAttribute("data-count-" + el.dataset.chartValue.toLowerCase()) || "—";
     if (el.dataset.chartValue === "dpr")
       el.dataset.dprSign = Number(v) > 0 ? "positive" : Number(v) < 0 ? "negative" : "neutral";
   }

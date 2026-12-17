@@ -4819,3 +4819,126 @@ body .favorite-profile-heading > .profile-person {
 .matchup-card .matchup-actions .matchup-profile:hover {
   border-color: var(--ucl-red);
 }
+
+/* Compact profile identity: page title supports the player name, not the back action. */
+.player-history-heading .history-title-row {
+  padding: 12px 20px 20px;
+  gap: 5px;
+}
+.player-history-heading .history-back {
+  justify-self: start;
+  border: 0;
+  background: transparent;
+  min-height: 44px;
+  padding: 5px 6px;
+  font-size: 12px;
+  font-weight: 650;
+  text-align: left;
+}
+.player-history-heading .history-identity {
+  gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+}
+.player-history-heading .history-identity .league-player-avatar {
+  width: 42px;
+  height: 42px;
+  font-size: 15px;
+}
+.history-person-label {
+  text-align: left;
+  min-width: 0;
+}
+.history-person-label > strong {
+  font-size: clamp(20px, 5.8vw, 30px);
+  color: white;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+  display: block;
+}
+.player-history-heading .history-person-label h1 {
+  font-size: clamp(14px, 3.8vw, 18px);
+  font-weight: 650;
+  color: #dbe9f6;
+  text-align: left;
+  margin: 5px 0 0;
+  line-height: 1.2;
+  letter-spacing: 0;
+}
+@media (min-width: 760px) {
+  .player-history-heading .history-title-row {
+    padding: 24px 160px;
+  }
+}
+@media (max-width: 540px) {
+  .player-history-heading .history-title-row {
+    padding: 6px 12px 17px;
+  }
+  .player-history-heading .profile-history-tab {
+    min-height: 44px;
+    padding: 10px 4px;
+  }
+}
+.dashboard-form-kpis {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.dashboard-form-layout .round-results-summary {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.dashboard-form-layout .round-results-summary > .dashboard-kpi {
+  text-align: center;
+  padding: 9px 5px;
+}
+@media (max-width: 540px) {
+  .dashboard-form-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .dashboard-form-kpis > .dashboard-kpi:last-child {
+    grid-column: 1 / -1;
+  }
+  .dashboard-form-layout .round-results-summary .dashboard-kpi strong {
+    font-size: clamp(17px, 5vw, 22px);
+  }
+}
+.progression-chart .quaternary {
+  --series-color: var(--ucl-chart-quaternary);
+}
+.dashboard-chart svg .chart-series.quaternary {
+  stroke: var(--ucl-chart-quaternary);
+  stroke-dasharray: 5 3;
+}
+.dashboard-chart svg .chart-dot.quaternary {
+  fill: var(--ucl-chart-quaternary);
+}
+.bag-accuracy-chart .chart-legend,
+.bag-accuracy-chart .progression-values {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.bag-accuracy-chart .chart-legend button {
+  gap: 4px;
+  min-width: 0;
+  padding-inline: 1px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.bag-accuracy-chart .progression-values span {
+  white-space: nowrap;
+}
+@media (max-width: 360px) {
+  .bag-accuracy-chart .chart-legend button {
+    font-size: 11px;
+    gap: 3px;
+  }
+  .bag-accuracy-chart .chart-legend button i {
+    width: 10px;
+    height: 10px;
+  }
+  .bag-accuracy-chart .progression-values strong {
+    font-size: 12px;
+  }
+}
+.round-results-chart .progression-count {
+  font-size: 11px;
+  color: var(--ucl-dark-ink-60758a, #60758a);
+  font-variant-numeric: tabular-nums;
+}

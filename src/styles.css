@@ -7100,3 +7100,351 @@ body.bracket-mode .tournamentbracket {
   border-left-color: var(--ucl-dark-edge-a4bbce, #a4bbce);
   background: var(--ucl-dark-surface-f8fbfd, #f8fbfd);
 }
+
+/* Match detail uses the same two side colors in score, rounds and statistics. */
+.match-page-heading {
+  background: var(--ucl-brand-panel);
+  border-bottom: 3px solid var(--ucl-red);
+  border-radius: 12px;
+  text-align: center;
+  padding: 16px;
+  margin: 0 0 16px;
+  color: var(--ucl-brand-contrast);
+}
+.match-page-heading .matchtitle {
+  margin: 0;
+  font-size: clamp(22px, 5.5vw, 32px);
+  color: inherit;
+}
+.match-page-heading p {
+  margin: 5px 0 0;
+  font-size: 13px;
+  color: #dbe9f6;
+}
+.match-section-heading {
+  text-align: center;
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  margin-bottom: 14px;
+}
+.match-section-heading h2 {
+  margin: 0;
+}
+.match-section-heading > span {
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--ucl-dark-ink-60748c, #60748c);
+}
+.match-section-heading .match-status {
+  border: 1px solid var(--ucl-dark-edge-d5e2ee, #d5e2ee);
+  border-radius: 20px;
+  padding: 4px 12px;
+}
+.match-section-heading .match-status.live {
+  color: var(--ucl-chart-primary);
+  border-color: var(--ucl-chart-primary);
+}
+.match-scorecard {
+  border-top-color: var(--ucl-red);
+}
+.match-scoreline {
+  background: none;
+  padding: 0;
+  grid-template-columns: minmax(0, 1fr) 18px minmax(0, 1fr);
+  gap: 8px;
+  align-items: stretch;
+}
+.match-scoreline .match-score-side {
+  border: 1px solid var(--ucl-dark-edge-c8dce9, #c8dce9);
+  border-top: 4px solid var(--side-accent);
+  border-radius: 10px;
+  background: var(--ucl-dark-surface-f5f8fb, #f5f8fb);
+  padding: 12px 7px;
+  justify-content: space-between;
+  min-width: 0;
+}
+.match-score-side.team-a,
+.match-round-throw.team-a,
+.round-side-label.team-a {
+  --side-accent: var(--ucl-chart-primary);
+}
+.match-score-side.team-b,
+.match-round-throw.team-b,
+.round-side-label.team-b {
+  --side-accent: var(--ucl-chart-secondary);
+}
+.match-scoreline .match-score-value {
+  font-size: clamp(40px, 11vw, 64px);
+  color: var(--side-accent);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+.match-score-divider {
+  color: var(--ucl-dark-ink-60748c, #60748c);
+  align-self: center;
+  font-weight: 800;
+  font-size: 22px;
+}
+.match-score-meta {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 12px 0 0;
+  padding: 9px 0 0;
+  border-top: 1px solid var(--ucl-chart-grid);
+  text-align: center;
+  gap: 5px;
+}
+.match-score-meta dt,
+.round-bag-breakdown dt {
+  color: var(--ucl-dark-ink-60748c, #60748c);
+  font-size: 12px;
+  font-weight: 650;
+}
+.match-score-meta dd,
+.round-bag-breakdown dd {
+  margin: 4px 0 0;
+  font-size: 14px;
+  font-weight: 800;
+}
+.match-score-meta dd {
+  overflow-wrap: anywhere;
+}
+.match-round-section {
+  border-top: 4px solid var(--ucl-brand-info);
+}
+.round-side-legend {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0 0 12px;
+}
+.round-side-label {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  text-align: center;
+  font-weight: 700;
+  font-size: 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.round-side-label i {
+  display: block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--side-accent);
+  flex: none;
+}
+.round-column-head,
+.match-round > summary {
+  display: grid;
+  grid-template-columns: minmax(38px, 0.6fr) minmax(0, 1fr) minmax(0, 1fr) 18px;
+  align-items: center;
+  text-align: center;
+  gap: 6px;
+  padding: 0 9px;
+}
+.round-column-head {
+  color: var(--ucl-dark-ink-60748c, #60748c);
+  font-size: 11px;
+  font-weight: 750;
+  margin-bottom: 8px;
+}
+.match-rounds {
+  gap: 6px;
+}
+.match-round {
+  padding: 0;
+  background: var(--ucl-dark-surface-f5f8fb, #f5f8fb);
+  overflow: hidden;
+}
+.match-round > summary {
+  min-height: 48px;
+  cursor: pointer;
+  list-style: none;
+  padding-block: 8px;
+}
+.match-round > summary::-webkit-details-marker {
+  display: none;
+}
+.match-round > summary:focus-visible {
+  outline: 2px solid var(--ucl-chart-guide);
+  outline-offset: -2px;
+}
+.match-round > summary:hover,
+.match-round[open] > summary {
+  background: var(--ucl-dark-surface-eaf2fa, #eaf2fa);
+}
+.match-score-pair {
+  display: inline-grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ucl-dark-ink-60748c, #60748c);
+}
+.match-score-pair b {
+  font-size: 17px;
+  text-align: center;
+}
+.match-score-pair .team-a {
+  color: var(--ucl-chart-primary);
+}
+.match-score-pair .team-b {
+  color: var(--ucl-chart-secondary);
+}
+.round-match-score {
+  background: var(--ucl-dark-surface-ffffff, #ffffff);
+  border: 1px solid var(--ucl-chart-grid);
+  padding: 5px 3px;
+  border-radius: 6px;
+}
+.round-chevron {
+  width: 8px;
+  height: 8px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  justify-self: center;
+  transform: rotate(45deg) translateY(-2px);
+}
+.match-round[open] .round-chevron {
+  transform: rotate(225deg);
+}
+.round-expanded {
+  border-top: 1px solid var(--ucl-chart-grid);
+  padding: 11px 9px 9px;
+}
+.round-throws {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.match-round-throw {
+  min-width: 0;
+  border: 1px solid var(--ucl-chart-grid);
+  border-top: 3px solid var(--side-accent);
+  border-radius: 8px;
+  text-align: center;
+  background: var(--ucl-dark-surface-ffffff, #ffffff);
+  padding: 9px 5px;
+}
+.round-throw-name {
+  font-weight: 750;
+  font-size: 12px;
+  min-height: 2.6em;
+  overflow-wrap: anywhere;
+}
+.round-throw-points {
+  display: flex;
+  justify-content: center;
+  align-items: baseline;
+  gap: 5px;
+  margin: 5px 0 10px;
+}
+.round-throw-points strong {
+  font-size: 24px;
+  color: var(--side-accent);
+}
+.round-throw-points span {
+  font-size: 11px;
+  color: var(--ucl-dark-ink-60748c, #60748c);
+}
+.round-bag-breakdown {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2px;
+  border-top: 1px solid var(--ucl-chart-grid);
+  padding-top: 8px;
+  margin: 0;
+}
+.round-bag-breakdown dd {
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+}
+.round-award {
+  display: grid;
+  text-align: center;
+  gap: 3px;
+  margin-top: 10px;
+  font-size: 12px;
+  color: var(--ucl-dark-ink-526d86, #526d86);
+}
+.round-award strong {
+  color: var(--ucl-dark-ink-102c4b, var(--ucl-navy));
+  font-size: 13px;
+}
+.match-empty {
+  text-align: center;
+  color: var(--ucl-dark-ink-60748c, #60748c);
+  font-size: 13px;
+  margin: 10px 0 0;
+}
+.match-stat-section {
+  border-top: 4px solid var(--ucl-red);
+}
+.match-team-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.match-stats-table {
+  min-width: 0;
+  border: 1px solid var(--ucl-chart-grid);
+  overflow: hidden;
+  border-radius: 9px;
+}
+.match-stats-table table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 12px;
+}
+.match-stats-table th,
+.match-stats-table td {
+  text-align: center;
+  padding: 9px 5px;
+  overflow-wrap: anywhere;
+}
+.match-stats-table thead th {
+  background: var(--ucl-brand-panel);
+  color: white;
+  font-weight: 750;
+  border-bottom: 3px solid var(--ucl-chart-grid);
+}
+.match-stats-table thead .team-a {
+  border-bottom-color: var(--ucl-chart-primary);
+}
+.match-stats-table thead .team-b {
+  border-bottom-color: var(--ucl-chart-secondary);
+}
+.match-stats-table tbody tr + tr {
+  border-top: 1px solid var(--ucl-chart-grid);
+}
+.match-stats-table tbody th {
+  color: var(--ucl-dark-ink-526d86, #526d86);
+  font-weight: 650;
+}
+.match-stats-table tbody td {
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 650px) {
+  .match-team-stats {
+    grid-template-columns: 1fr;
+  }
+  .matchnav {
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .matchnav .action {
+    min-height: 44px;
+    font-size: 12px;
+    padding-inline: 10px;
+  }
+  .match-scoreline .scorename {
+    font-size: 14px;
+  }
+}

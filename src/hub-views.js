@@ -573,11 +573,11 @@ export function renderPlayerHistory({
     ) +
     '<div class="history-identity">' +
     renderPlayerAvatar(player) +
-    "<span>" +
+    '<div class="history-person-label"><strong>' +
     esc(player.name) +
-    "</span></div><h1>" +
+    "</strong><h1>" +
     title +
-    '</h1></div><nav class="profile-history-actions" aria-label="Player Profile Sections">' +
+    '</h1></div></div></div><nav class="profile-history-actions" aria-label="Player Profile Sections">' +
     [
       ["stats", "Advanced Stats"],
       ["matches", "Matches"],

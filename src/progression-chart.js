@@ -86,6 +86,7 @@ export function renderProgressionChart({
   rating = false,
   showDpr = false,
   bag = false,
+  chartClass = "",
 }) {
   const rows = points.filter(
     (p) =>
@@ -172,7 +173,14 @@ export function renderProgressionChart({
     ? [...series, { key: "dpr", label: "DPR", color: "differential" }]
     : series;
   const display = (p, v) => (v.key === "dpr" ? signed(p.dpr) : fmt(p[v.key], decimals, suffix));
-  const pointLabel = (p) => definitions.map((v) => v.label + ": " + display(p, v)).join(" · ");
+  const countLabel = (p, v) =>
+    Number.isFinite(p[v.countKey]) ? p[v.countKey].toLocaleString("en-US") : "—";
+  const pointLabel = (p) =>
+    definitions
+      .map(
+        (v) => v.label + ": " + display(p, v) + (v.countKey ? " (" + countLabel(p, v) + ")" : "")
+      )
+      .join(" · ");
   const targets = rows
     .map(
       (p) =>
@@ -184,7 +192,17 @@ export function renderProgressionChart({
         esc(date(p) + " · " + pointLabel(p)) +
         '" ' +
         definitions
-          .map((v) => "data-value-" + v.key.toLowerCase() + '="' + esc(display(p, v)) + '"')
+          .map(
+            (v) =>
+              "data-value-" +
+              v.key.toLowerCase() +
+              '="' +
+              esc(display(p, v)) +
+              '"' +
+              (v.countKey
+                ? " data-count-" + v.key.toLowerCase() + '="' + esc(countLabel(p, v)) + '"'
+                : "")
+          )
           .join(" ") +
         ' aria-label="' +
         esc(date(p) + " · " + pointLabel(p)) +
@@ -252,13 +270,18 @@ export function renderProgressionChart({
           esc(v.label) +
           "</span><strong>" +
           display(last, v) +
-          "</strong></div>"
+          "</strong>" +
+          (v.countKey
+            ? '<small class="progression-count">' + esc(countLabel(last, v)) + "</small>"
+            : "") +
+          "</div>"
       )
       .join("") +
     "</div></div>";
   return (
     '<article class="dashboard-chart progression-chart' +
     (bag ? " bag-accuracy-chart" : "") +
+    (chartClass ? " " + esc(chartClass) : "") +
     (showDpr ? " ppr-progression-chart" : "") +
     (rating ? " csr-progression-chart" : "") +
     '"><div class="dashboard-chart-top"><h3>' +

@@ -170,3 +170,92 @@ test("landing fills the phone viewport without clipping entry controls", async (
     }
   }
 });
+
+test("player identity leads the header and combined bag and round-result graphs toggle independently", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.locator('[data-action="entryspectate"]').click();
+  await page.locator("#hubPlayerSearch").fill("Jordan");
+  await page.locator('[data-action="playerdetail:1"]').click();
+  await page.locator('[data-action="playerhistory:stats"]').click();
+  const identity = page.locator(".history-person-label > strong");
+  await expect(identity).toHaveText("Jordan Matthews");
+  const sizes = await page
+    .locator(".history-person-label")
+    .evaluate((el) => [
+      parseFloat(getComputedStyle(el.querySelector("strong")).fontSize),
+      parseFloat(getComputedStyle(el.querySelector("h1")).fontSize),
+    ]);
+  expect(sizes[0]).toBeGreaterThan(sizes[1]);
+  const headings = await page.locator(".dashboard-panel > header h2").allTextContents();
+  expect(headings.at(-1)).toBe("Compare Performance");
+  await page.locator('[data-action="statszoom:all"]').click();
+  const bag = page.locator(".bag-accuracy-chart"),
+    results = page.locator(".round-results-chart");
+  const four = bag.locator('[data-chart-toggle="fourBagPct"]');
+  await expect(bag.locator("[data-chart-toggle]")).toHaveCount(4);
+  await four.click();
+  await expect(bag.locator('polyline[data-chart-series="fourBagPct"]').first()).toBeHidden();
+  await expect(bag.locator('polyline[data-chart-series="bagInPct"]').first()).toBeVisible();
+  await four.click();
+  await expect(bag.locator('polyline[data-chart-series="fourBagPct"]').first()).toBeVisible();
+  for (const [chart, key] of [
+    [bag, "fourBagPct"],
+    [results, "roundWinPct"],
+  ]) {
+    const p = chart.locator(".chart-point").first();
+    await p.focus();
+    await page.keyboard.press("Enter");
+    await expect(chart.locator('[data-chart-value="' + key + '"] strong')).toHaveText(
+      await p.getAttribute("data-value-" + key.toLowerCase())
+    );
+    expect(await chart.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  }
+  const point = results.locator(".chart-point").first();
+  await expect(results.locator('[data-chart-value="roundWinPct"] small')).toHaveText(
+    await point.getAttribute("data-count-roundwinpct")
+  );
+  await results.locator('[data-chart-toggle="roundLossPct"]').click();
+  await expect(results.locator('polyline[data-chart-series="roundLossPct"]').first()).toBeHidden();
+  await expect(results.locator('polyline[data-chart-series="roundWinPct"]').first()).toBeVisible();
+});
+
+test("spectator match scorecard has compact expandable rounds with real bag totals", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.locator('[data-action="entryspectate"]').click();
+  await page.locator("#hubPlayerSearch").fill("Jordan");
+  await page.locator('[data-action="playerdetail:1"]').click();
+  await page
+    .locator(".recent-match-card")
+    .filter({ hasText: "Singles" })
+    .first()
+    .getByRole("button", { name: "Match", exact: true })
+    .click();
+  await expect(page.locator(".match-scorecard h2")).toHaveText("Match Score");
+  const rounds = page.locator(".match-round-section details");
+  expect(await rounds.count()).toBeGreaterThan(1);
+  await expect(page.locator(".match-round-section details[open]")).toHaveCount(0);
+  const first = rounds.first();
+  await first.locator("summary").click();
+  await expect(first).toHaveAttribute("open", "");
+  await expect(first.locator(".round-bag-breakdown")).toHaveCount(2);
+  for (const breakdown of await first.locator(".round-bag-breakdown").all()) {
+    const values = (await breakdown.locator("dd").allTextContents()).map(Number);
+    expect(values.reduce((a, b) => a + b, 0)).toBe(4);
+  }
+  const scores = await first.locator(".round-raw-points b").allTextContents();
+  const raw = await first.locator(".round-throw-points strong").allTextContents();
+  expect(scores).toEqual(raw);
+  const section = page.locator(".match-round-section");
+  expect(
+    await section.evaluate(
+      (el) => el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1
+    )
+  ).toBe(true);
+  await first.locator("summary").click();
+  await expect(first).not.toHaveAttribute("open", "");
+  await expect(page.locator(".match-stat-section table")).toBeVisible();
+});
