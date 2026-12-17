@@ -18,7 +18,13 @@ export const SEED_MODES = [
   "national-ranking",
   "rounder-ppr",
 ];
-export const PARTNER_MODES = ["top-bottom", "top-middle", "top-bottom-random", "blind-draw"];
+export const PARTNER_MODES = [
+  "top-bottom",
+  "top-middle",
+  "top-bottom-random",
+  "blind-draw",
+  "top-top",
+];
 export const realIds = (team) =>
   Array.isArray(team)
     ? team.filter((x) => Number(x) !== SOLO_PARTNER_ID).map(Number)
@@ -97,6 +103,11 @@ export function pairTeams(ids, mode = "blind-draw", seed = 1234) {
     sorted = [...list],
     half = Math.ceil(sorted.length / 2);
   let left, right;
+  if (mode === "top-top")
+    return Array.from({ length: half }, (_, i) => [
+      sorted[2 * i],
+      sorted[2 * i + 1] ?? SOLO_PARTNER_ID,
+    ]);
   if (mode === "top-bottom") {
     left = sorted.slice(0, half);
     right = sorted.slice(half).reverse();

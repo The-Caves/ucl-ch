@@ -903,6 +903,27 @@ async function mockCompetitionAuth(page) {
         if(["blind_draw_doubles","singles_swap","doubles_swap"].includes(tournament?.format))return{data:{event:getEvent(),tournament,board_count:0,entry_count:0,pool_registration_count:roster.filter(r=>r.status!=="withdrawn").length,pool_checked_in_count:roster.filter(r=>r.status==="checked_in").length,roster_count:roster.length,roster}};
         return{data:{event:getEvent(),tournament,board_count:0,entry_count:roster.filter(r=>r.status!=="withdrawn").length,roster_count:roster.length,roster,seed_plan:getPlan(args.p_tournament),bracket_generated:!!sessionStorage.getItem("competition-bracket:"+args.p_tournament)}};
       }
+      if(name==="competition_board_floor"){
+        const boards=JSON.parse(sessionStorage.getItem("qa-live-boards")||"[]");
+        return{data:{event_name:getEvent().name,event_status:getEvent().status,boards,ready:[],ready_count:0,recent:[]}};
+      }
+      if(name==="competition_board_command"){
+        const boards=JSON.parse(sessionStorage.getItem("qa-live-boards")||"[]");
+        if(args.p_command==="add"){
+          boards.push({id:"qa-board",label:args.p_label||"Board 1",number:1,enabled:true,paired:false});
+          sessionStorage.setItem("qa-live-boards",JSON.stringify(boards));return{data:{id:"qa-board",changed:true}};
+        }
+        if(args.p_command==="pair")return{data:{id:"qa-board",pairing_code:"12345678-1234-4234-8234-123456789abc",changed:true}};
+        return{data:{id:"qa-board",changed:true}};
+      }
+      if(name==="competition_rounders_read"){
+        const t=getTournaments().find(x=>x.id===args.p_tournament),cfg=JSON.parse(sessionStorage.getItem("qa-rounder-config")||"null");
+        return{data:cfg?{started:true,event_name:getEvent().name,tournament:t,ranking:cfg.p_ranking,team_size:cfg.p_team_size,pairing:cfg.p_pairing,rounds:[{round:1,matches:2,final:0}],standings:[],matches:[]}
+          :{started:false,tournament:t,event_name:getEvent().name}};
+      }
+      if(name==="competition_rounders_start"){
+        sessionStorage.setItem("qa-rounder-config",JSON.stringify(args));return{data:{status:"started",changed:true}};
+      }
       if(name==="competition_seed_reorder"){
         const plan=getPlan(args.p_tournament);
         if(plan?.locked||plan?.id!==args.p_plan)return{error:{message:"Invalid preview"}};
@@ -1293,3 +1314,61 @@ for (const method of ["csr", "manual"])
       );
     }
   );
+
+test("director configures record-ranked top/top Rounders then pairs an event board", async ({
+  page,
+}) => {
+  const event = {
+    id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    organization_id: "12345678-1234-1234-1234-123456789abc",
+    name: "QA Rounders Event",
+    status: "scheduled",
+    time_zone: "America/New_York",
+  };
+  const tournament = {
+    id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    event_id: event.id,
+    name: "QA Swap",
+    format: "doubles_swap",
+    status: "registration",
+    seeding_method: "qualification",
+    pairing_method: "top_bottom",
+    qualification_rounds: 3,
+  };
+  await page.addInitScript(
+    ({ event, tournament }) => {
+      if (!sessionStorage.getItem("competition-event")) {
+        sessionStorage.setItem("competition-event", JSON.stringify(event));
+        sessionStorage.setItem("competition-tournaments", JSON.stringify([tournament]));
+      }
+    },
+    { event, tournament }
+  );
+  await mockCompetitionAuth(page);
+  await page.goto("/");
+  await page.locator('[data-action="entrylogin"]').click();
+  await page.locator("[name=email]").fill("qa@example.invalid");
+  await page.locator("[name=password]").fill("not-real-password");
+  await page.locator("#uclAuthSubmit").click();
+  await expect(page.locator("#view h1")).toHaveText("Director Dashboard");
+  await page.getByRole("link", { name: "Manage Events", exact: false }).click();
+  await page.getByRole("link", { name: "Manage Event", exact: true }).click();
+  await page.getByRole("link", { name: "Manage Tournament", exact: true }).click();
+  await page.getByRole("link", { name: "Configure Rounders" }).click();
+  await page.locator("[name=ranking]").selectOption("record");
+  await page.locator("[name=team_size]").selectOption("2");
+  await page.locator("[name=pairing]").selectOption("top_top");
+  page.once("dialog", (d) => d.accept());
+  await page.getByRole("button", { name: "Start Rounders" }).click();
+  await expect(page.getByRole("heading", { name: "Rounder Standings" })).toBeVisible();
+  await expect(page.getByText("Ranked by Record · Top / Top Doubles · In Progress")).toBeVisible();
+  await page.getByRole("link", { name: "Board Control", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Board Control" })).toBeVisible();
+  await page.getByLabel("Board Name (Optional)").fill("QA Board 1");
+  await page.getByRole("button", { name: "Add Board" }).click();
+  await expect(page.getByRole("heading", { name: "QA Board 1" })).toBeVisible();
+  page.once("dialog", (d) => d.accept());
+  await page.getByRole("button", { name: "Pair Tablet" }).click();
+  await expect(page.getByRole("heading", { name: "Tablet Pairing Code" })).toBeVisible();
+  await expect(page.getByLabel("Access code")).toHaveValue("12345678-1234-4234-8234-123456789abc");
+});

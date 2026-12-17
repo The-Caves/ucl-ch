@@ -82,3 +82,8 @@ The pilot currently stores data in browser localStorage. Browser storage event l
 
 ## Identity, infrastructure and role foundation (not deployed)
 The first staged migration for Supabase Auth, profiles, organization membership, platform admins, authorization audit and restrictive RLS is documented in [Production Infrastructure, Accounts & Security](PRODUCTION_AUTH_SECURITY.md). It does not yet provide event-scoped scoring permissions or replace the existing local demo UI. Build the trusted event + score command APIs and verify RLS in staging before running a venue.
+
+
+## December 17 staging implementation
+
+Phase 2.7 implements the private shared-database path, including director Board Control, paired tablet and spectator code pages. The transactional RPCs settle each real round, store immutable receipts, finalize and advance rounder/elimination matches, and release boards. This supersedes earlier browser-local-only status for private staging. Preview/local demo remains fictional and isolated. Private pages poll server snapshots at four seconds; Realtime push, public fan-out, real-device testing, supervised bracket corrections and approved official CSR publication remain incomplete. See [Phase 2](PHASE_2_COMPETITION.md).

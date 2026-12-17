@@ -1,3 +1,4 @@
+import { renderBoardFloor, renderRounders } from "./live-competition.js";
 import { bracketLayout } from "./bracket-layout.js";
 // Private, server-authorized staging setup. Never read or mutate the demo simulator.
 const html = (value) =>
@@ -41,7 +42,7 @@ const seedMethods = [
   ["manual", "Manual"],
   ["csr", "CSR"],
   ["ppr", "PPR"],
-  ["qualification", "Qualification Standings"],
+  ["qualification", "Rounder Standings"],
 ];
 const pairs = [
   ["", "Not Applicable"],
@@ -49,6 +50,7 @@ const pairs = [
   ["top_bottom", "Top / Bottom"],
   ["top_middle", "Top / Middle"],
   ["top_bottom_random", "Top / Bottom Random"],
+  ["top_top", "Top / Top"],
 ];
 const select = (label, name, options, value, required = true) =>
   `<label>${label}<select name="${name}" ${required ? "required" : ""}>${options.map(([key, text]) => `<option value="${html(key)}"${key === value ? " selected" : ""}>${html(text)}</option>`).join("")}</select></label>`;
@@ -145,6 +147,7 @@ export function parseCompetitionRoute(hash) {
   if (eventId === "new" && !segment) return { view: "new_event" };
   if (!uuid.test(eventId)) return null;
   if (!segment) return { view: "event", eventId };
+  if (segment === "boards" && !tournamentId) return { view: "boards", eventId };
   if (["edit", "schedule", "cancel"].includes(segment) && !tournamentId)
     return { view: segment + "_event", eventId };
   if (segment === "participants" && !sub && (!tournamentId || uuid.test(tournamentId)))
@@ -153,7 +156,8 @@ export function parseCompetitionRoute(hash) {
   if (tournamentId === "new" && !sub) return { view: "new_tournament", eventId };
   if (!uuid.test(tournamentId || "")) return null;
   if (!sub) return { view: "tournament", eventId, tournamentId };
-  if (sub === "bracket" && !participantId) return { view: "bracket", eventId, tournamentId };
+  if (["bracket", "rounders"].includes(sub) && !participantId)
+    return { view: sub, eventId, tournamentId };
   if (["edit", "cancel"].includes(sub) && !participantId)
     return { view: sub + "_tournament", eventId, tournamentId };
   if (sub === "participants" && participantId === "add")
@@ -196,7 +200,7 @@ ${input("Entry Capacity (Players or Teams)", "entry_capacity", t.entry_capacity,
 <p class="competition-hint competition-wide">Capacity counts teams only for fixed doubles; all other formats count individual players.</p>
 ${input("Round Limit (Optional)", "round_limit", t.round_limit, 'type="number" min="1" max="100"')}
 <div class="competition-wide competition-swap" ${["singles_swap", "doubles_swap"].includes(t.format) ? "" : "hidden"}>
-${input("Qualification Rounds", "qualification_rounds", t.qualification_rounds, 'type="number" min="1" max="20"')}
+${input("Rounders", "qualification_rounds", t.qualification_rounds, 'type="number" min="1" max="20"')}
 ${select("Pairing Method", "pairing_method", pairs, t.pairing_method || "", false)}</div>
 ${description(t.description)}`
 )}
@@ -247,7 +251,7 @@ export function syncCompetitionForm(form) {
       random: "Entries will be randomized before bracket generation.",
       csr: "Rank entries by CSR when ratings are available.",
       ppr: "Rank entries by PPR when statistics are available.",
-      qualification: "Seed using qualification-round standings.",
+      qualification: "Seed using rounder standings.",
     }[seed.value];
 }
 const panel = (heading, body) =>
@@ -347,7 +351,7 @@ export function competitionDetailView(detail, roles, offset = 0) {
       ["Door Fee", money(e.door_fee_cents)],
     ]) +
       (e.description ? `<p class="comp-description">${html(e.description)}</p>` : "") +
-      `<div class="competition-actions">${routeLink("View Participants", path + "/participants")}${editable && e.status === "draft" ? routeLink("Schedule Event", path + "/schedule") : ""}${editable ? routeLink("Cancel Event", path + "/cancel", "danger") : ""}</div>`
+      `<div class="competition-actions">${routeLink("View Participants", path + "/participants")}${["scheduled", "live"].includes(e.status) ? routeLink("Board Control", path + "/boards", "primary") : ""}${editable && e.status === "draft" ? routeLink("Schedule Event", path + "/schedule") : ""}${editable ? routeLink("Cancel Event", path + "/cancel", "danger") : ""}</div>`
   )}
   ${panel(
     "Tournaments",
@@ -392,6 +396,8 @@ export function competitionPage(route, operations, workspace, states, roles, fil
         : empty("Event creation requires an active organization membership.")
     }`;
   if (view === "bracket") return competitionBracketPage(tp, operations.bracket);
+  if (view === "boards") return renderBoardFloor(eventId, operations.floor, operations.invite);
+  if (view === "rounders") return renderRounders(eventId, tournamentId, operations.rounders);
   if (!e) return empty("This event is unavailable.");
   if (view === "event") return competitionDetailView(detail, roles, filters.offset);
   const editable = ["draft", "scheduled"].includes(e.status);
@@ -481,7 +487,19 @@ export function competitionPage(route, operations, workspace, states, roles, fil
             : '<p class="competition-hint">No rating restrictions. Unrated and provisional players may register.</p>')
       ) +
       panel("Participants", routeLink("View Participants", tp + "/participants", "primary")) +
-      seedPreparationPanel(e, t, detail.seed_plan, detail.bracket_generated)
+      (["singles_swap", "doubles_swap"].includes(t.format)
+        ? panel(
+            "Rounders",
+            routeLink(
+              detail.rounders_started ? "View Rounders" : "Configure Rounders",
+              tp + "/rounders",
+              "primary"
+            ) +
+              (detail.bracket_generated
+                ? routeLink("View Elimination Bracket", tp + "/bracket")
+                : "")
+          )
+        : seedPreparationPanel(e, t, detail.seed_plan, detail.bracket_generated))
     );
   const rosterPath = (tournamentId ? tp : path) + "/participants";
   const fixedDoubles = t?.format === "fixed_doubles";

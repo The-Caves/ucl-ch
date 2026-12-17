@@ -1,0 +1,227 @@
+/* Extension of UCL navy/red/neutral theme for actual staging scoring. */
+.ucl-live-page {
+  margin: 0;
+  color: #17334e;
+  background: #edf2f7;
+  font:
+    16px system-ui,
+    sans-serif;
+  --admin-panel: #fff;
+  --admin-ink: #17334e;
+  --admin-edge: #cdd8e3;
+  --admin-muted: #52677d;
+  --admin-bg: #edf2f7;
+}
+.live-page-shell {
+  max-width: 1000px;
+  margin: auto;
+  padding: 24px 16px;
+}
+.live-page-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+.live-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: inherit;
+  font-weight: 750;
+  text-decoration: none;
+}
+.live-brand img {
+  width: 40px;
+  height: 40px;
+}
+.live-connect,
+.live-invite,
+.live-rounder-setup,
+.live-board-card {
+  background: var(--admin-panel, #fff);
+  color: var(--admin-ink, #17334e);
+  border: 1px solid var(--admin-edge, #cdd8e3);
+  border-radius: 10px;
+  padding: 18px;
+  margin: 12px 0;
+  min-width: 0;
+}
+.live-connect {
+  max-width: 500px;
+  margin: 24px auto;
+}
+.live-connect form,
+.live-action,
+.live-round-form {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.live-connect label,
+.live-action label,
+.live-round-form label,
+.ucl-live-page label {
+  display: grid;
+  gap: 5px;
+  font-weight: 550;
+  min-width: 0;
+}
+.live-connect input,
+.live-action input,
+.live-action select,
+.live-invite input,
+.live-round-form select,
+.ucl-live-page select {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  padding: 10px;
+  border: 1px solid var(--admin-edge, #cdd8e3);
+  border-radius: 6px;
+  color: var(--admin-ink, #17334e);
+  background: var(--admin-panel, #fff);
+  font: inherit;
+}
+.ucl-live-page .entry-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 42px;
+  border: 1px solid #17334e;
+  border-radius: 7px;
+  padding: 9px 16px;
+  background: #17334e;
+  color: white;
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+.ucl-live-page .entry-button.secondary {
+  background: transparent;
+  color: #17334e;
+}
+.ucl-live-page .entry-button[hidden] {
+  display: none;
+}
+.live-board-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 350px), 1fr));
+  gap: 16px;
+}
+.live-board-card header,
+.live-match-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.live-match-header div {
+  display: grid;
+  gap: 4px;
+}
+.live-match-header small,
+.live-battery {
+  font-size: 0.85rem;
+  color: var(--admin-muted, #52677d);
+}
+.live-scoreline {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto minmax(0, 1fr);
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+  padding: 16px 5px;
+  border-block: 1px solid var(--admin-edge, #cdd8e3);
+  margin: 10px 0;
+  overflow-wrap: anywhere;
+}
+.live-scoreline strong {
+  font-size: clamp(1.5rem, 5vw, 2.6rem);
+  font-variant-numeric: tabular-nums;
+}
+.live-bags-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.live-bag-side {
+  border: 1px solid var(--admin-edge, #cdd8e3);
+  border-radius: 7px;
+  padding: 8px;
+  min-inline-size: 0;
+  margin: 0;
+}
+.live-bag-side legend {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.live-bag-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 8px;
+}
+.live-round-form .registration-message,
+.live-connect .registration-message {
+  color: var(--admin-muted, #52677d);
+  font-size: 0.9rem;
+}
+.live-round-form h3 {
+  margin: 4px 0;
+}
+.live-board-card .competition-actions,
+.ucl-live-page .competition-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+  align-items: end;
+}
+.live-invite input {
+  max-width: 360px;
+}
+.live-table-scroll {
+  overflow: auto;
+}
+.live-table-scroll table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  white-space: nowrap;
+}
+.live-table-scroll th,
+.live-table-scroll td {
+  padding: 10px;
+  border-bottom: 1px solid var(--admin-edge, #cdd8e3);
+}
+.live-rounder-wave {
+  border-top: 1px solid var(--admin-edge, #cdd8e3);
+  padding: 14px 0;
+}
+.live-rounder-wave summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+.live-spectator-matches {
+  display: grid;
+  gap: 6px;
+  margin-top: 20px;
+}
+.live-spectator-matches .live-match-header {
+  background: #fff;
+  padding: 10px;
+  border-radius: 8px;
+}
+@media (max-width: 540px) {
+  .live-bags-grid {
+    grid-template-columns: 1fr;
+  }
+  .live-scoreline {
+    gap: 4px;
+    font-size: 0.85rem;
+  }
+}

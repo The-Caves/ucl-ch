@@ -48,3 +48,8 @@ The organization may classify hosted events as **local, regional, state champion
 ## Delivery priority (December 17, 2026)
 
 Passive board-device health is an important director selling point. Keep it in the same milestone as authenticated tablet pairing and board assignment rather than postponing it until after the private live-scoring demonstration. The current battery readout is local-only. The staging implementation must report nullable battery percentage/charging/support plus server-stamped last-seen time from a paired tablet, with private scoped read access for its authorized event director. Test supported Android browser, unsupported browser, network interruption, stale readings, reconnect, and scoring during heartbeat failure. Do not rely on a specific tablet OS/browser to always expose the Battery Status API.
+
+
+## December 17 staging implementation
+
+Paired private tablets now report optional battery/charging/support and server-stamped last-seen to UCL staging via the scoped heartbeat RPC, at roughly 60-second intervals. Director Board Control displays the report, distinguishes unavailable from stale, and supports revocation/replacement. Scoring does not depend on battery support. Director uses bounded polling for the private demo; verify on physical Android and iPad tablets prior to venue release.

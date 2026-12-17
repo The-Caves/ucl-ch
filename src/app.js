@@ -1,3 +1,4 @@
+import { buildRoundRequest } from "./live-competition.js";
 import { CSR_LABEL, OPPR_LABEL } from "./metric-labels.js";
 import { BRAND } from "./brand.js";
 import {
@@ -2372,6 +2373,7 @@ let realAccount = null,
   directorFilters = { status: "all", search: "", sort: "newest", offset: 0 },
   teamRegistrationDraft = null,
   playerCompetition = null,
+  playerStagingStats = null,
   directorRequestSeq = 0,
   realAdminOverview = null,
   pendingConfirmationEmail = "",
@@ -2439,6 +2441,8 @@ const directorAwaitingAccess = () =>
   !isPlatformAdmin();
 
 // Each view requests a bounded, role-checked page; stale responses cannot overwrite another route.
+let liveInvite = null;
+let livePolling = false;
 async function loadDirectorOperations(client) {
   if (!directorMode()) return;
   const seq = ++directorRequestSeq,
@@ -2455,46 +2459,64 @@ async function loadDirectorOperations(client) {
     const connection = client || (await getUclAuth()).client;
     const competition = parseCompetitionRoute(route);
     const eventId = competition?.eventId;
+    if (liveInvite && (liveInvite.actor !== actor || liveInvite.route !== route)) liveInvite = null;
+    const liveView =
+      competition?.view === "boards"
+        ? "floor"
+        : competition?.view === "rounders"
+          ? "rounders"
+          : competition?.view === "bracket"
+            ? "bracket"
+            : null;
     const record =
       competition &&
       (competition.tournamentId || ["roster", "participant"].includes(competition.view));
     const response =
       competition?.view === "new_event"
         ? { data: { counts: {} } }
-        : competition?.view === "bracket"
-          ? await connection.rpc("competition_bracket", {
-              p_event: eventId,
-              p_tournament: competition.tournamentId,
-            })
-          : record
-            ? await connection.rpc("competition_record", {
+        : liveView === "floor"
+          ? await connection.rpc("competition_board_floor", { p_event: eventId })
+          : liveView === "rounders"
+            ? await connection.rpc("competition_rounders_read", {
                 p_event: eventId,
-                p_tournament: competition.tournamentId || null,
-                p_roster: ["roster", "participant"].includes(competition.view),
-                p_participant: competition.participantId || null,
-                p_offset: directorFilters.offset,
-                p_search: directorFilters.search,
+                p_tournament: competition.tournamentId,
               })
-            : eventId
-              ? await connection.rpc("competition_event_detail", {
+            : liveView === "bracket"
+              ? await connection.rpc("competition_bracket", {
                   p_event: eventId,
-                  p_offset: directorFilters.offset,
+                  p_tournament: competition.tournamentId,
                 })
-              : await connection.rpc("director_operations", {
-                  p_section: currentDirectorPage(),
-                  p_status: directorFilters.status,
-                  p_search: directorFilters.search,
-                  p_sort: directorFilters.sort,
-                  p_offset: directorFilters.offset,
-                  p_director: directorProfileId(),
-                });
+              : record
+                ? await connection.rpc("competition_record", {
+                    p_event: eventId,
+                    p_tournament: competition.tournamentId || null,
+                    p_roster: ["roster", "participant"].includes(competition.view),
+                    p_participant: competition.participantId || null,
+                    p_offset: directorFilters.offset,
+                    p_search: directorFilters.search,
+                  })
+                : eventId
+                  ? await connection.rpc("competition_event_detail", {
+                      p_event: eventId,
+                      p_offset: directorFilters.offset,
+                    })
+                  : await connection.rpc("director_operations", {
+                      p_section: currentDirectorPage(),
+                      p_status: directorFilters.status,
+                      p_search: directorFilters.search,
+                      p_sort: directorFilters.sort,
+                      p_offset: directorFilters.offset,
+                      p_director: directorProfileId(),
+                    });
     if (
       response.error ||
-      !(competition?.view === "bracket"
-        ? response.data?.tournament_name
-        : eventId
-          ? response.data?.event
-          : response.data?.counts)
+      !(liveView === "floor" || liveView === "rounders"
+        ? response.data?.event_name
+        : liveView === "bracket"
+          ? response.data?.tournament_name
+          : eventId
+            ? response.data?.event
+            : response.data?.counts)
     )
       throw Error("Workspace unavailable");
     let candidates = [],
@@ -2511,9 +2533,9 @@ async function loadDirectorOperations(client) {
     if (seq === directorRequestSeq && actor === realAccount?.user?.id && route === location.hash)
       directorOperations = eventId
         ? {
-            [competition?.view === "bracket" ? "bracket" : record ? "record" : "eventDetail"]:
-              response.data,
+            [liveView || (record ? "record" : "eventDetail")]: response.data,
             counts: {},
+            invite: liveInvite,
             route: competition,
             candidates,
             candidateError,
@@ -2656,6 +2678,7 @@ async function refreshRealAccount({ autoRestore = false } = {}) {
     realDirectorRoles = [];
     directorOperations = null;
     playerCompetition = null;
+    playerStagingStats = null;
     ++directorRequestSeq;
     realApplications = [];
     realDraftWorkspace = null;
@@ -2673,6 +2696,7 @@ async function refreshRealAccount({ autoRestore = false } = {}) {
   realDirectorDirectory = null;
   directorOperations = null;
   playerCompetition = null;
+  playerStagingStats = null;
   ++directorRequestSeq;
   const [roles, requests, admin] = await Promise.all([
     client.rpc("get_my_director_roles"),
@@ -2720,9 +2744,14 @@ async function refreshRealAccount({ autoRestore = false } = {}) {
   }
   if (!isPlatformAdmin() && !directorAwaitingAccess()) {
     try {
-      const response = await client.rpc("player_competition_summary");
-      if (seq === accountLoadSeq && !response.error && Array.isArray(response.data))
-        playerCompetition = response.data;
+      const [response, stats] = await Promise.all([
+        client.rpc("player_competition_summary"),
+        client.rpc("my_staging_competition_stats"),
+      ]);
+      if (seq === accountLoadSeq) {
+        if (!response.error && Array.isArray(response.data)) playerCompetition = response.data;
+        if (!stats.error && Array.isArray(stats.data)) playerStagingStats = stats.data;
+      }
     } catch {
       /* The player workspace shows an unavailable state rather than demo data. */
     }
@@ -3190,6 +3219,229 @@ async function submitSeedPlan(e) {
     button.disabled = false;
   }
 }
+async function submitLiveCommand(event) {
+  event.preventDefault();
+  if (entryBusy || entryMode !== "account" || !directorMode() || !realAccount) return;
+  const form = event.currentTarget,
+    { liveCommand: command, event: eventId, board, match, version } = form.dataset,
+    fd = new FormData(form);
+  const actor = realAccount.user.id,
+    route = location.hash,
+    status = form.querySelector(".registration-message"),
+    button = form.querySelector("button");
+  if (
+    [
+      "rounders_start",
+      "rounders_finish",
+      "pair",
+      "revoke",
+      "share",
+      "share_revoke",
+      "release",
+    ].includes(command) &&
+    !window.confirm(
+      {
+        rounders_start: "Start rounders and lock the roster and ranking settings?",
+        rounders_finish: "Lock standings and generate the elimination bracket?",
+        pair: "Issue a new single-use pairing code? Existing tablet access will be revoked.",
+        revoke: "Revoke this tablet?",
+        share: "Create a private 24-hour spectator code?",
+        share_revoke: "Revoke spectator access?",
+        release: "Release this board? Saved rounds remain on the match.",
+      }[command]
+    )
+  )
+    return;
+  entryBusy = true;
+  button.disabled = true;
+  status.textContent = "Saving…";
+  try {
+    const { client } = await getUclAuth();
+    let response;
+    if (command === "rounders_start")
+      response = await client.rpc("competition_rounders_start", {
+        p_event: eventId,
+        p_tournament: fd.get("tournament"),
+        p_ranking: fd.get("ranking"),
+        p_team_size: Number(fd.get("team_size")),
+        p_pairing: fd.get("pairing"),
+      });
+    else if (command === "rounders_finish")
+      response = await client.rpc("competition_rounders_finish", {
+        p_event: eventId,
+        p_tournament: fd.get("tournament"),
+      });
+    else if (command === "share" || command === "share_revoke")
+      response = await client.rpc("competition_spectator_share", {
+        p_event: eventId,
+        p_revoke: command === "share_revoke",
+      });
+    else {
+      const assignment = String(fd.get("assignment") || "").split("|");
+      response = await client.rpc("competition_board_command", {
+        p_event: eventId,
+        p_command: command,
+        p_board: board || null,
+        p_match: command === "assign" ? assignment[0] : match || null,
+        p_version: command === "assign" ? Number(assignment[1]) : version ? Number(version) : null,
+        p_label: fd.get("label") || null,
+      });
+    }
+    if (response.error || !response.data)
+      throw Error(response.error?.message || "Action did not commit.");
+    if (realAccount?.user.id !== actor || location.hash !== route || entryMode !== "account")
+      return;
+    if (response.data.pairing_code || response.data.share_code)
+      liveInvite = {
+        actor,
+        route,
+        kind: response.data.pairing_code ? "pair" : "share",
+        code: response.data.pairing_code || response.data.share_code,
+      };
+    else if (command === "revoke" || command === "share_revoke") liveInvite = null;
+    entryMessage = "Saved.";
+    if (command === "rounders_finish") navigateDirector(route.replace(/\/rounders$/, "/bracket"));
+    else void loadDirectorOperations(client);
+  } catch (error) {
+    if (form.isConnected && actor === realAccount?.user.id && route === location.hash)
+      status.textContent = error.message || "Unable to save.";
+  } finally {
+    entryBusy = false;
+    button.disabled = false;
+  }
+}
+async function submitDirectorRound(event) {
+  event.preventDefault();
+  if (entryBusy || entryMode !== "account" || !directorMode() || !realAccount) return;
+  const form = event.currentTarget,
+    status = form.querySelector(".registration-message"),
+    button = form.querySelector("button");
+  const actor = realAccount.user.id,
+    route = location.hash;
+  entryBusy = true;
+  button.disabled = true;
+  status.textContent = "Saving round…";
+  try {
+    const request = buildRoundRequest(form, form.dataset.request || crypto.randomUUID());
+    form.dataset.request = request.p_request;
+    const { client } = await getUclAuth();
+    const response = await client.rpc("competition_director_round", {
+      ...request,
+      p_event: form.dataset.event,
+    });
+    if (response.error || !response.data?.match) {
+      if (response.error?.code) delete form.dataset.request;
+      throw Error(
+        response.error?.message || "Round confirmation unavailable. Refresh before re-entering."
+      );
+    }
+    if (actor === realAccount?.user.id && route === location.hash) {
+      entryMessage = "Round saved.";
+      void loadDirectorOperations(client);
+    }
+  } catch (error) {
+    if (form.isConnected && actor === realAccount?.user.id && route === location.hash)
+      status.textContent = error.message || "Round not confirmed. Refresh before retrying.";
+  } finally {
+    entryBusy = false;
+    button.disabled = false;
+  }
+}
+async function submitDirectorCorrection(event) {
+  event.preventDefault();
+  if (entryBusy || entryMode !== "account" || !directorMode() || !realAccount) return;
+  const form = event.currentTarget,
+    actor = realAccount.user.id,
+    route = location.hash,
+    button = form.querySelector("button"),
+    status = form.querySelector(".registration-message");
+  if (!confirm("Record this audited last-round correction?")) return;
+  entryBusy = true;
+  button.disabled = true;
+  try {
+    const request = buildRoundRequest(form, crypto.randomUUID()),
+      fd = new FormData(form);
+    const { p_request, p_round, ...scores } = request;
+    const { client } = await getUclAuth();
+    const r = await client.rpc("competition_correct_round", {
+      ...scores,
+      p_event: form.dataset.event,
+      p_reason: String(fd.get("reason") || ""),
+    });
+    if (r.error || !r.data?.match) throw Error(r.error?.message || "Correction was not confirmed.");
+    if (actor === realAccount?.user.id && route === location.hash) {
+      entryMessage = "Correction saved to audit history.";
+      void loadDirectorOperations(client);
+    }
+  } catch (error) {
+    if (form.isConnected && actor === realAccount?.user.id && route === location.hash)
+      status.textContent = error.message || "Unable to correct round.";
+  } finally {
+    entryBusy = false;
+    button.disabled = false;
+  }
+}
+// Staging-only bounded polling. Never replace an edited score form during background refresh.
+async function pollDirectorLive() {
+  const route = location.hash,
+    parsed = parseCompetitionRoute(route),
+    actor = realAccount?.user?.id;
+  const key =
+    parsed?.view === "boards"
+      ? "floor"
+      : parsed?.view === "rounders"
+        ? "rounders"
+        : parsed?.view === "bracket"
+          ? "bracket"
+          : null;
+  if (
+    !key ||
+    !directorMode() ||
+    entryMode !== "account" ||
+    entryBusy ||
+    livePolling ||
+    directorOperations.loading ||
+    !directorOperations[key] ||
+    document.hidden ||
+    document.querySelector(
+      ".live-round-form[data-dirty], .live-action[data-dirty], .live-round-form:focus-within, .live-action:focus-within, .live-invite:focus-within"
+    )
+  )
+    return;
+  livePolling = true;
+  try {
+    const { client } = await getUclAuth(),
+      name =
+        key === "floor"
+          ? "competition_board_floor"
+          : key === "rounders"
+            ? "competition_rounders_read"
+            : "competition_bracket";
+    const args = { p_event: parsed.eventId };
+    if (key !== "floor") args.p_tournament = parsed.tournamentId;
+    const r = await client.rpc(name, args);
+    if (
+      !r.error &&
+      r.data &&
+      actor === realAccount?.user?.id &&
+      route === location.hash &&
+      entryMode === "account" &&
+      !entryBusy &&
+      !document.querySelector(
+        ".live-round-form[data-dirty], .live-action[data-dirty], .live-round-form:focus-within, .live-action:focus-within,.live-invite:focus-within"
+      ) &&
+      JSON.stringify(r.data) !== JSON.stringify(directorOperations[key])
+    ) {
+      directorOperations = { ...directorOperations, [key]: r.data };
+      render();
+    }
+  } catch {
+    /* last acknowledged snapshot stays visible */
+  } finally {
+    livePolling = false;
+  }
+}
+setInterval(pollDirectorLive, 4000);
 // Roster writes use only the authenticated server transaction; never cache a speculative entry.
 async function submitRegistration(e) {
   e.preventDefault();
@@ -3420,6 +3672,7 @@ async function signOutReal() {
   realDirectorRoles = [];
   directorOperations = null;
   playerCompetition = null;
+  playerStagingStats = null;
   ++directorRequestSeq;
   resetDirectorFilters();
   realApplications = [];
@@ -4066,6 +4319,7 @@ function render() {
             operations: directorOperations,
             directorFilters,
             playerCompetition,
+            playerStagingStats,
             playerPage: playerRoute(),
             playerDirectory: {
               players: stagingPlayers,
@@ -4152,6 +4406,32 @@ function render() {
       extent.style.width = Number(extent.dataset.width) * scale + "px";
       extent.style.height = Number(extent.dataset.height) * scale + "px";
       map.style.transform = "scale(" + scale + ")";
+    });
+    document.querySelectorAll("form[data-live-command]").forEach((form) => {
+      form.addEventListener("submit", submitLiveCommand);
+      form.addEventListener("input", () => (form.dataset.dirty = "true"));
+    });
+    document.querySelectorAll("form[data-live-correction]").forEach((form) => {
+      form.addEventListener("submit", submitDirectorCorrection);
+      form.addEventListener("input", () => (form.dataset.dirty = "true"));
+    });
+    document.querySelectorAll("form[data-live-score=director]").forEach((form) => {
+      form.addEventListener("submit", submitDirectorRound);
+      form.addEventListener("input", () => (form.dataset.dirty = "true"));
+    });
+    document
+      .querySelector("[data-live-refresh]")
+      ?.addEventListener("click", () => void loadDirectorOperations());
+    document.querySelector("[data-live-copy]")?.addEventListener("click", async () => {
+      const input = document.querySelector(".live-invite input");
+      if (input) {
+        input.select();
+        try {
+          await navigator.clipboard.writeText(input.value);
+        } catch {
+          /* selected for manual copy */
+        }
+      }
     });
     document
       .querySelectorAll("form[data-seed-command]")

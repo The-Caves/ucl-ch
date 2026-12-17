@@ -12,7 +12,17 @@ test("Pages release keeps entry styles, modules and relative imports in one immu
   assert.match(release, /^releases\/[a-f0-9]{20}$/);
   const html = readFileSync(join(output, "index.html"), "utf8");
   const entries = [...html.matchAll(/(?:href|src)="([^"]+\.(?:css|js))"/g)].map((m) => m[1]);
-  assert.equal(entries.length, 6);
+  assert.equal(entries.length, 7);
+  const deviceHtml = readFileSync(join(output, "live.html"), "utf8");
+  const deviceAssets = [...deviceHtml.matchAll(/(?:href|src)="([^"]+\.(?:css|js))"/g)].map(
+    (m) => m[1]
+  );
+  assert.equal(deviceAssets.length, 2);
+  assert.ok(
+    deviceAssets.every(
+      (path) => path.startsWith(release + "/src/") && existsSync(join(output, path))
+    )
+  );
   assert.ok(
     entries.every((path) => path.startsWith(release + "/src/") && existsSync(join(output, path)))
   );

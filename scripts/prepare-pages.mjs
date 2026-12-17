@@ -8,6 +8,10 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 // Only explicitly public assets enter the deployment artifact.
 export const PUBLIC_FILES = [
   "index.html",
+  "live.html",
+  "src/live-competition.js",
+  "src/live-device.js",
+  "src/live-competition.css",
   "manifest.webmanifest",
   "public/ucl-mark.svg",
   "public/equipment/bag-ridge.webp",
@@ -80,14 +84,16 @@ export function preparePages(output) {
     }
   }
   // Content-addressed paths keep all static relative imports in the same release.
-  const index = readFileSync(join(output, "index.html"), "utf8").replace(
-    /((?:src|href)=")(src\/[\w.-]+\.(?:js|css))(?:\?[^"]*)?"/g,
-    (_, prefix, file) => {
-      if (!modules.includes(file)) throw new Error("Unpublished asset: " + file);
-      return prefix + release + "/" + file + '"';
-    }
-  );
-  writeFileSync(join(output, "index.html"), index);
+  for (const page of ["index.html", "live.html"]) {
+    const index = readFileSync(join(output, page), "utf8").replace(
+      /((?:src|href)=")(src\/[\w.-]+\.(?:js|css))(?:\?[^"]*)?"/g,
+      (_, prefix, file) => {
+        if (!modules.includes(file)) throw new Error("Unpublished asset: " + file);
+        return prefix + release + "/" + file + '"';
+      }
+    );
+    writeFileSync(join(output, page), index);
+  }
   writeFileSync(join(output, ".nojekyll"), "");
   return release;
 }

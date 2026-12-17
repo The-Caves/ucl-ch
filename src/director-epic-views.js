@@ -241,7 +241,8 @@ export function renderTournamentStudio(state, { parentId, tournamentId, roster, 
         ["top-bottom", "Top PPR + Bottom PPR"],
         ["top-middle", "Top PPR + Middle PPR"],
         ["top-bottom-random", "Random top-half + bottom-half"],
-        ["blind-draw", "Blind Draw"],
+        ["blind-draw", "Random"],
+        ["top-top", "Top / Top"],
       ]),
       "top-bottom"
     ) +
