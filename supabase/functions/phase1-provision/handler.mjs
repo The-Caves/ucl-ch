@@ -117,7 +117,8 @@ export function createProvisionHandler({
         input.batch * BATCH_SIZE,
         (input.batch + 1) * BATCH_SIZE
       )) {
-        const password = random() + "!" + random();
+        // Auth uses bcrypt: 72 ASCII bytes maximum. Two stripped UUIDs retain 244 random bits.
+        const password = random().replaceAll("-", "") + "!aA2" + random().replaceAll("-", "");
         try {
           const created = await api("/auth/v1/admin/users", adminKey, "Bearer " + adminKey, {
             email: person.email,
@@ -128,12 +129,28 @@ export function createProvisionHandler({
           });
           if (!created.ok) {
             // Do not upsert, reset, or adopt existing accounts, even if the address matches.
-            results.push({ slot: person.key, status: "not_created" });
+            const error = await created.json().catch(() => ({}));
+            const code = error.error_code || error.code;
+            const reason =
+              code === "email_exists" || code === "user_already_exists"
+                ? "existing_account"
+                : code === "validation_failed" ||
+                    code === "weak_password" ||
+                    code === "email_address_invalid"
+                  ? "validation_rejected"
+                  : created.status === 429
+                    ? "rate_limited"
+                    : "auth_rejected";
+            results.push({ slot: person.key, status: "not_created", reason });
             continue;
           }
           const account = await created.json();
           if (!account.id || account.email !== person.email) {
-            results.push({ slot: person.key, status: "not_created" });
+            results.push({
+              slot: person.key,
+              status: "not_created",
+              reason: "unverified_response",
+            });
             continue;
           }
           results.push({
@@ -144,7 +161,7 @@ export function createProvisionHandler({
             password,
           });
         } catch {
-          results.push({ slot: person.key, status: "not_created" });
+          results.push({ slot: person.key, status: "not_created", reason: "request_failed" });
         }
       }
       return response(200, { results });
