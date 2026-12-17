@@ -45,7 +45,8 @@ import {
   renderBoards,
   equipmentCompanies,
 } from "./equipment-catalog.js";
-import { loadLeagueEventDrafts, createLeagueEventDraft } from "./league-event-service.js";
+import { competitionFields, syncCompetitionForm } from "./competition-management.js";
+import { loadLeagueEventDrafts } from "./league-event-service.js";
 import { seedDemoSeason, DEMO_VERSION } from "./demo.js";
 import { scorecard, addScorecardRound } from "./scorecard.js";
 import { renderMatchScorecard, renderNextMatch } from "./match-scorecard-view.js";
@@ -2413,10 +2414,16 @@ const accountRoute = () => {
     return (
       "#director/" +
       currentDirectorPage() +
-      (currentDirectorPage() === "profile" && directorProfileId() ? "/" + directorProfileId() : "")
+      (currentDirectorPage() === "profile" && directorProfileId()
+        ? "/" + directorProfileId()
+        : currentDirectorPage() === "competition" && directorEventId()
+          ? "/" + directorEventId()
+          : "")
     );
   return playerRoute() === "home" ? "#player" : "#player/" + playerRoute();
 };
+const directorEventId = () =>
+  location.hash.match(/^#director\/competition\/([0-9a-f-]{36})$/i)?.[1] || null;
 const directorProfileId = () =>
   location.hash.match(/^#director\/profile\/([0-9a-f-]{36})$/i)?.[1] || null;
 const hasAccountRoute = () =>
@@ -2438,17 +2445,24 @@ async function loadDirectorOperations(client) {
   if (entryMode === "account") render();
   try {
     const connection = client || (await getUclAuth()).client;
-    const response = await connection.rpc("director_operations", {
-      p_section: currentDirectorPage(),
-      p_status: directorFilters.status,
-      p_search: directorFilters.search,
-      p_sort: directorFilters.sort,
-      p_offset: directorFilters.offset,
-      p_director: directorProfileId(),
-    });
-    if (response.error || !response.data?.counts) throw Error("Workspace unavailable");
+    const eventId = directorEventId();
+    const response = eventId
+      ? await connection.rpc("competition_event_detail", {
+          p_event: eventId,
+          p_offset: directorFilters.offset,
+        })
+      : await connection.rpc("director_operations", {
+          p_section: currentDirectorPage(),
+          p_status: directorFilters.status,
+          p_search: directorFilters.search,
+          p_sort: directorFilters.sort,
+          p_offset: directorFilters.offset,
+          p_director: directorProfileId(),
+        });
+    if (response.error || !(eventId ? response.data?.event : response.data?.counts))
+      throw Error("Workspace unavailable");
     if (seq === directorRequestSeq && actor === realAccount?.user?.id && route === location.hash)
-      directorOperations = response.data;
+      directorOperations = eventId ? { eventDetail: response.data, counts: {} } : response.data;
   } catch {
     if (seq === directorRequestSeq && actor === realAccount?.user?.id && route === location.hash)
       directorOperations = { error: "Unable to load authorized records. Refresh and try again." };
@@ -2628,7 +2642,9 @@ async function refreshRealAccount({ autoRestore = false } = {}) {
   }
   if (nextRoles.length && !isPlatformAdmin()) {
     try {
-      workspace = await loadLeagueEventDrafts(client, result.access, nextRoles);
+      workspace = await loadLeagueEventDrafts(client, result.access, nextRoles, {
+        includeDrafts: false,
+      });
     } catch {
       workspace = { error: "Unable to load league event drafts. Refresh your account to retry." };
     }
@@ -2878,60 +2894,51 @@ async function openDirectorReview(id) {
     entryBusy = false;
   }
 }
-async function submitLeagueEventDraft(e) {
+async function submitCompetitionForm(e) {
   e.preventDefault();
-  if (
-    entryBusy ||
-    entryMode !== "account" ||
-    !directorMode() ||
-    !realAccount ||
-    !realDraftWorkspace?.organizations?.length
-  )
-    return;
-  const f = e.currentTarget,
-    values = new FormData(f),
-    button = f.querySelector('button[type="submit"]');
-  const status = f.querySelector("#uclEventDraftStatus"),
-    actor = realAccount.user.id;
-  const date = new Date(String(values.get("startsAt") || ""));
-  if (!Number.isFinite(date.getTime())) {
-    if (status) status.textContent = "Choose a valid start date and time.";
-    return;
-  }
+  if (entryBusy || entryMode !== "account" || !directorMode() || !realAccount) return;
+  const form = e.currentTarget,
+    command = form.dataset.competitionCommand,
+    actor = realAccount.user.id,
+    route = location.hash;
+  const status = form.querySelector(".competition-form-status"),
+    button = form.querySelector('button[type="submit"]');
+  const eventId = form.dataset.event || (form.dataset.event = crypto.randomUUID());
+  const tournamentId =
+    command === "create_tournament"
+      ? (form.dataset.tournament ||= crypto.randomUUID())
+      : form.dataset.tournament || null;
   entryBusy = true;
-  if (button) button.disabled = true;
-  if (status) status.textContent = "Saving draft…";
-  let created = false;
+  button.disabled = true;
+  status.textContent = "Saving…";
   try {
+    const fields = competitionFields(command, new FormData(form));
     const { client } = await getUclAuth();
-    await createLeagueEventDraft(client, {
-      organizationId: String(values.get("organizationId") || ""),
-      name: values.get("name"),
-      venue: values.get("venue"),
-      city: values.get("city"),
-      stateCode: String(values.get("stateCode") || ""),
-      startsAt: date.toISOString(),
+    const result = await client.rpc("competition_write", {
+      p_command: command,
+      p_event: eventId,
+      p_tournament: tournamentId,
+      p_expected_revision: form.dataset.revision ? Number(form.dataset.revision) : null,
+      p_fields: fields,
     });
-    created = true;
-    if (realAccount?.user.id !== actor || entryMode !== "account") return;
-    entryDirectorIntent = false;
-    await refreshRealAccount();
-    if (realAccount?.user.id === actor && entryMode === "account")
-      showEntry("account", "Event draft saved to UCL staging. It is not published.");
+    if (result.error)
+      throw new Error(
+        result.error.code === "40001"
+          ? "This record has changed. Refresh before saving."
+          : result.error.message || "Unable to save."
+      );
+    if (realAccount?.user.id !== actor || location.hash !== route || entryMode !== "account")
+      return;
+    if (command === "create_event") navigateDirector("#director/competition/" + eventId);
+    else await loadDirectorOperations(client);
+    entryMessage = "Competition changes saved to staging.";
+    render();
   } catch (error) {
-    if (realAccount?.user.id === actor && entryMode === "account") {
-      if (created)
-        showEntry(
-          "account",
-          "Draft saved, but the list could not be refreshed. Use Refresh Account before retrying."
-        );
-      else if (status)
-        status.textContent =
-          error?.message || "Unable to save event draft. Refresh before retrying.";
-    }
+    if (realAccount?.user.id === actor && location.hash === route)
+      status.textContent = error.message || "Unable to save. Refresh before retrying.";
   } finally {
     entryBusy = false;
-    if (button) button.disabled = false;
+    button.disabled = false;
   }
 }
 // Each bounded server batch returns only newly created synthetic account credentials.
@@ -3810,7 +3817,11 @@ function render() {
     $("#uclResetForm")?.addEventListener("submit", submitEntryReset);
     $("#uclUpdatePasswordForm")?.addEventListener("submit", submitEntryUpdatePassword);
     $("#uclDirectorApplyForm")?.addEventListener("submit", submitDirectorApplication);
-    $("#uclEventDraftForm")?.addEventListener("submit", submitLeagueEventDraft);
+    document.querySelectorAll("form[data-competition-command]").forEach((form) => {
+      syncCompetitionForm(form);
+      form.addEventListener("change", () => syncCompetitionForm(form));
+      form.addEventListener("submit", submitCompetitionForm);
+    });
     $("#directorFilterForm")?.addEventListener("submit", (e) => {
       e.preventDefault();
       const values = new FormData(e.currentTarget);
@@ -4873,6 +4884,10 @@ document.addEventListener("click", (e) => {
     )
       return;
     navigateDirector("#director/" + value);
+    return;
+  }
+  if (action === "entrydirectorevent" && entryMode === "account" && directorMode()) {
+    if (/^[0-9a-f-]{36}$/i.test(value)) navigateDirector("#director/competition/" + value);
     return;
   }
   if (action === "entrydirectorprofile" && entryMode === "account" && directorMode()) {
