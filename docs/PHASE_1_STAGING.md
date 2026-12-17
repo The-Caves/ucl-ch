@@ -25,11 +25,18 @@ a trusted fixture marker in Auth app metadata. It never overwrites an existing a
 assigns privileges. Auto-confirmation is limited to these synthetic, non-deliverable addresses;
 the ordinary registration/confirmation flow is unchanged.
 
-After creation, choose **Download QA Credentials**, import the local CSV into a password manager,
-delete the CSV, and clear the temporary credentials from the tab. The file contains passwords:
+After creation, choose **Download QA Credentials**. A password manager is optional; the private
+CSV can be opened locally in Excel or Numbers. Save it only in protected storage and clear the
+temporary credentials from the tab after verifying the download. The file contains passwords:
 do not check it into GitHub, upload it to chat, save it to a shared drive, or print it in CI.
 If a request partially succeeds, check Auth records before retrying; existing addresses will
 not be reset. Reset only verified QA accounts through the trusted Auth dashboard if needed.
+
+Initial setup failed because the previous generator produced 73 characters, exceeding Auth’s
+72-character password limit. The corrected generator produces 68 ASCII characters with two
+random UUIDs and mixed character classes; regression tests enforce the byte limit. The dashboard
+reports sanitized failure categories and stops on a fully rejected batch. Existing accounts are
+safely skipped, not overwritten. If zero accounts are created, there is no credential CSV.
 
 Roster: one national director candidate, two state director candidates (NC and SC), four
 local director candidates (two per state), two deliberately pending applicants, and 32 players
@@ -62,12 +69,20 @@ The account service must return confirmed email and server-evaluated platform ac
 the admin workspace is rendered. The administrator is not enrolled in competition or offered
 personal stats, discoverability, player favorites, or director application controls.
 
-- Platform Status shows staging-wide totals and recent activity; each recent-record list is
-  bounded to 25 rows by the overview RPC.
+- Overview shows staging-wide totals and links to dedicated pages using a responsive navigation
+  shell; each recent-record list is bounded to 25 rows by the overview RPC.
+- Work Queue derives escalations from pending requests without an eligible state or national
+  reviewer. It excludes revoked, unconfirmed, banned, and self-review appointments. Current-session
+  QA errors are also surfaced. This is not yet a persistent support-ticket system.
 - Access and Approvals uses the existing authorized director review command and its audit trail.
-- Account Support and Competition Operations are currently read-only oversight panels.
-  Account suspension, director revocation, score correction, and catalog editing will need
-  narrowly authorized, audited commands before they become actionable tools.
+- Account Support, Director Appointments, Competition Operations, and Equipment and Content
+  have dedicated pages. Their currently read-only records are not editing controls.
+- Next administrative milestones: persistent support cases (owner, priority, status, audit);
+  secure email recovery and account suspension; audited director appointment corrections;
+  event/tournament edits and score corrections that recompute match outcomes, bracket progression,
+  and statistics atomically; and database-backed bags/boards content with draft/publish and images.
+  Keep the sole platform administrator separate from national director privileges. No client can
+  grant platform administrator access or retrieve existing account passwords.
 - Viewing the public staging directory preserves its explicit discoverability filter; QA
   fixtures remain isolated. Admin access is not a grant to submit scores or register for events.
 
