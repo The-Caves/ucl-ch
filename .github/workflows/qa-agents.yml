@@ -44,8 +44,8 @@ jobs:
           node-version: "22"
       - name: Install pinned browser test runner in ephemeral CI
         run: npm install --no-save --package-lock=false @playwright/test@1.66.0
-      - name: Install Chromium
-        run: npx playwright install --with-deps chromium
+      - name: Install Chromium and WebKit
+        run: npx playwright install --with-deps chromium webkit
       - name: Exercise desktop and mobile on localhost
         run: npx playwright test --config=playwright.config.mjs
         env:
@@ -58,3 +58,4 @@ jobs:
           path: qa-reports/
           if-no-files-found: ignore
           retention-days: 14
+

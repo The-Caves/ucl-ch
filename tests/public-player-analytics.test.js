@@ -105,3 +105,17 @@ test("progression is cumulative and round-weighted across competition days, unli
  const head=html.split("Head-to-Head")[1].split("Doubles Partners")[0];
  assert.match(head,/league-player-avatar/);assert.match(head,/>Matches</);assert.doesNotMatch(head,/Avg. Margin|4-Bagger|Bags In/);
 });
+
+test("bag accuracy exposes independent accessible series and structured dated percentages",()=>{
+ const a=playerAnalytics(args);
+ const html=renderAnalytics(a,{now:"2026-12",progressionRange:{from:"2026-01",to:"2026-12"},hiddenBagSeries:["bagOnPct"]});
+ const bag=html.split('class="dashboard-chart bag-accuracy-chart"')[1].split("</article>")[0];
+ assert.match(bag,/data-bag-series="bagInPct" aria-pressed="true"/);
+ assert.match(bag,/data-bag-series="bagOnPct" aria-pressed="false"/);
+ assert.match(bag,/data-chart-series="bagOnPct" hidden/);
+ assert.match(bag,/data-bag-readout="bagOnPct" data-series-off="true"/);
+ assert.match(bag,/data-chart-date="02\/01\/2026"/);
+ assert.match(bag,/data-value-baginpct="37.5%"/);
+ assert.match(html,/2 Rounds/);
+ assert.doesNotMatch(html,/vs\. Opposing Throws|Recorded Rounds/);
+});

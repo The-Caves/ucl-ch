@@ -68,3 +68,15 @@ test("history drill filters exact participant role, format and event level",()=>
  assert.deepEqual(filterPlayerHistory(rows,"","matches",{partnerId:"5",format:"doubles",tier:"national"}).map(r=>r.id),["b"]);
  assert.deepEqual(filterPlayerHistory(rows,"","matches",{partnerId:"5",tier:"local"}),[]);
 });
+
+test("profile recent matches have a two-team scoreboard, separate scores and a bounded preview",()=>{
+ const player={id:1,name:"Martin Lee",city:"Raleigh",state:"NC"},metrics={ppr:6,wins:10,losses:2,games:12,rounds:100,fours:4};
+ const history=Array.from({length:8},(_,i)=>({id:"match-"+i,name:"Pairs Finals",format:"doubles",myTeamNames:["Martin Lee","Partner One"],opponentNames:["Opponent One","Opponent Two"],myScore:21,opponentScore:9,result:"win"}));
+ const html=renderDeepPlayer({player,metrics,events:[],history,publicView:true});
+ assert.equal((html.match(/class="hub-history-row recent-match-card"/g)||[]).length,3);
+ assert.equal((html.match(/class="recent-match-score"/g)||[]).length,6);
+ assert.match(html,/<span>Martin Lee<\/span><span>Partner One<\/span>/);
+ assert.match(html,/<span>Opponent One<\/span><span>Opponent Two<\/span>/);
+ assert.match(html,/class="recent-match-score">21<\/strong>/);
+ assert.match(html,/data-action="playerhistory:matches"/);
+});
