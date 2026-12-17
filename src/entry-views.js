@@ -1,4 +1,7 @@
 import { BRAND } from "./brand.js";
+import { CSR_LABEL, OPPR_LABEL } from "./metric-labels.js";
+import { renderPlayerAvatar } from "./favorites.js";
+import { formatLeagueDate } from "./public-discovery-utils.js";
 // UCL entry and authenticated workspace UI. All data interpolated into HTML is escaped.
 // Browser-local tournament data is a separate preview; no official scores or roles are implied.
 const escapeHtml = (value) =>
@@ -368,22 +371,13 @@ export function accountView({
   directorDirectory = null,
   playerMode = false,
   playerCompetition = null,
+  playerPage = "home",
+  playerDirectory = {},
+  favoritesHtml = "",
   operations = null,
   directorFilters = {},
 } = {}) {
-  const name = escapeHtml(profile?.display_name || "UCL Member");
-  const myApps = applications.filter((x) => x.mine).slice(0, 15);
   const queue = applications.filter((x) => !x.mine && x.status === "pending").slice(0, 35);
-  const appLine = (x) =>
-    '<article class="entry-application-item"><div><strong>' +
-    escapeHtml(x.requested_role === "state" ? "State Director" : "Local Director") +
-    " · " +
-    escapeHtml(x.state_code) +
-    "</strong><small>Submitted " +
-    escapeHtml(new Date(x.created_at).toLocaleDateString()) +
-    '</small></div><span class="entry-pill">' +
-    escapeHtml(x.status) +
-    "</span></article>";
   const approvalQueue =
     '<section class="admin-data-panel panel" id="director-approvals"><h2>Director Applications</h2>' +
     (queue.length
@@ -414,39 +408,159 @@ export function accountView({
       page: directorPage,
       message,
     });
-  const registrations = playerCompetition
-    ?.map(
-      (r) =>
-        `<article class="admin-record"><div><strong>${escapeHtml(r.tournament_name)}</strong>
-      <small>${escapeHtml(r.event_name)} · ${escapeHtml([r.city, r.state].filter(Boolean).join(", "))}</small>
-      <small>${escapeHtml(new Date(r.starts_at).toLocaleDateString())}</small></div>
-      <span class="admin-status">${escapeHtml(String(r.registration_status || "").replaceAll("_", " "))}</span></article>`
+  return playerWorkspaceView({
+    profile,
+    roles,
+    applications,
+    message,
+    playerCompetition,
+    page: playerPage,
+    directory: playerDirectory,
+    favoritesHtml,
+  });
+}
+
+export const PLAYER_PAGES = ["home", "events", "players", "stats", "favorites", "profile"];
+export function playerHeaderNav(current) {
+  return [
+    ["home", "Dashboard"],
+    ["events", "Tournaments"],
+    ["players", "Players"],
+    ["stats", "Statistics"],
+    ["favorites", "Favorites"],
+  ]
+    .map(
+      ([id, label]) =>
+        `<button type="button" data-action="entryplayer:${id}"${current === id ? ' class="active" aria-current="page"' : ""}>${label}</button>`
     )
     .join("");
-  const panel = (title, body) =>
-    `<section class="admin-data-panel panel"><h2>${title}</h2>${body}</section>`;
-  return `<div class="admin-surface player-account-workspace">
-    <header class="admin-command-header"><div class="admin-header-title"><span class="admin-wordmark">UCL</span><strong>Player Hub</strong></div>
-    <div class="admin-header-tools">${roles.length ? action("Switch to Director View", "entryswitch:director", "secondary") : ""}
-    <button class="admin-header-link admin-settings-icon" aria-label="Settings" data-action="settings">${adminGear}</button>
-    <button class="admin-header-link admin-signout" data-action="entrysignout">Sign Out</button></div></header>
-    <main class="admin-workspace player-workspace-main">
-      <header class="admin-page-heading"><h1>Welcome, ${name}.</h1></header>
-      ${message ? `<p role="status" class="entry-message">${escapeHtml(message)}</p>` : ""}
-      <nav class="player-hub-nav" aria-label="Player Navigation">
-      ${action("Browse Tournaments", "entrystaging:events", "primary")}
-      ${action("Find Players", "entrystaging:players", "secondary")}
-      ${action("My Statistics", "entrymystats", "secondary")}
-      ${action("QA Preview Favorites", "page:favorites", "secondary")}
-      </nav>
-      <div class="admin-overview-grid player-dashboard-grid">
-      ${panel("My Tournaments", (registrations || `<p class="admin-empty">${playerCompetition === null ? "Unable to load your tournaments. Refresh to retry." : "You have no tournament registrations yet."}</p>`) + action("Find Tournaments", "entrystaging:events", "secondary"))}
-      ${panel("Performance", '<p class="admin-empty">Your competition statistics will appear after you have recorded official matches.</p>' + action("My Statistics", "entrymystats", "secondary"))}
-      ${panel("My Profile", `<div class="player-identity"><span class="admin-avatar">${escapeHtml(initialsFor(profile?.display_name))}</span><div><strong>${name}</strong><small>${escapeHtml([profile?.city, profile?.state].filter(Boolean).join(", "))}</small></div></div>` + action(profile?.discoverable ? "Hide My Public Profile" : "Show My Public Profile", "entrydiscoverability", "secondary"))}
-      ${!roles.length ? panel("Director Access", (myApps.length ? myApps.map(appLine).join("") : '<p class="admin-empty">Interested in running tournaments?</p>') + action("Apply to Direct", "entryapply", "secondary")) : panel("Favorites", '<p class="admin-empty">Save players and events for quick access. QA preview records remain separate from official competition.</p>' + action("Open Favorites", "page:favorites", "secondary"))}
-      </div>
-      <footer class="player-account-footer">${action("UCL Home", "entrywelcome", "link")}</footer>
-    </main></div>`;
+}
+
+// Authenticated competition records are intentionally never taken from the local simulator.
+export function playerWorkspaceView({
+  profile,
+  roles = [],
+  applications = [],
+  message = "",
+  playerCompetition = null,
+  page = "home",
+  directory = {},
+  favoritesHtml = "",
+} = {}) {
+  const name = escapeHtml(profile?.display_name || "UCL Member"),
+    location = escapeHtml([profile?.city, profile?.state].filter(Boolean).join(", ")),
+    jump = (label, id, kind = "primary") =>
+      `<button class="public-link ${kind}" type="button" data-action="entryplayer:${id}">${label}</button>`,
+    heading = (title, subtitle = "") =>
+      `<header class="discovery-heading member-heading"><h1>${title}</h1>${subtitle ? `<p>${subtitle}</p>` : ""}</header>`,
+    panel = (title, body) =>
+      `<section class="panel member-panel"><h2>${title}</h2>${body}</section>`,
+    empty = (copy) => `<p class="hub-empty member-empty">${copy}</p>`,
+    identity = `<div class="member-person">${renderPlayerAvatar({ name: profile?.display_name })}<div><strong>${name}</strong><p>${location}</p></div></div>`;
+  const rows = (playerCompetition || []).filter((r) => r.registration_status !== "withdrawn");
+  const registrations = (items) =>
+    items
+      .map(
+        (r) =>
+          `<article class="member-registration"><div><h3>${escapeHtml(r.tournament_name)}</h3><p>${escapeHtml(r.event_name)} · ${escapeHtml([r.city, r.state].filter(Boolean).join(", "))}</p><p>${escapeHtml(formatLeagueDate(String(r.starts_at || "").slice(0, 10)))}</p></div><span class="member-status">${escapeHtml(String(r.registration_status || "").replaceAll("_", " "))}</span></article>`
+      )
+      .join("");
+  const myEvents = (items) =>
+    playerCompetition === null
+      ? empty("Unable to load your registrations. Refresh to retry.")
+      : registrations(items) || empty("No tournament registrations yet.");
+  const metrics = (labels) =>
+    `<div class="stats3 member-stat-grid">${labels.map((label) => `<button class="statfeature" data-action="entryplayer:stats"><span class="statlabel">${label}</span><strong>—</strong></button>`).join("")}</div>`;
+  const myApplications = applications.filter((x) => x.mine).slice(0, 5);
+  const directorAccess =
+    !roles.length && myApplications.length
+      ? panel(
+          "Director Applications",
+          myApplications
+            .map(
+              (x) =>
+                `<p class="member-application">${escapeHtml(roleTitle(x.requested_role))} · ${escapeHtml(x.state_code)} <strong>${escapeHtml(x.status)}</strong></p>`
+            )
+            .join("")
+        )
+      : "";
+  let body;
+  if (page === "players") {
+    body = heading("Find Players") + renderStagingPlayers(directory);
+  } else if (page === "events") {
+    body =
+      heading("Tournaments") +
+      panel("My Tournaments", myEvents(rows)) +
+      panel(
+        "Find Tournaments",
+        empty("Published event discovery and registration are not connected yet.")
+      );
+  } else if (page === "stats") {
+    body =
+      heading("My Statistics", name) +
+      metrics(["PPR", CSR_LABEL, "Win %"]) +
+      panel(
+        "Competition Performance",
+        `<div class="member-metrics">${["Singles " + CSR_LABEL, "Doubles " + CSR_LABEL, OPPR_LABEL, "DPR", "Wins", "Losses", "Rounds", "4-Bagger %"].map((label) => `<div><span>${label}</span><strong>—</strong></div>`).join("")}</div>` +
+          empty("Official match statistics will appear when scoring and results are connected.")
+      ) +
+      panel("Match History", empty("No official match history is connected to this account yet."));
+  } else if (page === "favorites") {
+    body =
+      `<p class="member-preview-notice">QA preview favorites only. Official competition favorites are not connected yet.</p>` +
+      favoritesHtml +
+      `<div class="member-panel-actions">${action("Browse QA Preview", "entrymemberpreview", "secondary")}</div>`;
+  } else if (page === "profile") {
+    body =
+      heading("My Profile") +
+      panel(
+        "Player Profile",
+        identity + `<div class="member-panel-actions">${jump("View Statistics", "stats")}</div>`
+      ) +
+      panel(
+        "Profile Visibility",
+        empty(
+          profile?.discoverable
+            ? "Your name, city and state are visible in the player directory."
+            : "Your profile is hidden from public player search."
+        ) +
+          `<div class="member-panel-actions">${action(profile?.discoverable ? "Hide My Public Profile" : "Show My Public Profile", "entrydiscoverability", "secondary")}</div>`
+      ) +
+      directorAccess +
+      (!roles.length
+        ? panel(
+            "Director Access",
+            `<div class="member-panel-actions">${action("Apply to Direct", "entryapply", "secondary")}</div>`
+          )
+        : "") +
+      panel(
+        "Account",
+        `<div class="member-panel-actions">${action("Settings", "settings", "secondary")}${action("Sign Out", "entrysignout", "secondary")}</div>`
+      );
+  } else {
+    body =
+      heading("Welcome, " + name + ".", "Player Dashboard") +
+      metrics(["PPR", CSR_LABEL, "Win %"]) +
+      panel("Active Games", empty("No active games.")) +
+      panel(
+        "My Tournaments",
+        myEvents(rows.slice(0, 3)) +
+          `<div class="member-panel-actions">${jump("View All Tournaments", "events")}</div>`
+      ) +
+      `<div class="member-home-grid">${panel("Recent Performance", empty("No official results connected yet.") + `<div class="member-panel-actions">${jump("My Statistics", "stats")}</div>`)}${panel("Find Players", empty("Search the UCL player directory.") + `<div class="member-panel-actions">${jump("Find Players", "players")}</div>`)}${panel("Favorites", `<div class="member-panel-actions"><button class="public-link primary" data-action="page:favorites">Open Favorites</button></div>`)}${panel("My Profile", identity + `<div class="member-panel-actions">${jump("View Profile", "profile")}</div>`)}</div>` +
+      directorAccess;
+  }
+  return `<main class="member-workspace"><div class="member-context"><span>Player Hub</span>${roles.length ? action("Switch to Director View", "entryswitch:director", "secondary") : ""}</div>${message ? `<p role="status" class="entry-message">${escapeHtml(message)}</p>` : ""}${body}</main>`;
+}
+
+function renderStagingPlayers({ players = [], search = "", loading = false, error = "" } = {}) {
+  const rows = players
+    .map(
+      (p) =>
+        `<article class="member-player-card"><div class="member-person">${renderPlayerAvatar({ name: p.display_name })}<div><strong>${escapeHtml(p.display_name)}</strong><p>${escapeHtml([p.city, p.state].filter(Boolean).join(", "))}</p></div></div></article>`
+    )
+    .join("");
+  return `<section class="panel member-panel"><h2>Search Players</h2><form id="uclStagingSearch" class="member-search"><label>Player Name<input class="field" name="search" maxlength="80" value="${escapeHtml(search)}" placeholder="Player Name"></label><button class="public-link primary" type="submit">Search</button></form></section><section class="panel member-panel"><h2>Players</h2>${loading ? '<p role="status">Loading players…</p>' : error ? `<p role="alert">${escapeHtml(error)}</p>` : rows || '<p class="hub-empty">No discoverable players found.</p>'}${players.length === 25 ? '<p class="hub-empty">Showing 25 results. Search to narrow your results.</p>' : ""}</section>`;
 }
 export function directorApplicationView(message = "", roles = []) {
   const rolesLabel = roles.length
