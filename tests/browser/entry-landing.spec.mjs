@@ -739,3 +739,70 @@ test("confirmed administrator sees bounded database overview and no fixture name
   await page.locator('[data-action="entrysignout"]').click();
   await expect(page.locator("#view h1")).toContainText("United Cornhole League");
 });
+
+test("director switches into player view, restores route, and reviews applications in-app", async ({
+  page,
+}) => {
+  let browserPrompts = 0;
+  page.on("dialog", async (d) => {
+    browserPrompts++;
+    await d.dismiss();
+  });
+  await page.route("**/src/ucl-auth-client.js", (route) =>
+    route.fulfill({
+      contentType: "text/javascript",
+      body: `
+    const account = {user:{id:"director",emailConfirmed:true},profile:{id:"director",display_name:"QA Director",account_kind:"director"},access:{}};
+    const application = {id:"application",applicant_user_id:"candidate",applicant_name:"QA Candidate",applicant_city:"Greenville",applicant_state:"SC",requested_role:"state",state_code:"SC",statement:"Experienced league operator",status:"pending",created_at:"2026-12-17",business_name:"QA Venue"};
+    const pending = () => !sessionStorage.getItem("qa-decision");
+    const query = {select:()=>query,order:()=>query,eq:()=>query,limit:async()=>({data:pending()?[application]:[],error:null})};
+    const client={auth:{onAuthStateChange:()=>({}),getSession:async()=>({data:{session:sessionStorage.getItem("qa-signed")?{user:{id:"director"}}:null}})},from:()=>query,rpc:async(name,args)=>{
+      if(name==="get_my_director_roles") return {data:[{role:"national"}]};
+      if(name==="get_director_workspace") return {data:{directors:[{role:"state",state_code:"NC",display_name:"QA State Director"}],applications:[application]}};
+      if(name==="get_director_application_detail") return {data:application};
+      if(name==="review_director_application"){sessionStorage.setItem("qa-decision",JSON.stringify(args));return{data:args.p_decision}}
+      return {data:[]};
+    }};
+    const accounts={signIn:async()=>{sessionStorage.setItem("qa-signed","yes");return{authenticated:true}},loadMyAccount:async()=>sessionStorage.getItem("qa-signed")?account:null,signOut:async()=>sessionStorage.removeItem("qa-signed")};
+    export async function getUclAuth(){return{client,accounts}};
+  `,
+    })
+  );
+  await page.goto("/");
+  await page.locator('[data-action="entrylogin"]').click();
+  await page.locator("[name=email]").fill("qa@example.invalid");
+  await page.locator("[name=password]").fill("not-real-password");
+  await page.locator("#uclAuthSubmit").click();
+  await expect(page.locator("#view h1")).toHaveText("Director Dashboard");
+  await page.locator('[data-action="entryswitch:player"]').click();
+  await expect(page.locator("#view h1")).toHaveText("Welcome, QA Director.");
+  await page.reload();
+  await expect(page.locator('[data-action="entryswitch:director"]')).toBeVisible();
+  await page.locator('[data-action="entryswitch:director"]').click();
+  await page.getByRole("link", { name: "Pending Approvals", exact: false }).click();
+  await expect(page.locator("#view h1")).toHaveText("Approvals");
+  await page.reload();
+  await expect(page.locator("#view h1")).toHaveText("Approvals");
+  await page.getByRole("button", { name: "Review Application" }).click();
+  const dialog = page.locator("#uclDirectorReview");
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText("QA Candidate");
+  await expect(dialog).toContainText("Greenville, SC");
+  await expect(dialog).toContainText("QA Venue");
+  await dialog.locator("#directorReviewCancel").click();
+  await expect(dialog).toHaveCount(0);
+  expect(await page.evaluate(() => sessionStorage.getItem("qa-decision"))).toBeNull();
+  await page.getByRole("button", { name: "Review Application" }).click();
+  await dialog.locator("[name=note]").fill("Verified eligibility and experience.");
+  await dialog.getByRole("button", { name: "Approve", exact: true }).click();
+  await expect(page.locator("main .entry-message")).toContainText("approved");
+  expect(JSON.parse(await page.evaluate(() => sessionStorage.getItem("qa-decision")))).toEqual({
+    p_application_id: "application",
+    p_decision: "approved",
+    p_note: "Verified eligibility and experience.",
+  });
+  expect(browserPrompts).toBe(0);
+  await page.locator('[data-action="entrysignout"]').click();
+  await page.reload();
+  await expect(page.locator('[data-action="entrylogin"]')).toBeVisible();
+});
