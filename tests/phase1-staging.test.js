@@ -43,15 +43,17 @@ test("admin receives only supplied records and actual application references", (
   const profile = { display_name: "Test Admin" };
   const normal = accountView({ profile });
   assert.doesNotMatch(normal, /<h1>Operations Center/);
-  const admin = accountView({
+  const options = {
     profile,
     isAdmin: true,
     adminOverview: {
       counts: { accounts: 1, confirmed: 1, pending: 1 },
       profiles: [{ display_name: "<script>", confirmed: true }],
+      escalations: [{ id: "qa-123", requested_role: "local", state_code: "NC" }],
     },
     applications: [{ id: "qa-123", status: "pending", requested_role: "local", state_code: "NC" }],
-  });
+  };
+  const admin = accountView(options);
   assert.match(admin, /<h1>Operations Center/);
   assert.match(admin, /Platform Administrator/);
   assert.match(admin, /Account Support/);
@@ -61,9 +63,16 @@ test("admin receives only supplied records and actual application references", (
     /My Statistics|Apply to Direct|Show My Public Profile|QA Preview Favorites/
   );
   assert.doesNotMatch(admin, /NaN/);
-  assert.match(admin, /entryreview:qa-123:approved/);
-  assert.match(admin, /&lt;script&gt;/);
-  assert.doesNotMatch(admin, /<script>/);
+  assert.doesNotMatch(admin, /entryreview:qa-123:approved|id="admin-accounts"/);
+  const access = accountView({ ...options, adminPage: "access" });
+  assert.match(access, /entryreview:qa-123:approved/);
+  const work = accountView({ ...options, adminPage: "work" });
+  assert.match(work, /No eligible state director/);
+  assert.match(work, /entryreview:qa-123:approved/);
+  const accounts = accountView({ ...options, adminPage: "accounts" });
+  assert.match(accounts, /&lt;script&gt;/);
+  assert.doesNotMatch(accounts, /<script>/);
+  assert.doesNotMatch(accounts, /entryreview:qa-123:approved/);
   assert.match(accountView({ profile, isAdmin: true }), /Unable to load the admin overview/);
 });
 
