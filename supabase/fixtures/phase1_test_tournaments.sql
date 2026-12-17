@@ -1,5 +1,5 @@
--- Trusted staging operator only. Run after the dedicated local directors have
--- been approved through the real review RPC. No publication or scores.
+-- Trusted staging operator only. Seed private fixtures under currently approved
+-- QA directors; do not grant or modify director appointments. No publication or scores.
 -- Verify the project ID in the Supabase connector before running this file.
 begin;
 do $seed$
@@ -18,7 +18,7 @@ begin
   where a.disabled_at is null and u.email_confirmed_at is not null;
 
   foreach jurisdiction in array array['NC','SC'] loop
-    owner_slot := 'local-' || lower(jurisdiction) || '-1';
+    owner_slot := case jurisdiction when 'NC' then 'national' else 'state-sc' end;
     city_name := case jurisdiction when 'NC' then 'Raleigh' else 'Columbia' end;
     select u.id into strict qa_director
     from auth.users u join public.profiles p on p.id=u.id
@@ -27,7 +27,10 @@ begin
       and u.raw_app_meta_data ->> 'ucl_qa_fixture' = 'phase1-v1'
       and u.raw_app_meta_data ->> 'ucl_qa_slot' = owner_slot
       and u.email_confirmed_at is not null and not p.discoverable
-      and d.role='local' and d.state_code=jurisdiction and d.revoked_at is null;
+      and (u.banned_until is null or u.banned_until <= now())
+      and ((jurisdiction='NC' and d.role='national')
+        or (jurisdiction='SC' and d.role='state' and d.state_code=jurisdiction))
+      and d.revoked_at is null;
 
     if exists (select 1 from public.organizations where name='QA Phase 1 ' || jurisdiction)
     then raise exception 'QA organization already exists; inspect before retrying';
@@ -35,9 +38,14 @@ begin
 
     insert into public.organizations(name, created_by, public_listing)
       values ('QA Phase 1 ' || jurisdiction, qa_director, false) returning id into organization;
-    insert into public.events(organization_id,name,venue,city,state,starts_at,event_tier,status)
-      values (organization,'QA Phase 1 Tournament Night ' || jurisdiction,'QA Venue',city_name,
-              jurisdiction,now() + interval '14 days','local','draft') returning id into event_uuid;
+    -- Transaction-only actor context exercises the same authorization and event
+    -- attribution path as a signed-in director. The operator seeds draft children.
+    perform set_config('request.jwt.claim.sub',qa_director::text,true);
+    select public.create_league_event_draft(
+      organization,'QA Phase 1 Tournament Night ' || jurisdiction,
+      'QA Venue',city_name,jurisdiction,now() + interval '14 days'
+    ) into event_uuid;
+    perform set_config('request.jwt.claim.sub','',true);
     insert into public.tournaments(organization_id,event_id,name,format,elimination,status)
     values
       (organization,event_uuid,'QA Singles','singles','double','draft'),
