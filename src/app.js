@@ -2360,6 +2360,10 @@ let realAccount = null,
   realApplications = [],
   realDraftWorkspace = null,
   realDirectorDirectory = null,
+  directorOperations = null,
+  directorFilters = { status: "all", search: "", sort: "newest", offset: 0 },
+  playerCompetition = null,
+  directorRequestSeq = 0,
   realAdminOverview = null,
   pendingConfirmationEmail = "",
   stagingTab = "players",
@@ -2381,21 +2385,75 @@ const currentAdminPage = () => {
   return ADMIN_PAGES.some((item) => item.id === id) ? id : "overview";
 };
 const currentDirectorPage = () => {
-  const id = location.hash.match(/^#director\/([a-z]+)$/)?.[1];
+  const id = location.hash.match(/^#director\/([a-z]+)(?:\/[^/]+)?$/)?.[1];
+  if (id === "approvals" && !realDirectorRoles.some((r) => ["national", "state"].includes(r.role)))
+    return "overview";
   return DIRECTOR_PAGES.some((x) => x.id === id) ? id : "overview";
 };
 const directorMode = () =>
   !isPlatformAdmin() && realDirectorRoles.length > 0 && location.hash !== "#player";
 const accountRoute = () => {
   if (isPlatformAdmin()) return "#admin/" + currentAdminPage();
-  if (directorMode()) return "#director/" + currentDirectorPage();
+  if (directorMode())
+    return (
+      "#director/" +
+      currentDirectorPage() +
+      (currentDirectorPage() === "profile" && directorProfileId() ? "/" + directorProfileId() : "")
+    );
   return "#player";
 };
-const hasAccountRoute = () => /^#(?:admin\/[a-z]+|director\/[a-z]+|player)$/.test(location.hash);
+const directorProfileId = () =>
+  location.hash.match(/^#director\/profile\/([0-9a-f-]{36})$/i)?.[1] || null;
+const hasAccountRoute = () =>
+  /^#(?:admin\/[a-z]+|director\/[a-z]+(?:\/[0-9a-f-]{36})?|player)$/i.test(location.hash);
 const directorAwaitingAccess = () =>
   realAccount?.profile?.account_kind === "director" &&
   !realDirectorRoles.length &&
   !isPlatformAdmin();
+
+// Each view requests a bounded, role-checked page; stale responses cannot overwrite another route.
+async function loadDirectorOperations(client) {
+  if (!directorMode()) return;
+  const seq = ++directorRequestSeq,
+    actor = realAccount?.user?.id,
+    route = location.hash;
+  directorOperations = { loading: true };
+  if (entryMode === "account") render();
+  try {
+    const connection = client || (await getUclAuth()).client;
+    const response = await connection.rpc("director_operations", {
+      p_section: currentDirectorPage(),
+      p_status: directorFilters.status,
+      p_search: directorFilters.search,
+      p_sort: directorFilters.sort,
+      p_offset: directorFilters.offset,
+      p_director: directorProfileId(),
+    });
+    if (response.error || !response.data?.counts) throw Error("Workspace unavailable");
+    if (seq === directorRequestSeq && actor === realAccount?.user?.id && route === location.hash)
+      directorOperations = response.data;
+  } catch {
+    if (seq === directorRequestSeq && actor === realAccount?.user?.id && route === location.hash)
+      directorOperations = { error: "Unable to load authorized records. Refresh and try again." };
+  }
+  if (
+    seq === directorRequestSeq &&
+    actor === realAccount?.user?.id &&
+    route === location.hash &&
+    entryMode === "account"
+  )
+    render();
+}
+function resetDirectorFilters() {
+  directorFilters = { status: "all", search: "", sort: "newest", offset: 0 };
+}
+function navigateDirector(path) {
+  resetDirectorFilters();
+  history.pushState(null, "", path);
+  entryMessage = "";
+  void loadDirectorOperations();
+  window.scrollTo(0, 0);
+}
 
 async function openStagingDirectory(tab = "players", search = "") {
   const seq = ++stagingRequestSeq;
@@ -2480,6 +2538,9 @@ async function refreshRealAccount({ autoRestore = false } = {}) {
     qaProvision = null;
     clearAccountFavorites();
     realDirectorRoles = [];
+    directorOperations = null;
+    playerCompetition = null;
+    ++directorRequestSeq;
     realApplications = [];
     realDraftWorkspace = null;
     realAdminOverview = null;
@@ -2494,6 +2555,9 @@ async function refreshRealAccount({ autoRestore = false } = {}) {
   realApplications = [];
   realDraftWorkspace = null;
   realDirectorDirectory = null;
+  directorOperations = null;
+  playerCompetition = null;
+  ++directorRequestSeq;
   const [roles, requests, admin] = await Promise.all([
     client.rpc("get_my_director_roles"),
     client
@@ -2509,7 +2573,7 @@ async function refreshRealAccount({ autoRestore = false } = {}) {
   const nextRoles = roles.error ? [] : Array.isArray(roles.data) ? roles.data : [];
   let workspace = null;
   let directory = null;
-  if (nextRoles.length || isPlatformAdmin()) {
+  if (isPlatformAdmin()) {
     try {
       const response = await client.rpc("get_director_workspace");
       if (!response.error && Array.isArray(response.data?.directors)) directory = response.data;
@@ -2536,6 +2600,18 @@ async function refreshRealAccount({ autoRestore = false } = {}) {
     const details = new Map(directory.applications.map((x) => [x.id, x]));
     realApplications = realApplications.map((x) => ({ ...x, ...details.get(x.id) }));
   }
+  if (!isPlatformAdmin() && !directorAwaitingAccess()) {
+    try {
+      const response = await client.rpc("player_competition_summary");
+      if (seq === accountLoadSeq && !response.error && Array.isArray(response.data))
+        playerCompetition = response.data;
+    } catch {
+      /* The player workspace shows an unavailable state rather than demo data. */
+    }
+  }
+  if (seq !== accountLoadSeq) return;
+  if (directorMode()) await loadDirectorOperations(client);
+  if (seq !== accountLoadSeq) return;
   if (isPlatformAdmin()) {
     pendingFavorite = null;
     clearAccountFavorites();
@@ -2689,7 +2765,11 @@ async function openDirectorReview(id) {
   try {
     const { client } = await getUclAuth();
     const result = await client.rpc("get_director_application_detail", { p_application_id: id });
-    if (result.error || !result.data || result.data.status !== "pending")
+    if (
+      result.error ||
+      !result.data ||
+      !["pending", "approved", "rejected"].includes(result.data.status)
+    )
       throw Error("Application is no longer available for review.");
     if (realAccount?.user?.id !== actor || entryMode !== "account") return;
     const holder = document.createElement("div");
@@ -2707,7 +2787,7 @@ async function openDirectorReview(id) {
     dialog.querySelector("#directorReviewCancel").addEventListener("click", close);
     dialog.querySelector("form").addEventListener("submit", async (e) => {
       e.preventDefault();
-      if (entryBusy || actor !== realAccount?.user?.id) return;
+      if (result.data.status !== "pending" || entryBusy || actor !== realAccount?.user?.id) return;
       const decision = e.submitter?.value;
       const note = String(new FormData(e.currentTarget).get("note") || "").trim();
       const status = dialog.querySelector("#directorReviewStatus");
@@ -2963,6 +3043,10 @@ async function signOutReal() {
   realAccount = null;
   clearAccountFavorites();
   realDirectorRoles = [];
+  directorOperations = null;
+  playerCompetition = null;
+  ++directorRequestSeq;
+  resetDirectorFilters();
   realApplications = [];
   realDraftWorkspace = null;
   realDirectorDirectory = null;
@@ -3385,8 +3469,11 @@ function returnFromSettings() {
 }
 window.addEventListener("popstate", () => {
   if (settingsOrigin) returnFromSettings();
-  else if (entryMode === "account" && (isPlatformAdmin() || realDirectorRoles.length)) render();
-  else if (statsReturnStack.length) restoreStatsReturn();
+  else if (entryMode === "account" && (isPlatformAdmin() || realDirectorRoles.length)) {
+    resetDirectorFilters();
+    if (directorMode()) void loadDirectorOperations();
+    else render();
+  } else if (statsReturnStack.length) restoreStatsReturn();
 });
 function selectChartPoint(target) {
   const svg = target.closest("svg"),
@@ -3511,6 +3598,10 @@ function render() {
     "entry-admin",
     !settingsOrigin && entryMode === "account" && (isPlatformAdmin() || directorMode())
   );
+  document.body.classList.toggle(
+    "entry-player",
+    !settingsOrigin && entryMode === "account" && !isPlatformAdmin() && !directorMode()
+  );
   document.body.classList.toggle("settings-screen", Boolean(settingsOrigin));
   if (settingsOrigin) {
     closeDrawer();
@@ -3584,6 +3675,9 @@ function render() {
             directorPage: currentDirectorPage(),
             directorDirectory: realDirectorDirectory,
             playerMode: !directorMode(),
+            operations: directorOperations,
+            directorFilters,
+            playerCompetition,
             qaSetup:
               isPlatformAdmin() && qaProvision
                 ? {
@@ -3654,6 +3748,19 @@ function render() {
     $("#uclUpdatePasswordForm")?.addEventListener("submit", submitEntryUpdatePassword);
     $("#uclDirectorApplyForm")?.addEventListener("submit", submitDirectorApplication);
     $("#uclEventDraftForm")?.addEventListener("submit", submitLeagueEventDraft);
+    $("#directorFilterForm")?.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const values = new FormData(e.currentTarget);
+      directorFilters = {
+        status: String(values.get("status") || "all"),
+        search: String(values.get("search") || "")
+          .trim()
+          .slice(0, 80),
+        sort: String(values.get("sort") || "newest"),
+        offset: 0,
+      };
+      void loadDirectorOperations();
+    });
     $("#uclStagingSearch")?.addEventListener("submit", (e) => {
       e.preventDefault();
       void openStagingDirectory(
@@ -4639,7 +4746,9 @@ document.addEventListener("click", (e) => {
     if (entryMode !== "account" || !realDirectorRoles.length || isPlatformAdmin()) return;
     if (!["player", "director"].includes(value)) return;
     history.pushState(null, "", value === "player" ? "#player" : "#director/overview");
+    resetDirectorFilters();
     showEntry("account");
+    if (directorMode()) void loadDirectorOperations();
     window.scrollTo(0, 0);
     return;
   }
@@ -4647,10 +4756,22 @@ document.addEventListener("click", (e) => {
     e.preventDefault();
     if (entryMode !== "account" || !directorMode() || !DIRECTOR_PAGES.some((x) => x.id === value))
       return;
-    history.pushState(null, "", "#director/" + value);
-    render();
-    $("#director-page")?.focus({ preventScroll: true });
-    window.scrollTo(0, 0);
+    if (
+      value === "profile" ||
+      (value === "approvals" &&
+        !realDirectorRoles.some((r) => ["national", "state"].includes(r.role)))
+    )
+      return;
+    navigateDirector("#director/" + value);
+    return;
+  }
+  if (action === "entrydirectorprofile" && entryMode === "account" && directorMode()) {
+    if (/^[0-9a-f-]{36}$/i.test(value)) navigateDirector("#director/profile/" + value);
+    return;
+  }
+  if (action === "entrydirectoroffset" && entryMode === "account" && directorMode()) {
+    directorFilters.offset = Math.max(0, directorFilters.offset + (value === "next" ? 25 : -25));
+    void loadDirectorOperations();
     return;
   }
   if (action === "entryadmin") {
