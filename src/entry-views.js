@@ -1,3 +1,4 @@
+import { eventCreateForm, competitionDetailView } from "./competition-management.js";
 import { BRAND } from "./brand.js";
 import { CSR_LABEL, OPPR_LABEL } from "./metric-labels.js";
 import { renderPlayerAvatar } from "./favorites.js";
@@ -304,11 +305,11 @@ export function entryView(mode = "landing", notice = "", directorIntent = false)
       "</div></div></div>"
   );
 }
-export function leagueEventDraftView(workspace) {
+export function leagueEventDraftView(workspace, roles = [], showDraftList = true) {
   if (!workspace) return "";
   const { organizations = [], stateCodes = [], drafts = [], error = "" } = workspace;
   const heading =
-    '<section class="panel entry-account-panel entry-league-drafts"><h2>Manage League Events</h2><p>Save private event drafts in UCL staging. Drafts are not published and do not yet support registration, brackets or live scoring.</p>';
+    '<section class="admin-data-panel panel entry-league-drafts competition-panel"><h2>Manage League Events</h2><p>Save private event drafts in UCL staging. Drafts are not published. Configure tournaments and scheduling here before registration and scoring are enabled.</p>';
   if (error)
     return (
       heading +
@@ -325,12 +326,6 @@ export function leagueEventDraftView(workspace) {
       action("Refresh Account", "entryrefresh", "secondary") +
       "</section>"
     );
-  const orgOptions = organizations
-    .map((o) => '<option value="' + escapeHtml(o.id) + '">' + escapeHtml(o.name) + "</option>")
-    .join("");
-  const stateOptions = STATES.filter(([code]) => stateCodes.includes(code))
-    .map(([code, label]) => '<option value="' + code + '">' + label + "</option>")
-    .join("");
   const rows = drafts
     .map(
       (d) =>
@@ -340,20 +335,29 @@ export function leagueEventDraftView(workspace) {
         escapeHtml([d.venue, d.city, d.state].filter(Boolean).join(" · ")) +
         "</small><small>" +
         escapeHtml(new Date(d.starts_at).toLocaleString()) +
-        '</small></div><span class="entry-pill">Draft</span></article>'
+        "</small></div>" +
+        (d.id
+          ? action("Manage Event", "entrydirectorevent:" + d.id, "secondary")
+          : '<span class="entry-pill">Draft</span>') +
+        "</article>"
     )
     .join("");
   return (
     heading +
-    '<div class="entry-workspace-grid"><div><h3>Create an Event Draft</h3><form id="uclEventDraftForm" class="entry-form"><label>Organization<select name="organizationId" required><option value="">Choose organization</option>' +
-    orgOptions +
-    '</select></label><label>Event name<input name="name" required minlength="2" maxlength="120" placeholder="Saturday Cornhole"></label><label>Venue<input name="venue" required maxlength="160"></label><label>City<input name="city" required maxlength="100"></label><label>State<select name="stateCode" required><option value="">Choose state</option>' +
-    stateOptions +
-    '</select></label><label>Start date and time (device local time)<input type="datetime-local" name="startsAt" required></label><p id="uclEventDraftStatus" role="status" class="entry-empty"></p><button type="submit" class="entry-button primary">Save Event Draft</button></form></div><div><h3>Saved Drafts</h3>' +
-    (rows ||
-      '<p class="entry-empty">No drafts in your authorized organizations and states yet.</p>') +
-    action("Refresh Account", "entryrefresh", "secondary") +
-    "</div></div></section>"
+    '<details class="competition-create"><summary>Create an Event Draft</summary>' +
+    eventCreateForm(
+      organizations,
+      STATES.filter(([code]) => stateCodes.includes(code)),
+      roles
+    ) +
+    "</details>" +
+    (showDraftList
+      ? '<div class="competition-saved"><h3>Saved Drafts</h3>' +
+        (rows ||
+          '<p class="entry-empty">No drafts in your authorized organizations and states yet.</p>') +
+        "</div>"
+      : "") +
+    "</section>"
   );
 }
 export function accountView({
@@ -772,7 +776,7 @@ export function directorWorkspaceView({
   const approvalRecord = (r) =>
     `<article class="admin-record director-approval-record"><div><strong>${escapeHtml(r.applicant_name || "Director Applicant")}</strong><small>${escapeHtml(roleTitle(r.requested_role))} · ${escapeHtml(r.state_code)} · ${escapeHtml(new Date(r.created_at).toLocaleDateString())}</small>${r.reviewer_name ? `<small>Reviewed by ${escapeHtml(r.reviewer_name)}</small>` : ""}</div><span class="director-status ${escapeHtml(r.status)}">${escapeHtml(r.status)}</span>${action(r.status === "pending" ? "Review Application" : "View Decision", "entryreview:" + r.id, "secondary")}</article>`;
   const eventRecord = (r, expanded = false) =>
-    `<article class="director-event-record"><div class="director-event-title"><div><strong>${escapeHtml(r.name)}</strong><small>${escapeHtml([r.venue, r.city, r.state].filter(Boolean).join(" · "))}</small><small>${escapeHtml(new Date(r.starts_at).toLocaleDateString())} · ${escapeHtml(r.organization)}</small></div><span class="director-status ${escapeHtml(r.status)}">${escapeHtml(r.status)}</span></div><div class="director-event-counts"><span><b>${Number(r.tournament_count) || 0}</b> Tournaments</span><span><b>${Number(r.participant_count) || 0}</b> Participants</span></div>${expanded ? `<details><summary>Competition Details</summary>${r.tournaments?.length ? r.tournaments.map((t) => `<div class="admin-record"><div><strong>${escapeHtml(t.name)}</strong><small>${escapeHtml(String(t.format || "").replaceAll("_", " "))}</small></div><span class="admin-status">${escapeHtml(t.status)}</span></div>`).join("") : empty("No tournaments created for this event yet.")}${page === "profile" && r.participants?.length ? `<h3>Event Participants</h3><ul>${r.participants.map((p) => `<li>${escapeHtml(p.display_name)}</li>`).join("")}</ul>` : ""}</details>` : ""}</article>`;
+    `<article class="director-event-record"><div class="director-event-title"><div><strong>${escapeHtml(r.name)}</strong><small>${escapeHtml([r.venue, r.city, r.state].filter(Boolean).join(" · "))}</small><small>${escapeHtml(new Date(r.starts_at).toLocaleDateString())} · ${escapeHtml(r.organization)}</small></div><span class="director-status ${escapeHtml(r.status)}">${escapeHtml(r.status)}</span></div><div class="director-event-counts"><span><b>${Number(r.tournament_count) || 0}</b> Tournaments</span><span><b>${Number(r.participant_count) || 0}</b> Participants</span></div>${r.managed && r.id ? action("Manage Event", "entrydirectorevent:" + r.id, "secondary") : ""}${expanded ? `<details><summary>Competition Details</summary>${r.tournaments?.length ? r.tournaments.map((t) => `<div class="admin-record"><div><strong>${escapeHtml(t.name)}</strong><small>${escapeHtml(String(t.format || "").replaceAll("_", " "))}</small></div><span class="admin-status">${escapeHtml(t.status)}</span></div>`).join("") : empty("No tournaments created for this event yet.")}${page === "profile" && r.participants?.length ? `<h3>Event Participants</h3><ul>${r.participants.map((p) => `<li>${escapeHtml(p.display_name)}</li>`).join("")}</ul>` : ""}</details>` : ""}</article>`;
   const options = (values, value) =>
     values
       .map(([v, l]) => `<option value="${v}"${v === value ? " selected" : ""}>${l}</option>`)
@@ -859,9 +863,13 @@ export function directorWorkspaceView({
           empty("This director is not available in your scope.") +
             link("Back to Directors", "directory")
         );
+  else if (selected.id === "competition" && operations.eventDetail)
+    content = competitionDetailView(operations.eventDetail, roles, filters.offset);
   else if (selected.id === "competition")
     content =
       `<div class="director-metrics">${metric("competition", counts.live, "Live Events")}${metric("competition", counts.events, "Events in Scope")}${metric("competition", counts.drafts, "Drafts")}</div>` +
+      (leagueEventDraftView(draftWorkspace, roles, false) ||
+        empty("Event draft creation is unavailable.")) +
       panel(
         "Event Operations",
         filter(
@@ -878,8 +886,7 @@ export function directorWorkspaceView({
           (events.map((r) => eventRecord(r, true)).join("") ||
             empty("No events match your filters.")) +
           pagination(events)
-      ) +
-      (leagueEventDraftView(draftWorkspace) || empty("Event draft creation is unavailable."));
+      );
   else
     content = `<div class="director-metrics">${metric("competition", counts.live, "Live Events")}${metric("competition", counts.events, "Events in Scope")}${metric("directory", counts.directors, "Directors in Scope")}${canReview ? metric("approvals", counts.pending, "Pending Approvals") : ""}</div><div class="admin-overview-grid">${panel(
       "Competition Activity",
