@@ -15,6 +15,8 @@ function harness({
   wrongId = false,
   duplicate = false,
   url = STAGING_URL,
+  realisticRandom = false,
+  reject = null,
 } = {}) {
   const calls = [];
   const mock = async (url, options) => {
@@ -31,7 +33,11 @@ function harness({
     if (path === "/rest/v1/rpc/get_my_access")
       return json({ user_id: wrongId ? "other-id" : "admin-id", platform_admin: admin });
     if (path === "/auth/v1/admin/users") {
-      if (duplicate) return json({ message: "sensitive upstream error" }, 422);
+      if (new TextEncoder().encode(body.password).length > 72)
+        return json({ error_code: "validation_failed" }, 400);
+      if (duplicate)
+        return json({ message: "sensitive upstream error", error_code: "email_exists" }, 422);
+      if (reject) return json({ error_code: reject, message: "sensitive upstream error" }, 400);
       return json({ id: "new-" + calls.length, email: body.email });
     }
     throw Error("unexpected endpoint");
@@ -42,7 +48,7 @@ function harness({
     anonKey: "public-test-key",
     adminKey: "private-test-key",
     fetcher: mock,
-    random: () => "random-value-" + ++serial,
+    random: realisticRandom ? () => crypto.randomUUID() : () => "random-value-" + ++serial,
   });
   const send = (
     body = { batch: 0 },
@@ -133,6 +139,24 @@ test("successful batch verifies real identity before using server credentials; n
   const last = await (await harness().send({ batch: 5 })).json();
   assert.equal(last.results.length, 1);
 });
+test("real UUID generator satisfies the actual 72-byte Auth limit for every QA password", async () => {
+  const h = harness({ realisticRandom: true });
+  const all = [];
+  for (let batch = 0; batch < 6; batch++) {
+    const result = await (await h.send({ batch })).json();
+    assert(result.results.every((r) => r.status === "created"));
+    all.push(...result.results.map((r) => r.password));
+  }
+  assert.equal(all.length, 41);
+  assert.equal(new Set(all).size, 41);
+  assert(all.every((p) => new TextEncoder().encode(p).length === 68 && /[!]/.test(p)));
+});
+test("validation rejection reports a safe category rather than upstream error details", async () => {
+  const h = harness({ reject: "validation_failed" });
+  const raw = await (await h.send()).text();
+  assert(JSON.parse(raw).results.every((r) => r.reason === "validation_rejected"));
+  assert(!raw.includes("sensitive upstream"));
+});
 test("existing or conflicting account is never reset, and upstream errors or secrets are not returned", async () => {
   const h = harness({ duplicate: true });
   const body = await (await h.send()).text();
@@ -156,6 +180,7 @@ test("only the administrator workspace renders QA provisioning controls, not cre
   const view = accountView({
     profile: {},
     isAdmin: true,
+    adminPage: "system",
     qaSetup: {
       processed: 41,
       created: 41,
