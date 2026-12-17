@@ -62,3 +62,10 @@ test("history dates, location and result filter together, with detailed competit
  const html=renderPlayerHistory({player:{name:"Player"},kind:"matches",history:rows,filters:{result:"win"}});
  assert.match(html,/Opponent Career CSR/);assert.match(html,/Match PPR/);assert.match(html,/historyFrom/);assert.match(html,/1600/);assert.doesNotMatch(html,/Second/);
 });
+
+test("history drill filters exact participant role, format and event level",()=>{
+ const rows=[{id:"a",opponentIds:["5"],partnerIds:["2"],format:"doubles",tier:"local"},{id:"b",opponentIds:["2"],partnerIds:["5"],format:"doubles",tier:"national"},{id:"c",opponentIds:["5"],format:"singles",tier:"local"}];
+ assert.deepEqual(filterPlayerHistory(rows,"","matches",{opponentId:"5",format:"doubles"}).map(r=>r.id),["a"]);
+ assert.deepEqual(filterPlayerHistory(rows,"","matches",{partnerId:"5",format:"doubles",tier:"national"}).map(r=>r.id),["b"]);
+ assert.deepEqual(filterPlayerHistory(rows,"","matches",{partnerId:"5",tier:"local"}),[]);
+});

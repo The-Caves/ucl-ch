@@ -75,15 +75,15 @@ test("UX QA agent records navigation, labeling, overflow and tap-target heuristi
 test("my statistics uses the same dashboard as a public competitor profile",async({page},info)=>{
  await page.locator(nav("stats")).click();
  await expect(page.locator(".analytics-dashboard")).toBeVisible();
- const scope=await page.locator(".dashboard-scope").textContent();
- await page.locator('[data-action="statsformat:doubles"]').click();
- await expect(page.locator(".dashboard-scope")).not.toHaveText(scope);
+ const scope=page.locator(".dashboard-panel").filter({has:page.getByRole("heading",{name:"Monthly Performance",exact:true})}).locator("header span"),overall=await scope.textContent();
+ await page.locator("#statsMonthlyFormat").selectOption("doubles");
+ await expect(scope).not.toHaveText(overall);
  await expect(page.locator("#view")).toContainText("Doubles Partners");
- await page.locator('[data-action="statsreset"]').click();
- await expect(page.locator(".dashboard-scope")).toHaveText(scope);
+ await page.locator("#statsMonthlyFormat").selectOption("all");
+ await expect(scope).toHaveText(overall);
  await page.locator(nav("players")).click();
  await page.locator("#hubPlayerSearch").fill("Jordan");
  await page.locator('[data-action="playerdetail:1"]').click();
  await page.locator('[data-action="playerhistory:stats"]').click();
- await expect(page.locator(".dashboard-scope")).toHaveText(scope);
+ await expect(scope).toHaveText(overall);
 });
