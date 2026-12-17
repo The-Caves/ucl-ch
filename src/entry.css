@@ -1878,3 +1878,350 @@ body.entry-screen.entry-player > .entry-settings-trigger {
     grid-template-columns: 1fr;
   }
 }
+
+/* Dedicated competition pages share the UCL theme, with predictable card geometry. */
+.comp-hero {
+  background: var(--ucl-navy, #17334e);
+  color: white;
+  padding: clamp(20px, 3vw, 36px);
+  border-radius: 14px;
+  border-bottom: 4px solid var(--ucl-red);
+  text-align: center;
+  margin: 16px 0 22px;
+}
+.comp-hero h1 {
+  color: white;
+  font-size: clamp(25px, 3.2vw, 38px);
+  margin: 8px 0;
+  overflow-wrap: anywhere;
+}
+.comp-hero p {
+  color: #dceaf7;
+  margin: 8px auto 0;
+  max-width: 60ch;
+}
+.comp-hero .director-status {
+  background: #fff;
+  color: #17334e;
+  display: inline-flex;
+}
+.comp-hero .director-status.live {
+  color: #167850;
+}
+.comp-hero .competition-actions {
+  margin-top: 20px;
+}
+.comp-link {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  text-decoration: none;
+  min-height: 44px;
+  text-align: center;
+}
+.comp-hero .comp-link.secondary {
+  background: #fff;
+  color: #17334e;
+  border-color: #fff;
+}
+.comp-link.danger {
+  border: 1px solid var(--admin-warn);
+  color: var(--admin-warn);
+  background: var(--admin-panel);
+}
+.competition-actions {
+  display: flex;
+  justify-content: center;
+  align-items: stretch;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.competition-actions > * {
+  flex: 0 1 200px;
+  min-width: 0;
+}
+.comp-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
+  gap: 12px;
+  margin: 0 0 20px;
+}
+.comp-stat {
+  display: grid;
+  gap: 7px;
+  place-items: center;
+  text-align: center;
+  padding: 16px 8px;
+  background: var(--admin-panel);
+  border: 1px solid var(--admin-edge);
+  border-top: 4px solid var(--admin-edge);
+  border-radius: 10px;
+  min-width: 0;
+  color: var(--admin-muted);
+}
+.comp-stat strong {
+  color: var(--admin-ink);
+  font-size: 27px;
+  font-variant-numeric: tabular-nums;
+}
+.comp-stat.red {
+  border-top-color: var(--ucl-red);
+}
+.comp-stat.blue {
+  border-top-color: #3978a9;
+}
+.comp-stat.live {
+  border-top-color: var(--admin-positive);
+}
+.comp-section.admin-data-panel,
+.competition-form-section {
+  padding: 0;
+  overflow: hidden;
+  margin-bottom: 20px;
+  border: 1px solid var(--admin-edge);
+  border-radius: 12px;
+  background: var(--admin-panel);
+}
+.comp-section > h2,
+.competition-form-section > h2 {
+  background: var(--ucl-navy, #17334e);
+  color: #fff;
+  text-align: center;
+  margin: 0;
+  padding: 14px 12px;
+  font-size: 20px;
+  border-bottom: 3px solid var(--ucl-red);
+}
+.comp-section-body,
+.competition-field-grid {
+  padding: clamp(14px, 2.5vw, 24px);
+}
+.comp-filter {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: end;
+  padding: 14px;
+  background: var(--admin-soft);
+  border: 1px solid var(--admin-edge);
+  border-radius: 10px;
+  margin-bottom: 18px;
+}
+.comp-filter.roster-filter {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.comp-filter label,
+.competition-field-grid label {
+  display: grid;
+  gap: 6px;
+  font-weight: 650;
+  min-width: 0;
+  color: var(--admin-ink);
+}
+.comp-filter :is(input, select),
+.competition-field-grid :is(input:not([type="checkbox"]), select, textarea) {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border: 1px solid var(--admin-edge);
+  background: var(--admin-panel);
+  color: var(--admin-ink);
+  border-radius: 8px;
+  min-height: 44px;
+  font: inherit;
+}
+.comp-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 14px;
+}
+.comp-record {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  border: 1px solid var(--admin-edge);
+  border-top: 4px solid var(--admin-edge);
+  border-radius: 12px;
+  background: var(--admin-panel);
+  min-width: 0;
+}
+.comp-record.live {
+  border-top-color: var(--admin-positive);
+}
+.comp-record.scheduled {
+  border-top-color: #3978a9;
+}
+.comp-record.draft {
+  border-top-color: var(--ucl-red);
+}
+.comp-record-top {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--admin-muted);
+  font-size: 13px;
+}
+.comp-record h3 {
+  margin: 0;
+  color: var(--admin-ink);
+  font-size: 19px;
+  overflow-wrap: anywhere;
+}
+.comp-record p {
+  margin: 0;
+  color: var(--admin-muted);
+  overflow-wrap: anywhere;
+}
+.comp-record .comp-stat-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 0;
+}
+.comp-record .comp-stat {
+  border-top: 1px solid var(--admin-edge);
+  background: var(--admin-soft);
+  padding: 9px;
+  font-size: 13px;
+}
+.comp-record .comp-stat strong {
+  font-size: 21px;
+}
+.comp-record > .comp-link {
+  margin-top: auto;
+}
+.comp-facts {
+  margin: 0 0 16px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
+  gap: 10px;
+  text-align: center;
+}
+.comp-facts > div {
+  padding: 12px;
+  border: 1px solid var(--admin-edge);
+  background: var(--admin-soft);
+  border-radius: 8px;
+  min-width: 0;
+}
+.comp-facts dt {
+  color: var(--admin-muted);
+  font-size: 13px;
+  font-weight: 650;
+}
+.comp-facts dd {
+  margin: 6px 0 0;
+  color: var(--admin-ink);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.comp-record .comp-facts {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 0;
+}
+.comp-record .comp-facts > div {
+  padding: 8px 4px;
+}
+.comp-description {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.comp-page-form {
+  display: block;
+  margin: 0;
+}
+.competition-field-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.competition-field-grid > .competition-wide {
+  grid-column: 1/-1;
+}
+.comp-page-form .competition-check {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  width: fit-content;
+}
+.comp-page-form input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+  min-height: 0;
+  margin: 0;
+  accent-color: var(--ucl-red);
+}
+.competition-hint {
+  color: var(--admin-muted);
+  font-size: 14px;
+  margin: 0;
+}
+.venue-picker {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 12px;
+  padding: 14px;
+  background: var(--admin-soft);
+  border-radius: 10px;
+}
+.venue-picker [data-venue-status] {
+  color: var(--admin-muted);
+  margin: 0;
+}
+.comp-roster-row {
+  flex-wrap: wrap;
+}
+.comp-page-form .competition-actions {
+  margin: 18px 0;
+}
+@media (max-width: 600px) {
+  .comp-filter {
+    grid-template-columns: 1fr;
+  }
+  .comp-filter.roster-filter {
+    grid-template-columns: 1fr;
+  }
+  .comp-stat-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .comp-stat-grid > :last-child:nth-child(odd):not(:first-child) {
+    grid-column: 1/-1;
+  }
+  .competition-field-grid {
+    grid-template-columns: 1fr;
+  }
+  .venue-picker {
+    grid-template-columns: 1fr;
+  }
+  .competition-actions > * {
+    flex: 1 1 140px;
+  }
+  .comp-record .comp-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Match the specificity of the shared director panel rules. */
+.director-surface .comp-section.admin-data-panel {
+  padding: 0;
+  border-top: 0;
+  margin-bottom: 20px;
+}
+.director-surface .comp-section.admin-data-panel > h2 {
+  padding: 14px 12px;
+  border-bottom: 3px solid var(--ucl-red);
+  color: var(--ucl-brand-contrast);
+}
+.director-surface .comp-hero .entry-button.secondary {
+  background: white;
+  border-color: white;
+  color: var(--ucl-navy);
+}
+.comp-record h3,
+.comp-record > p {
+  text-align: center;
+}

@@ -180,10 +180,9 @@ test("authorized workspace limits state options, escapes draft content, and labe
       ],
     },
   });
-  assert.match(h, /uclEventDraftForm/);
-  assert.match(h, /value="NC"/);
-  assert.doesNotMatch(h, /value="SC"/);
+  assert.match(h, /entrycompetition:\/new/);
+  assert.doesNotMatch(h, /uclEventDraftForm/);
   assert.doesNotMatch(h, /<script>alert/);
   assert.match(h, /&lt;script&gt;/);
-  assert.match(h, /not published/);
+  assert.match(h, /Event Operations/);
 });
