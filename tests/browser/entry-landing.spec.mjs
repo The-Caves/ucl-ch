@@ -178,6 +178,10 @@ test("equipment dropdown dismisses on click away and Escape; leaderboard metric 
   await expect(page.locator("#nav .equipment-menu")).toHaveCount(0);
   await expect(page.locator('#nav [data-action="page:equipmentbags"]')).toBeVisible();
   await page.keyboard.press("Escape");await expect(page.locator("#mobileNavDrawer")).not.toBeVisible();
+  const headingY=await page.locator(".discovery-heading").evaluate(el=>el.getBoundingClientRect().top);
+  await menu(page);
+  expect(await page.locator(".discovery-heading").evaluate(el=>el.getBoundingClientRect().top)).toBe(headingY);
+  await page.mouse.click(4,400);await expect(page.locator("#mobileNavDrawer")).not.toBeVisible();
   await menu(page);await page.locator("#drawerClose").click();await expect(page.locator("#mobileNavDrawer")).not.toBeVisible();
  }else{
   const sum=page.locator("#nav .equipment-menu summary"),detail=page.locator("#nav .equipment-menu");
@@ -218,7 +222,7 @@ test("shared performance dashboard filters recorded competition and compares eve
  await page.locator('[data-action="playerdetail:1"]').click();
  await page.locator('[data-action="playerhistory:stats"]').click();
  const compare=page.locator(".dashboard-panel").filter({has:page.getByRole("heading",{name:"Compare Performance",exact:true})}),scope=compare.locator("header span");
- const monthly=page.locator(".dashboard-panel").filter({has:page.getByRole("heading",{name:"Monthly Performance",exact:true})}),initial=await monthly.innerText(),overall=await scope.textContent();
+ const monthly=page.locator(".dashboard-panel").filter({has:page.getByRole("heading",{name:"Monthly Performance",exact:true})}),initial=await monthly.locator("header span").textContent(),initialValues=await monthly.locator(".dashboard-month-col strong").allTextContents(),overall=await scope.textContent();
  await expect(page.locator(".analytics-dashboard")).toBeVisible();
  await expect(page.getByRole("heading",{name:"Competition Filters"})).toHaveCount(0);
  await page.locator("#statsGroupBy").selectOption("tier");
@@ -226,7 +230,8 @@ test("shared performance dashboard filters recorded competition and compares eve
  await expect(compare).toContainText("National");
  await page.locator("#statsCompareTier").selectOption("local");
  await expect(scope).not.toHaveText(overall);
- await expect(monthly).toHaveText(initial);
+ await expect(monthly.locator("header span")).toHaveText(initial);
+ expect(await monthly.locator(".dashboard-month-col strong").allTextContents()).toEqual(initialValues);
  await page.locator("#statsCompareTier").selectOption("all");
  await expect(scope).toHaveText(overall);
  await page.locator("#statsTrendMetric").selectOption("winPct");
@@ -293,9 +298,16 @@ test("advanced stats uses dependent months, bounded search and date zoom; histor
  await expect(page.locator("#view h1")).toHaveText("Advanced Stats");
  await expect(page.locator("#statsOpponentSearch")).toHaveValue("Morgan");
  await expect(page.locator("#statsMonthlyFormat")).toHaveValue("singles");
+ await page.locator("#statsPartnerTier").selectOption("local");
  await page.locator("#statsPartnerSearch").fill("");
  const partner=page.locator(".matchup-card").last();
  const name=await partner.locator(".dashboard-drill").innerText();
+ await partner.locator(".matchup-analyze").click();
+ await expect(page.locator(".history-drill-chip")).toContainText("Partner: "+name+" · Local");
+ await expect(page.locator("#historyFormat")).toHaveValue("doubles");
+ await expect(page.locator(".match-history-card").first()).toContainText(name);
+ await page.locator('[data-action="statsback"]').click();
+ await expect(page.locator("#statsPartnerTier")).toHaveValue("local");
  await partner.locator('[data-action^="statsprofile:"]').click();
  await expect(page.locator("#view h1")).toHaveText(name);
  await page.locator('[data-action="statsback"]').click();
