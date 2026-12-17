@@ -81,7 +81,7 @@ export function publicNotice(authenticated=false){
  return '<footer class="public-preview-note public-demo-footer" role="note">Demonstration Data · Event and Player Records Are Fictional.</footer>';
 }
 export const PUBLIC_PAGES=new Set(["spectatorhome","events","eventgroup","event","players","publicplayer","publicplayerhistory","leaderboard","match","equipmentbags","equipmentboards"]);
-export const PUBLIC_ACTIONS=new Set(["entryaccount","page","eventgroup","eventgroupscores","spectatorfilter","spectatortab","spectatorplayerpage","spectatoreventpage","leaderboardmore","statsformat","statschoose","statszoom","historyreset","statsreset","statsgrouppage","statsopponent","playerhistory","playerhistorypage","leaderboardmetric","equipmentcompany","eventgrouptab","playerstab","playerdetail","leaderboardformat","leaderboardclear","directorypage","directorystatus","directoryadvanced","directoryclear","sort","event","follow","zoom","scorefilter","tournamenttab","match","player","path","bracket","clear"]);
+export const PUBLIC_ACTIONS=new Set(["entryaccount","page","eventgroup","eventgroupscores","spectatorfilter","spectatortab","spectatorplayerpage","spectatoreventpage","leaderboardmore","statsformat","statschoose","statszoom","historyreset","statsreset","statsgrouppage","statsopponent","statsdrill","statsprofile","statsback","playerhistory","playerhistorypage","leaderboardmetric","equipmentcompany","eventgrouptab","playerstab","playerdetail","leaderboardformat","leaderboardclear","directorypage","directorystatus","directoryadvanced","directoryclear","sort","event","follow","zoom","scorefilter","tournamenttab","match","player","path","bracket","clear"]);
 
 
 

@@ -14,7 +14,7 @@ test("statistics exclude live matches and partner's rounds; format and opponent 
  assert.equal(all.checkpoints.at(-1).winPct,50);
  const h=renderAnalytics(all,{opponentQuery:"Morgan"});
  assert.match(h,/Bag Distribution/);const head=h.split("Head-to-Head")[1].split("Doubles Partners")[0];assert.match(head,/Morgan/);assert.doesNotMatch(head,/Alex/);
- assert.match(h,/Performance Progression/);assert.match(h,/statsformat:singles/);
+ assert.match(h,/Performance Progression/);assert.match(h,/id="statsHeadFormat"/);
 });
 test("date formatting is timezone-independent and paging clamps input",()=>{
  assert.equal(formatLeagueDate("2026-12-16"),"12/16/2026");
@@ -43,7 +43,7 @@ test("round quality, distributions, and missing data are not fabricated",()=>{
  assert.equal(a.totals.rounds,2);assert.equal(a.totals.distribution[7],1);assert.equal(a.totals.distribution[5],1);
  assert.equal(a.totals.consistency,1);assert.equal(a.totals.roundWin,1);assert.equal(a.totals.roundLoss,1);
  const empty=playerAnalytics({...args,filters:{year:"2025"}});
- assert.equal(empty.totals.ppr,null);assert.equal(empty.totalBags,0);assert.match(renderAnalytics(empty),/No recorded matches for this selection/);
+ assert.equal(empty.totals.ppr,null);assert.equal(empty.totalBags,0);assert.match(renderAnalytics(empty,{cards:{compare:{year:"2025"}}}),/No recorded matches for this selection/);
  const missing=playerAnalytics({...args,eventById:()=>null});assert.equal(missing.groups.tier[0].id,"unknown");
 });
 test("career CSR is invariant to context filters and uses qualified career results",()=>{
@@ -56,7 +56,7 @@ test("career CSR is invariant to context filters and uses qualified career resul
 });
 test("dashboard controls are escaped, with bounded comparison chart and selectable metrics",()=>{
  const a=playerAnalytics(args),html=renderAnalytics(a,{groupBy:"tier",groupMetric:"winPct",groupSort:"name"});
- assert.match(html,/id="statsFilterTier"/);assert.match(html,/id="statsGroupBy"/);assert.match(html,/id="statsTrendMetric"/);assert.match(html,/data-action="statsopponent:2"/);
+ assert.match(html,/id="statsCompareTier"/);assert.match(html,/id="statsGroupBy"/);assert.match(html,/id="statsTrendMetric"/);assert.match(html,/data-action="statsdrill:opponent:2:all:all"/);
  assert.match(html,/Local/);assert.match(html,/National/);
 });
 
@@ -69,7 +69,7 @@ test("calendar windows stay at 12 months even across years and preserve months w
  const selected=playerAnalytics({...args,filters:{year:"2026",month:"2026-02"}});
  assert.equal(monthlyWindow(selected.groups.month,selected.filters,"2028-02").length,1);
  assert.equal(playerAnalytics({...args,filters:{month:"2026-02"}}).filters.month,"all");
- const html=renderAnalytics(a,{now:"2026-12"});assert.match(html,/Select Year First/);assert.match(html,/id="statsFilterMonth" disabled/);assert.doesNotMatch(html,/M = completed matches/);
+ const html=renderAnalytics(a,{now:"2026-12"});assert.match(html,/Last 12 Months/);assert.doesNotMatch(html,/Competition Filters|statsFilterMonth/);assert.equal((html.match(/dashboard-month-col/g)||[]).length,12);assert.doesNotMatch(html,/M = completed matches/);
  assert.deepEqual(progressionWindow(a,{},"2027-02"),{from:"2026-03",to:"2027-02"});
 });
 test("picker output mounts only five matches and searches all names",()=>{
@@ -78,4 +78,17 @@ test("picker output mounts only five matches and searches all names",()=>{
  assert.equal((html.match(/stats-picker-option/g)||[]).length,6);
  assert.match(html,/Showing 5 of 50/);assert.match(statsPickerResults("venue",opts,"49"),/Venue 49/);
  assert.doesNotMatch(statsPickerResults("venue",opts,"49"),/Venue 1</);
+});
+
+test("independent card scopes preserve career ratings and reconcile bag percentages",()=>{
+ const a=playerAnalytics(args),s=a.scope("singles"),d=a.scope("doubles",{tier:"national"});
+ assert.equal(s.totals.games,1);assert.equal(d.totals.games,1);assert.equal(a.totals.games,2);
+ assert.equal(s.totals.bagInPct,50);assert.equal(d.totals.bagOffPct,25);
+ assert.deepEqual(d.careerRatings,a.careerRatings);
+ assert.equal(a.checkpoints.at(-1).bagInPct,37.5);
+ assert.equal(a.checkpoints.at(-1).bagOnPct,37.5);
+ const html=renderAnalytics(a,{cards:{monthly:{format:"singles"},head:{format:"doubles"},partners:{tier:"national"}},now:"2026-12",progressionRange:{from:"2026-01",to:"2026-12"}});
+ assert.match(html,/statsdrill:opponent:4:doubles:all/);assert.match(html,/statsdrill:partner:3:doubles:national/);
+ assert.match(html,/chart-crosshair/);assert.match(html,/Bag Accuracy/);assert.match(html,/Dec 2026/);
+ assert.doesNotMatch(html,/Competition Filters/);assert.equal((html.match(/dashboard-month-legend/g)||[]).length,1);
 });
