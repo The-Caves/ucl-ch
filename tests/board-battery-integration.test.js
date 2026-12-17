@@ -13,7 +13,7 @@ test("GitHub Pages copies the optional device monitoring module",()=>{
  const flow=read(".github/workflows/pages.yml");
  assert.match(flow,/src\/board-battery\.js/);
  const index=read("index.html");
- assert.match(index,/20261123a/);
+ assert.match(index,/src\/app\.js\?v=\d{8}[a-z]/);
 });
 test("device health design explains iPad Safari limitation and backend security",()=>{
  const doc=read("docs/BOARD_DEVICE_HEALTH.md");
@@ -24,3 +24,4 @@ test("device health design explains iPad Safari limitation and backend security"
  assert.match(doc,/no (?:push )?alerts/i);
  assert.match(doc,/stale/i);
 });
+

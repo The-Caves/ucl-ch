@@ -144,5 +144,5 @@ body.entry-browser .top .account{border-color:#87546b}
 .pending-details>div{padding:13px 16px;border-bottom:1px solid #d8e3ed}
 .pending-details>div:last-child{border-bottom:0}
 .pending-details dt{color:#536e84;font-size:12px;font-weight:750}
-.pending-details dd{color:#173a5d;font-size:16px;font-weight:800;margin:5px 0 0}
+.pending-details dd{color:var(--ucl-brand-panel);font-size:16px;font-weight:800;margin:5px 0 0}
 .pending-details .application-reference{overflow-wrap:anywhere;font-family:monospace;font-size:13px}

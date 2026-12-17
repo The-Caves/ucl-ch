@@ -92,3 +92,16 @@ test("independent card scopes preserve career ratings and reconcile bag percenta
  assert.match(html,/chart-crosshair/);assert.match(html,/Bag Accuracy/);assert.match(html,/Dec 2026/);
  assert.doesNotMatch(html,/Competition Filters/);assert.equal((html.match(/dashboard-month-legend/g)||[]).length,1);
 });
+
+test("progression is cumulative and round-weighted across competition days, unlike monthly averages",()=>{
+ const extra={...matches[0],id:"s2",eventId:"e3"};
+ const a=playerAnalytics({...args,matches:[...matches,extra],scorecards:[...scorecards,{...scorecards[0],matchId:"s2",aIn:3,aOn:0},{...scorecards[0],matchId:"s2",aIn:3,aOn:0}],eventById:id=>id==="e3"?{name:"Third",date:"2026-02-15"}:eventById(id)});
+ assert.deepEqual(a.checkpoints.map(x=>x.date),["2026-01-01","2026-02-01","2026-02-15"]);
+ assert.deepEqual(a.checkpoints.map(x=>x.ppr),[7,6,7.5]);
+ assert.equal(a.groups.month.find(x=>x.id==="2026-02").ppr,23/3);
+ const html=renderAnalytics(a,{now:"2026-12"});
+ assert.match(html,/month-axis-scale/);assert.match(html,/top:0%">12</);assert.match(html,/top:100%">0</);
+ assert.match(html,/02\/15\/2026 · PPR: 7.50/);
+ const head=html.split("Head-to-Head")[1].split("Doubles Partners")[0];
+ assert.match(head,/league-player-avatar/);assert.match(head,/>Matches</);assert.doesNotMatch(head,/Avg. Margin|4-Bagger|Bags In/);
+});

@@ -287,6 +287,14 @@ test("advanced stats independent filters, date progression and drill-through his
  const point=page.locator(".interactive-progression .chart-point").first();
  await point.focus();await page.keyboard.press("Enter");
  await expect(page.locator(".chart-crosshair").first()).toHaveAttribute("visibility","visible");
+ const chart=page.locator(".interactive-progression").first();
+ await chart.scrollIntoViewIfNeeded();
+ const rect=await chart.boundingBox();
+ await page.mouse.move(rect.x+rect.width*.15,rect.y+rect.height*.5);
+ await page.mouse.down();await page.mouse.move(rect.x+rect.width*.90,rect.y+rect.height*.5,{steps:12});await page.mouse.up();
+ const guide=chart.locator(".chart-crosshair");
+ await expect(guide).toHaveAttribute("visibility","visible");
+ expect(Number(await guide.getAttribute("x1"))).toBeGreaterThan(150);
  await page.locator("#statsHeadFormat").selectOption("singles");
  await page.locator("#statsOpponentSearch").fill("Morgan");
  const opponent=page.locator(".matchup-card").first();
@@ -301,7 +309,7 @@ test("advanced stats independent filters, date progression and drill-through his
  await page.locator("#statsPartnersTier").selectOption("local");
  await page.locator("#statsPartnerSearch").fill("");
  const partner=page.locator(".matchup-card").last();
- const name=await partner.locator(".dashboard-drill").innerText();
+ const name=await partner.locator(".dashboard-drill strong").innerText();
  await partner.locator(".matchup-analyze").click();
  await expect(page.locator(".history-drill-chip")).toContainText("Partner: "+name+" · Local");
  await expect(page.locator("#historyFormat")).toHaveValue("doubles");
@@ -325,4 +333,50 @@ test("advanced stats independent filters, date progression and drill-through his
  await page.locator('[data-action="historyreset"]').click();
  await expect(page.locator(".event-history-card").first()).toBeVisible();
  await snap(page,info,"event-history-filters");
+});
+
+test("guest hearts prompt for a player account; saved favorites follow the signed-in account on this device",async({page},info)=>{
+ await page.route("**/src/ucl-auth-client.js",route=>route.fulfill({contentType:"text/javascript",body:`
+ let signed=sessionStorage.getItem("qa-favorite-account")||"";
+ const client={auth:{onAuthStateChange:()=>({}),getSession:async()=>({data:{session:null}})},rpc:async()=>({data:[],error:null}),from:()=>({select:()=>({order:()=>({limit:async()=>({data:[],error:null})})})})};
+ const accounts={signIn:async(email)=>{signed=typeof email==="string"?email:email.email;sessionStorage.setItem("qa-favorite-account",signed);return{authenticated:true}},loadMyAccount:async()=>signed?{user:{id:signed,email:signed},profile:{id:signed,display_name:"QA Player",account_kind:"player"},access:{}}:null,signOut:async()=>{signed="";sessionStorage.removeItem("qa-favorite-account");return true}};
+ export async function getUclAuth(){return{accounts,client}}
+ `}));
+ await page.goto("/");
+ await page.locator('[data-action="entryspectate"]').click();
+ await expect(page.locator(".favorite-heart")).toHaveCount(0);
+ await page.locator('[data-action="playerdetail:1"]').click();
+ const heart=page.locator('[data-action="savefavorite:player:1"]');
+ await heart.click();
+ await expect(page.locator("#favoriteAuthDialog")).toBeVisible();
+ await expect(page.locator("#favoriteAuthDialog")).toContainText("Create Player Account");
+ await page.locator("#favoriteAuthClose").click();
+ await expect(heart).toHaveAttribute("aria-pressed","false");
+ expect(await page.evaluate(()=>Object.keys(localStorage).filter(k=>k.startsWith("ucl-preview-favorites-v1:")))).toHaveLength(0);
+ await heart.click();await page.locator('[data-action="favoriteauth:login"]').click();
+ await page.locator('[name="email"]').fill("favorites-a@example.invalid");
+ await page.locator('[name="password"]').fill("not-real-password");
+ await page.locator("#uclAuthSubmit").click();
+ await expect(heart).toHaveAttribute("aria-pressed","true");
+ await nav(page,"favorites");
+ await expect(page.locator(".favorite-card")).toHaveCount(1);
+ await expect(page.locator(".favorite-card")).toContainText("Jordan Matthews");
+ await page.locator('[data-action="favoritefilter:event"]').click();
+ await expect(page.locator(".favorite-empty")).toBeVisible();
+ await page.locator('[data-action="page:events"]').last().click();
+ // Event and child tournament hearts are restricted to the event overview.
+ await page.locator('.public-event-card [data-action^="eventgroup:"]').first().click();
+ const eventHeart=page.locator('[data-action^="savefavorite:event:"]').first(),tournamentHeart=page.locator('[data-action^="savefavorite:tournament:"]').first();
+ await eventHeart.click();await expect(eventHeart).toHaveAttribute("aria-pressed","true");
+ await tournamentHeart.click();await expect(tournamentHeart).toHaveAttribute("aria-pressed","true");
+ await nav(page,"favorites");await page.locator('[data-action="favoritefilter:all"]').click();
+ await expect(page.locator(".favorite-card")).toHaveCount(3);
+ await snap(page,info,"account-favorites");
+ await page.locator(".top .account").click();
+ await page.locator('[data-action="entrysignout"]').click();
+ await page.locator('[data-action="entrylogin"]').click();
+ await page.locator('[name="email"]').fill("favorites-b@example.invalid");
+ await page.locator('[name="password"]').fill("not-real-password");await page.locator("#uclAuthSubmit").click();
+ await page.locator('#view [data-action="page:favorites"]').click();
+ await expect(page.locator(".favorite-empty")).toBeVisible();
 });
