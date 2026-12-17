@@ -687,7 +687,7 @@ test("confirmed administrator sees bounded database overview and no fixture name
     let signed=false;
     const account={user:{id:"admin-id",emailConfirmed:true},profile:{id:"admin-id",display_name:"QA Admin",account_kind:"player"},access:{platform_admin:true}};
     const query={select:()=>query,order:()=>query,eq:()=>query,limit:async()=>({data:[],error:null})};
-    const client={auth:{onAuthStateChange:()=>({}),getSession:async()=>({data:{session:null}})},rpc:async(name)=>({data:name==="get_platform_admin_overview"?{counts:{accounts:1,confirmed:1,pending:0,directors:0,organizations:0,events:0,tournaments:0,matches:0},profiles:[{display_name:"QA Admin",confirmed:true,admin:true}],directors:[],events:[]}:[],error:null}),from:()=>query};
+    const client={auth:{onAuthStateChange:()=>({}),getSession:async()=>({data:{session:null}})},rpc:async(name)=>({data:name==="get_platform_admin_overview"?{counts:{accounts:1,confirmed:1,pending:0,directors:0,organizations:0,events:0,tournaments:0,matches:0,escalations:0},escalations:[],profiles:[{display_name:"QA Admin",confirmed:true,admin:true}],directors:[],events:[]}:[],error:null}),from:()=>query};
     const accounts={signIn:async()=>{signed=true;return {authenticated:true}},loadMyAccount:async()=>signed?account:null,signOut:async()=>{signed=false}};
     export async function getUclAuth(){return {client,accounts}}
   `,
@@ -703,8 +703,11 @@ test("confirmed administrator sees bounded database overview and no fixture name
   await expect(page.getByText("Platform Administrator", { exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Account Support", exact: true })).toBeVisible();
   await expect(
-    page.getByRole("heading", { name: "Competition Operations", exact: true })
+    page.getByRole("heading", { name: "Competition Activity", exact: true })
   ).toBeVisible();
+  await expect(page.locator(".admin-settings-icon")).toBeVisible();
+  await expect(page.locator(".top")).toBeHidden();
+  await expect(page.locator("#admin-accounts")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "My Statistics", exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Apply to Direct", exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "QA Preview Favorites", exact: true })).toHaveCount(
@@ -713,9 +716,24 @@ test("confirmed administrator sees bounded database overview and no fixture name
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
     true
   );
-  await page.getByRole("link", { name: "Account Support", exact: true }).click();
+  const navigate = async (name) => {
+    if (await page.locator(".admin-mobile-nav").isVisible()) {
+      await page.locator(".admin-mobile-nav summary").click();
+      await page.locator(".admin-mobile-nav").getByRole("link", { name, exact: true }).click();
+    } else {
+      await page.locator(".admin-sidebar").getByRole("link", { name, exact: true }).click();
+    }
+  };
+  await navigate("Account Support");
+  await expect(page.locator("#view h1")).toHaveText("Account Support");
+  await expect(page.locator(".admin-metric")).toHaveCount(0);
   await expect(page.locator("#admin-accounts")).toBeInViewport();
   await expect(page.getByText("Jordan Matthews", { exact: true })).toHaveCount(0);
+  await navigate("System and Audit");
+  await expect(page.locator("#view h1")).toHaveText("System and Audit");
+  await expect(page.getByRole("button", { name: "Initialize QA Accounts" })).toBeVisible();
+  await page.goBack();
+  await expect(page.locator("#view h1")).toHaveText("Account Support");
   await page.locator('[data-action="entrysignout"]').click();
   await expect(page.locator("#view h1")).toContainText("United Cornhole League");
 });
