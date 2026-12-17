@@ -149,6 +149,8 @@ export function parseCompetitionRoute(hash) {
   if (!sub) return { view: "tournament", eventId, tournamentId };
   if (["edit", "cancel"].includes(sub) && !participantId)
     return { view: sub + "_tournament", eventId, tournamentId };
+  if (sub === "participants" && participantId === "add")
+    return { view: "add_participant", eventId, tournamentId };
   if (sub === "participants" && (!participantId || uuid.test(participantId)))
     return { view: participantId ? "participant" : "roster", eventId, tournamentId, participantId };
   return null;
@@ -457,11 +459,27 @@ export function competitionPage(route, operations, workspace, states, roles, fil
           ["Minimum PPR", t.ppr_min ?? "Any"],
           ["Maximum PPR", t.ppr_max ?? "Any"],
         ]) +
-          '<p class="competition-hint">These limits are saved. Registration enforcement is not yet enabled.</p>'
+          '<p class="competition-hint">Registration with CSR or PPR limits requires official player ratings and is not yet available.</p>'
       ) +
       panel("Participants", routeLink("View Participants", tp + "/participants", "primary"))
     );
   const rosterPath = (tournamentId ? tp : path) + "/participants";
+  const registration = singlesRegistrationAvailable(e, t);
+  if (view === "add_participant" && registration) {
+    const candidates = operations.candidates || [];
+    const searched = (filters.search || "").length >= 2;
+    return (
+      back("Back to Participants", rosterPath) +
+      hero("Register a Player", t.name) +
+      panel(
+        "Find a Player",
+        `<form id="directorFilterForm" class="comp-filter roster-filter"><label>Player Name or Username<input type="search" name="search" minlength="2" maxlength="80" value="${html(filters.search || "")}" placeholder="Start typing a name" required></label><button class="entry-button primary">Search</button></form>
+        <p class="competition-hint">Only confirmed players with visible profiles appear here. Ask a player to enable their public profile if they are not listed.</p>
+        ${operations.candidateError ? empty("Unable to search players. Registration may be locked; refresh the tournament.") : candidates.map((r) => `<article class="admin-record comp-roster-row"><div><strong>${html(r.display_name)}</strong><small>${html([r.username ? "@" + r.username : "", r.city, r.state].filter(Boolean).join(" · "))}</small></div>${registrationAction("register", "Register", e, t, r.id, "primary")}</article>`).join("") || (searched ? empty("No available players match your search.") : "")}
+        ${candidates.length === 25 ? '<p class="competition-hint">Showing 25 results. Refine your search to find another player.</p>' : ""}`
+      )
+    );
+  }
   if (view === "participant") {
     const r = detail.roster?.find((x) => x.id === participantId && x.has_profile);
     return (
@@ -486,10 +504,17 @@ export function competitionPage(route, operations, workspace, states, roles, fil
     return (
       back(tournamentId ? "Back to Tournament" : "Back to Event", tournamentId ? tp : path) +
       hero("Participants", t?.name || e.name) +
+      (t
+        ? stats([
+            ["Active Entries", detail.entry_count, "red"],
+            ["Entry Capacity", t.entry_capacity, "blue"],
+          ])
+        : "") +
       panel(
-        "Registered Players",
-        `<form id="directorFilterForm" class="comp-filter roster-filter"><label>Search Players<input name="search" maxlength="80" value="${html(filters.search || "")}" placeholder="Player or team name"></label><button class="entry-button primary">Search</button></form>
-  ${(detail.roster || []).map((r) => `<article class="admin-record comp-roster-row"><div><strong>${html(r.display_name)}</strong><small>${html([r.entry_name, r.city, r.state].filter(Boolean).join(" · "))}</small></div>${r.status ? pill(r.status) : ""}${r.has_profile ? routeLink("View Profile", rosterPath + "/" + r.id) : "<span>Guest</span>"}</article>`).join("") || empty("No participants have registered.")}${pageNav(filters.offset || 0, detail.roster?.length || 0, detail.roster_count)}`
+        "Player Roster",
+        `${registration ? `<div class="competition-actions">${routeLink("Register Player", rosterPath + "/add", "primary")}</div>` : ""}
+        <form id="directorFilterForm" class="comp-filter roster-filter"><label>Search Players<input name="search" maxlength="80" value="${html(filters.search || "")}" placeholder="Player or team name"></label><button class="entry-button primary">Search</button></form>
+  ${(detail.roster || []).map((r) => `<article class="admin-record comp-roster-row"><div><strong>${html(r.display_name)}</strong><small>${html([r.entry_name, r.city, r.state].filter(Boolean).join(" · "))}</small></div>${r.status ? pill(r.status) : ""}<div class="comp-roster-actions">${r.has_profile ? routeLink("View Profile", rosterPath + "/" + r.id) : "<span>Guest</span>"}${registration && r.status === "registered" ? registrationAction("check_in", "Check In", e, t, r.id, "primary") : ""}${registration && ["registered", "checked_in"].includes(r.status) ? registrationAction("withdraw", "Withdraw", e, t, r.id, "danger") : ""}</div></article>`).join("") || empty("No participants have registered.")}${pageNav(filters.offset || 0, detail.roster?.length || 0, detail.roster_count)}`
       )
     );
   return (
@@ -497,6 +522,20 @@ export function competitionPage(route, operations, workspace, states, roles, fil
     empty("This action is unavailable for the current competition status.")
   );
 }
+// Shared client-side visibility gate; Postgres is authoritative for permissions, dates and locks.
+export function singlesRegistrationAvailable(event, tournament) {
+  return Boolean(
+    event?.status === "scheduled" &&
+      ["draft", "registration"].includes(tournament?.status) &&
+      !tournament.frozen &&
+      tournament.format === "singles" &&
+      [tournament.csr_min, tournament.csr_max, tournament.ppr_min, tournament.ppr_max].every(
+        (v) => v == null
+      )
+  );
+}
+const registrationAction = (command, label, event, tournament, player, kind) =>
+  `<form class="comp-registration-action" data-registration-command="${html(command)}" data-event="${html(event.id)}" data-tournament="${html(tournament.id)}" data-player="${html(player)}"><button type="submit" class="entry-button ${kind}">${label}</button><p role="status" class="registration-message"></p></form>`;
 const eventKeys = [
   "organization_id",
   "venue_id",
