@@ -335,10 +335,19 @@ test("advanced stats independent filters, date progression and drill-through his
  await snap(page,info,"event-history-filters");
 });
 
-test("guest hearts prompt for a player account; saved favorites follow the signed-in account on this device",async({page},info)=>{
+test("guest hearts prompt for a player account; server Favorites isolate accounts and confirm removal",async({page},info)=>{
+ const server=new Map(),traffic=[];
+ await page.route("**/__qa/favorites",async route=>{
+  const req=route.request(),{actor,kind,id}=req.postDataJSON(),method=req.method(),rows=server.get(actor)||[];
+  traffic.push(method);
+  if(method==="POST")server.set(actor,[{kind,target_key:id},...rows.filter(r=>r.kind!==kind||r.target_key!==id)]);
+  if(method==="DELETE")server.set(actor,rows.filter(r=>r.kind!==kind||r.target_key!==id));
+  await route.fulfill({json:{data:method==="PUT"?rows:[],error:null}});
+ });
  await page.route("**/src/ucl-auth-client.js",route=>route.fulfill({contentType:"text/javascript",body:`
  let signed=sessionStorage.getItem("qa-favorite-account")||"";
- const client={auth:{onAuthStateChange:()=>({}),getSession:async()=>({data:{session:null}})},rpc:async()=>({data:[],error:null}),from:()=>({select:()=>({order:()=>({limit:async()=>({data:[],error:null})})})})};
+ const request=async(method,actor,kind,id)=>{const r=await fetch("/__qa/favorites",{method,headers:{"Content-Type":"application/json"},body:JSON.stringify({actor,kind,id})});return r.json()};
+ const client={auth:{onAuthStateChange:()=>({}),getSession:async()=>({data:{session:null}})},rpc:async()=>({data:[],error:null}),from:table=>table==="preview_favorites"?{select:()=>({eq:(_k,actor)=>({order:()=>({limit:()=>request("PUT",actor)})})}),insert:r=>request("POST",r.user_id,r.kind,r.target_key),delete:()=>({eq:(_k,actor)=>({eq:(_k,kind)=>({eq:(_k,id)=>request("DELETE",actor,kind,id)})})})}:({select:()=>({order:()=>({limit:async()=>({data:[],error:null})})})})};
  const accounts={signIn:async(email)=>{signed=typeof email==="string"?email:email.email;sessionStorage.setItem("qa-favorite-account",signed);return{authenticated:true}},loadMyAccount:async()=>signed?{user:{id:signed,email:signed},profile:{id:signed,display_name:"QA Player",account_kind:"player"},access:{}}:null,signOut:async()=>{signed="";sessionStorage.removeItem("qa-favorite-account");return true}};
  export async function getUclAuth(){return{accounts,client}}
  `}));
@@ -358,6 +367,11 @@ test("guest hearts prompt for a player account; saved favorites follow the signe
  await page.locator('[name="password"]').fill("not-real-password");
  await page.locator("#uclAuthSubmit").click();
  await expect(heart).toHaveAttribute("aria-pressed","true");
+ expect(traffic).toEqual(["PUT","POST"]);
+ await heart.click();await expect(page.locator("#favoriteRemoveDialog")).toBeVisible();
+ await page.locator("#favoriteRemoveCancel").click();
+ await expect(heart).toHaveAttribute("aria-pressed","true");
+ expect(traffic).toEqual(["PUT","POST"]);
  await nav(page,"favorites");
  await expect(page.locator(".favorite-card")).toHaveCount(1);
  await expect(page.locator(".favorite-card")).toContainText("Jordan Matthews");
@@ -372,6 +386,13 @@ test("guest hearts prompt for a player account; saved favorites follow the signe
  await nav(page,"favorites");await page.locator('[data-action="favoritefilter:all"]').click();
  await expect(page.locator(".favorite-card")).toHaveCount(3);
  await snap(page,info,"account-favorites");
+ expect(traffic).toEqual(["PUT","POST","POST","POST"]);
+ const savedPlayer=page.locator('[data-action="savefavorite:player:1"]');
+ await savedPlayer.click();await expect(page.locator("#favoriteRemoveMessage")).toContainText("Jordan Matthews");
+ await page.locator("#favoriteRemoveConfirm").click();
+ await expect(page.locator(".favorite-card")).toHaveCount(2);
+ expect(traffic.at(-1)).toBe("DELETE");
+ expect(await page.evaluate(()=>Object.keys(localStorage).filter(k=>k.startsWith("ucl-preview-favorites-v1:")))).toHaveLength(0);
  await page.locator(".top .account").click();
  await page.locator('[data-action="entrysignout"]').click();
  await page.locator('[data-action="entrylogin"]').click();
@@ -379,4 +400,37 @@ test("guest hearts prompt for a player account; saved favorites follow the signe
  await page.locator('[name="password"]').fill("not-real-password");await page.locator("#uclAuthSubmit").click();
  await page.locator('#view [data-action="page:favorites"]').click();
  await expect(page.locator(".favorite-empty")).toBeVisible();
+ await page.locator(".top .account").click();await page.locator('[data-action="entrysignout"]').click();
+ await page.locator('[data-action="entrylogin"]').click();
+ await page.locator('[name="email"]').fill("favorites-a@example.invalid");
+ await page.locator('[name="password"]').fill("not-real-password");await page.locator("#uclAuthSubmit").click();
+ await page.locator('#view [data-action="page:favorites"]').click();
+ await expect(page.locator(".favorite-card")).toHaveCount(2);
+ expect(traffic.filter(x=>x==="PUT")).toHaveLength(3);
+});
+
+test("compact phone welcome and aligned borderless heart controls",async({page},info)=>{
+ await page.setViewportSize({width:390,height:740});
+ await page.reload();
+ for(const id of ["entrylogin","entryregister","entryspectate","entrydirector"]){
+  const el=page.locator('[data-action="'+id+'"]');await expect(el).toBeVisible();
+  const r=await el.boundingBox();expect(r.y+r.height).toBeLessThanOrEqual(740);
+ }
+ await snap(page,info,"compact-landing");
+ await page.locator('[data-action="entryspectate"]').click();
+ await page.locator('[data-action="playerdetail:1"]').click();
+ const profile=page.locator(".favorite-profile-heading"),heart=profile.locator(".favorite-heart"),person=profile.locator(".profile-person");
+ const hb=await heart.boundingBox(),pb=await person.boundingBox();
+ expect(Math.abs(hb.y+hb.height/2-pb.y-pb.height/2)).toBeLessThan(4);
+ expect(hb.x).toBeGreaterThanOrEqual(pb.x+pb.width-1);
+ expect(await heart.evaluate(e=>getComputedStyle(e).borderTopWidth)).toBe("0px");
+ await snap(page,info,"mobile-profile-heart");
+ await page.locator(".homeicon").click();await page.locator('[data-action="spectatortab:events"]').click();
+ await page.locator('.public-event-card [data-action^="eventgroup:"]').first().click();
+ const card=page.locator(".hub-child-bracket").first(),b=await card.locator(".hub-primary-button").boundingBox(),h=await card.locator(".favorite-heart").boundingBox();
+ expect(Math.abs(b.y+b.height/2-h.y-h.height/2)).toBeLessThan(5);
+ expect(h.x).toBeGreaterThanOrEqual(b.x+b.width-1);
+ const title=await page.locator(".event-favorite-heading h1").boundingBox(),heading=await page.locator(".event-favorite-heading").boundingBox();
+ expect(Math.abs(title.x+title.width/2-heading.x-heading.width/2)).toBeLessThan(2);
+ await snap(page,info,"mobile-event-heart");
 });

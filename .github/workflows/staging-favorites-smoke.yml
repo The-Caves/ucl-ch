@@ -1,0 +1,29 @@
+name: UCL Staging Favorites Smoke
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ucl-staging-favorites-smoke
+  cancel-in-progress: false
+jobs:
+  real-account-smoke:
+    # Explicit opt-in, main and protected staging secrets only.
+    if: ${{ github.ref == 'refs/heads/main' && vars.UCL_FAVORITES_QA_READY == 'true' }}
+    environment: staging
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      UCL_STAGING_PROJECT_REF: ${{ secrets.UCL_STAGING_PROJECT_REF }}
+      UCL_STAGING_URL: ${{ secrets.UCL_STAGING_URL }}
+      UCL_STAGING_PUBLISHABLE_KEY: ${{ secrets.UCL_STAGING_PUBLISHABLE_KEY }}
+      UCL_STAGING_PLAYER_EMAIL: ${{ secrets.UCL_STAGING_PLAYER_EMAIL }}
+      UCL_STAGING_PLAYER_PASSWORD: ${{ secrets.UCL_STAGING_PLAYER_PASSWORD }}
+      UCL_STAGING_PLAYER_B_EMAIL: ${{ secrets.UCL_STAGING_PLAYER_B_EMAIL }}
+      UCL_STAGING_PLAYER_B_PASSWORD: ${{ secrets.UCL_STAGING_PLAYER_B_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node scripts/staging-favorites-smoke.mjs

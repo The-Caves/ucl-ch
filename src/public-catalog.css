@@ -744,3 +744,28 @@ body.entry-browser .top #nav:has(.favorites-nav){grid-template-columns:repeat(4,
 }
 
 .month-axis-title{grid-row:1}.month-axis-scale{grid-row:2}.dashboard-month-legend .month-axis-scale span{grid-row:auto}.dashboard-month-legend .month-axis-caption{grid-row:3;align-self:center}.dashboard-month-legend .month-count-label{grid-row:4;align-self:stretch}
+
+/* Favorite controls retain a full 44px touch area without visible button chrome. */
+body .favorite-heart,body .favorite-profile-heading .favorite-heart,body .event-favorite-heading .favorite-heart{
+ background:transparent!important;border:0!important;border-radius:0;box-shadow:none!important;color:inherit;flex:0 0 44px;
+}
+body .favorite-heart:hover,body .favorite-heart:focus-visible,body .favorite-heart.is-saved{color:var(--ucl-red)}
+body .favorite-heart:focus-visible{outline:2px solid currentColor;outline-offset:-3px;border-radius:6px}
+html[data-theme=dark] body .favorite-heart.is-saved,.favorite-profile-heading .favorite-heart.is-saved,.event-favorite-heading .favorite-heart.is-saved{color:var(--ucl-brand-red-light)}
+body.entry-browser .hub-player-detail .favorite-profile-heading,body .hub-player-detail .favorite-profile-heading{display:flex!important;flex-direction:row!important;align-items:center!important;justify-content:space-between!important;gap:10px}
+body.entry-browser .hub-player-detail .favorite-profile-heading>.profile-person,body .favorite-profile-heading>.profile-person{width:auto;flex:1 1 auto;min-width:0;align-items:center}
+.favorite-profile-heading .profile-person>div{min-width:0}
+.event-favorite-heading,.tournament-favorite-heading{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;align-items:center;gap:0}
+.event-favorite-heading h1,.tournament-favorite-heading h1{grid-column:2;min-width:0;overflow-wrap:anywhere;text-align:center}
+.event-favorite-heading>.favorite-heart,.tournament-favorite-heading>.favorite-heart{grid-column:3;justify-self:end}
+.hub-event-page>.hub-lead{max-width:none;text-align:center;margin-inline:auto}
+.hub-child-bracket{grid-template-columns:minmax(0,1fr) auto auto 44px}
+.hub-child-bracket>.favorite-heart{justify-self:end}
+@media(max-width:780px){
+ .hub-child-bracket{grid-template-columns:minmax(0,1fr) auto;column-gap:8px;row-gap:8px}
+ .hub-child-bracket>.hub-primary-button{grid-column:1!important;grid-row:2;width:100%}
+ .hub-child-bracket>.favorite-heart{grid-column:2;grid-row:2;justify-self:center}
+ .event-favorite-heading,.tournament-favorite-heading{grid-template-columns:36px minmax(0,1fr) 36px;padding-inline:8px}
+ .event-favorite-heading>.favorite-heart,.tournament-favorite-heading>.favorite-heart{justify-self:center}
+ .event-favorite-heading h1{font-size:clamp(20px,5.7vw,28px)}
+}
