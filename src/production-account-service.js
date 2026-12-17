@@ -190,6 +190,17 @@ export function createProductionAccountService(
       // An email confirmation may be required; do not claim the user is signed in.
       return { userId: data?.user?.id ?? null, emailConfirmationRequired: !data?.session };
     },
+    async resendConfirmation(email) {
+      const normalized = userEmail(email);
+      if (!validEmail(normalized)) throw Error("Enter a valid email address");
+      expect(
+        await supabase.auth.resend({
+          type: "signup",
+          email: normalized,
+          options: emailConfirmRedirectTo ? { emailRedirectTo: emailConfirmRedirectTo } : {},
+        })
+      );
+    },
     async signIn({ email, password }) {
       const normalized = userEmail(email);
       if (!validEmail(normalized) || typeof password !== "string" || !password)

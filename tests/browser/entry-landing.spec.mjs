@@ -31,7 +31,7 @@ test("landing has league title and clear entry choices, without tagline stack", 
 test("spectator is anonymous with simple home, one directory and dedicated home navigation", async ({
   page,
 }, info) => {
-  await page.locator('[data-action="entryspectate"]').click();
+  await page.locator('[data-action="entrypreview"]').click();
   await expect(page.locator("#view h1").first()).toHaveText("Spectator Home");
   await expect(page.locator(".public-demo-footer")).toContainText("Demonstration Data");
   await expect(page.locator(".discovery-player-row")).toHaveCount(5);
@@ -122,7 +122,7 @@ test("player registration, accessible password toggle, separate director account
 test("equipment menu opens Bags first; company theme, photos and Board specifications are available", async ({
   page,
 }, info) => {
-  await page.locator('[data-action="entryspectate"]').click();
+  await page.locator('[data-action="entrypreview"]').click();
   await equipment(page, "equipmentbags");
   await expect(page.locator("#view h1")).toHaveText("Bags");
   await expect(page.locator(".equipment-preview-note")).toContainText(
@@ -178,7 +178,7 @@ test("landing and spectator pages fit viewport and primary controls are usable",
       }).length
   );
   expect(small).toBe(0);
-  await page.locator('[data-action="entryspectate"]').click();
+  await page.locator('[data-action="entrypreview"]').click();
   m = await metrics();
   expect(m.scrollWidth).toBeLessThanOrEqual(m.width + 2);
   await snap(page, info, "spectator-layout");
@@ -191,7 +191,7 @@ test("landing and spectator pages fit viewport and primary controls are usable",
 test("public players have searchable history and metric-selectable leaderboard", async ({
   page,
 }, info) => {
-  await page.locator('[data-action="entryspectate"]').click();
+  await page.locator('[data-action="entrypreview"]').click();
   await page.locator("#hubPlayerSearch").fill("Jordan");
   await page.locator('[data-action="playerdetail:1"]').click();
   await expect(page.locator("#view h1")).toHaveText("Jordan Matthews");
@@ -234,7 +234,7 @@ test("public players have searchable history and metric-selectable leaderboard",
   await snap(page, info, "filtered-leaderboard");
 });
 test("event radius and status filters work on one discovery page", async ({ page }, info) => {
-  await page.locator('[data-action="entryspectate"]').click();
+  await page.locator('[data-action="entrypreview"]').click();
   await page.locator('[data-action="spectatortab:events"]').click();
   await page.locator("#spectatorOrigin").fill("Raleigh, NC");
   await page.locator("#spectatorRadius").selectOption("25");
@@ -250,7 +250,7 @@ test("event radius and status filters work on one discovery page", async ({ page
 test("equipment dropdown dismisses on click away and Escape; leaderboard metric options share one row", async ({
   page,
 }) => {
-  await page.locator('[data-action="entryspectate"]').click();
+  await page.locator('[data-action="entrypreview"]').click();
   await menu(page);
   if (await page.locator("#publicMenuToggle").isVisible()) {
     await expect(page.locator("#mobileNavDrawer")).toBeVisible();
@@ -324,7 +324,7 @@ test("confirmed pending director gets only status, reference and signout (mocked
 test("shared performance dashboard filters recorded competition and compares event contexts", async ({
   page,
 }, info) => {
-  await page.locator('[data-action="entryspectate"]').click();
+  await page.locator('[data-action="entrypreview"]').click();
   await page.locator("#hubPlayerSearch").fill("Jordan");
   await page.locator('[data-action="playerdetail:1"]').click();
   await page.locator('[data-action="playerhistory:stats"]').click();
@@ -363,7 +363,7 @@ test("shared performance dashboard filters recorded competition and compares eve
 test("header controls do not overlap and appearance persists without an account", async ({
   page,
 }, info) => {
-  await page.locator('[data-action="entryspectate"]').click();
+  await page.locator('[data-action="entrypreview"]').click();
   await page.locator("#appearanceSettings").click();
   await expect(page.locator("#view h1")).toHaveText("Settings");
   await page.getByRole("radio", { name: /Dark/ }).check();
@@ -383,7 +383,7 @@ test("header controls do not overlap and appearance persists without an account"
   await page.getByRole("radio", { name: /Dark/ }).check();
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-  await page.locator('[data-action="entryspectate"]').click();
+  await page.locator('[data-action="entrypreview"]').click();
   const bounds = await page.evaluate(() => {
     const el = (s) => document.querySelector(s).getBoundingClientRect(),
       nav = el("#nav"),
@@ -412,7 +412,7 @@ test("header controls do not overlap and appearance persists without an account"
 test("advanced stats independent filters, date progression and drill-through history work", async ({
   page,
 }, info) => {
-  await page.locator('[data-action="entryspectate"]').click();
+  await page.locator('[data-action="entrypreview"]').click();
   await page.locator("#hubPlayerSearch").fill("Jordan");
   await page.locator('[data-action="playerdetail:1"]').click();
   await page.locator('[data-action="playerhistory:stats"]').click();
@@ -519,7 +519,7 @@ test("guest hearts prompt for a player account; server Favorites isolate account
     })
   );
   await page.goto("/");
-  await page.locator('[data-action="entryspectate"]').click();
+  await page.locator('[data-action="entrypreview"]').click();
   await expect(page.locator(".favorite-heart")).toHaveCount(0);
   await page.locator('[data-action="playerdetail:1"]').click();
   const heart = page.locator('[data-action="savefavorite:player:1"]');
@@ -604,7 +604,7 @@ test("compact phone welcome and aligned borderless heart controls", async ({ pag
     expect(r.y + r.height).toBeLessThanOrEqual(740);
   }
   await snap(page, info, "compact-landing");
-  await page.locator('[data-action="entryspectate"]').click();
+  await page.locator('[data-action="entrypreview"]').click();
   await page.locator('[data-action="playerdetail:1"]').click();
   const profile = page.locator(".favorite-profile-heading"),
     heart = profile.locator(".favorite-heart"),
@@ -627,4 +627,80 @@ test("compact phone welcome and aligned borderless heart controls", async ({ pag
     heading = await page.locator(".event-favorite-heading").boundingBox();
   expect(Math.abs(title.x + title.width / 2 - heading.x - heading.width / 2)).toBeLessThan(2);
   await snap(page, info, "mobile-event-heart");
+});
+
+test("registration opens confirmation screen and allows resend", async ({ page }) => {
+  await page.route("**/src/ucl-auth-client.js", (route) =>
+    route.fulfill({
+      contentType: "text/javascript",
+      body: `
+  const accounts={signUp:async()=>({emailConfirmationRequired:true}),resendConfirmation:async()=>true};
+  const client={auth:{onAuthStateChange:()=>({}),getSession:async()=>({data:{session:null}})}};
+  export async function getUclAuth(){return {client,accounts}}
+  `,
+    })
+  );
+  await page.goto("/");
+  await page.locator('[data-action="entryregister"]').click();
+  await page.locator("[name=firstName]").fill("QA");
+  await page.locator("[name=lastName]").fill("Player");
+  await page.locator("[name=state]").selectOption("NC");
+  await page.locator("[name=city]").fill("Raleigh");
+  await page.locator("[name=email]").fill("qa@example.invalid");
+  await page.locator("[name=password]").fill("not-real-password");
+  await page.locator("[name=confirmPassword]").fill("not-real-password");
+  await page.locator("#uclAuthSubmit").click();
+  await expect(page.locator("#view h1")).toHaveText("Confirm Your Email");
+  await expect(page.locator("#uclAuthForm")).toHaveCount(0);
+  await page.locator('[data-action="entryresend"]').click();
+  await expect(page.locator(".entry-message")).toContainText("new email has been requested");
+  await page.locator('[data-action="entrylogin"]').click();
+  await expect(page.locator("#view h1")).toHaveText("Sign In to UCL");
+});
+
+test("normal spectator directory reads staging instead of simulator", async ({ page }) => {
+  await page.route("**/src/ucl-auth-client.js", (route) =>
+    route.fulfill({
+      contentType: "text/javascript",
+      body: `
+  const query={select:()=>query,eq:()=>query,ilike:()=>query,order:()=>query,limit:async()=>({data:[{id:"real-id",display_name:"Staging Player",city:"Raleigh",state:"NC"}],error:null})};
+  const client={auth:{onAuthStateChange:()=>({}),getSession:async()=>({data:{session:null}})},from:()=>query};
+  export async function getUclAuth(){return {client,accounts:{}}}
+  `,
+    })
+  );
+  await page.goto("/");
+  await page.locator('[data-action="entryspectate"]').click();
+  await expect(page.getByText("Staging Player", { exact: true })).toBeVisible();
+  await expect(page.getByText("Jordan Matthews", { exact: true })).toHaveCount(0);
+  await page.locator('[data-action="entrystaging:events"]').click();
+  await expect(page.getByText("No published events yet.", { exact: false })).toBeVisible();
+});
+
+test("confirmed administrator sees bounded database overview and no fixture names", async ({
+  page,
+}) => {
+  await page.route("**/src/ucl-auth-client.js", (route) =>
+    route.fulfill({
+      contentType: "text/javascript",
+      body: `
+    let signed=false;
+    const account={user:{id:"admin-id",emailConfirmed:true},profile:{id:"admin-id",display_name:"QA Admin",account_kind:"player"},access:{platform_admin:true}};
+    const query={select:()=>query,order:()=>query,eq:()=>query,limit:async()=>({data:[],error:null})};
+    const client={auth:{onAuthStateChange:()=>({}),getSession:async()=>({data:{session:null}})},rpc:async(name)=>({data:name==="get_platform_admin_overview"?{counts:{accounts:1,confirmed:1,pending:0,directors:0,organizations:0,events:0,tournaments:0,matches:0},profiles:[{display_name:"QA Admin",confirmed:true,admin:true}],directors:[],events:[]}:[],error:null}),from:()=>query};
+    const accounts={signIn:async()=>{signed=true;return {authenticated:true}},loadMyAccount:async()=>signed?account:null,signOut:async()=>{signed=false}};
+    export async function getUclAuth(){return {client,accounts}}
+  `,
+    })
+  );
+  await page.goto("/");
+  await page.locator('[data-action="entrylogin"]').click();
+  await page.locator("[name=email]").fill("qa@example.invalid");
+  await page.locator("[name=password]").fill("not-real-password");
+  await page.locator("#uclAuthSubmit").click();
+  await expect(page.locator("#view h1")).toHaveText("Administration");
+  await expect(page.locator(".admin-metric")).toHaveCount(8);
+  await expect(page.getByText("Jordan Matthews", { exact: true })).toHaveCount(0);
+  await page.locator('[data-action="entrysignout"]').click();
+  await expect(page.locator("#view h1")).toContainText("United Cornhole League");
 });

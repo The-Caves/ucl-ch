@@ -3,7 +3,7 @@ test("player stats pickers close after a single selection, chart series toggle a
   page,
 }) => {
   await page.goto("/");
-  await page.locator('[data-action="entryspectate"]').click();
+  await page.locator('[data-action="entrypreview"]').click();
   await page.locator("#hubPlayerSearch").fill("Jordan");
   await page.locator('[data-action="playerdetail:1"]').click();
   const completed = page.locator(".hub-profile-section-grid>.hub-profile-events").last();
@@ -65,7 +65,7 @@ test("comparison charts toggle independent series and matchup cards fit the mobi
   page,
 }) => {
   await page.goto("/");
-  await page.locator('[data-action="entryspectate"]').click();
+  await page.locator('[data-action="entrypreview"]').click();
   await page.locator("#hubPlayerSearch").fill("Jordan");
   await page.locator('[data-action="playerdetail:1"]').click();
   await page.locator('[data-action="playerhistory:stats"]').click();
@@ -113,7 +113,7 @@ test("round frequency labels remain readable for large histories and exact count
   page,
 }) => {
   await page.goto("/");
-  await page.locator('[data-action="entryspectate"]').click();
+  await page.locator('[data-action="entrypreview"]').click();
   await page.locator("#hubPlayerSearch").fill("Jordan");
   await page.locator('[data-action="playerdetail:1"]').click();
   await page.locator('[data-action="playerhistory:stats"]').click();
@@ -175,7 +175,7 @@ test("player identity leads the header and combined bag and round-result graphs 
   page,
 }) => {
   await page.goto("/");
-  await page.locator('[data-action="entryspectate"]').click();
+  await page.locator('[data-action="entrypreview"]').click();
   await page.locator("#hubPlayerSearch").fill("Jordan");
   await page.locator('[data-action="playerdetail:1"]').click();
   await page.locator('[data-action="playerhistory:stats"]').click();
@@ -226,7 +226,7 @@ test("spectator match scorecard has compact expandable rounds with real bag tota
 }) => {
   await page.addInitScript(() => localStorage.setItem("ucl-theme", "dark"));
   await page.goto("/_site/");
-  await page.locator('[data-action="entryspectate"]').click();
+  await page.locator('[data-action="entrypreview"]').click();
   await page.locator("#hubPlayerSearch").fill("Jordan");
   await page.locator('[data-action="playerdetail:1"]').click();
   const centered = await page
@@ -353,7 +353,7 @@ test("published live scorecard remains centered with two-digit scores and update
   expect(paths).toHaveLength(6);
   expect(paths.every(Boolean)).toBe(true);
   expect(new Set(paths).size).toBe(1);
-  await page.locator('[data-action="entryspectate"]').click();
+  await page.locator('[data-action="entrypreview"]').click();
   await page.locator('[data-action="spectatortab:events"]').click();
   await page.locator("#spectatorEventSearch").fill("Raleigh");
   await page.locator('[data-action="spectatorfilter:live"]').click();
@@ -469,7 +469,7 @@ test("published recent match cards fill desktop width and remain stacked on phon
   page,
 }) => {
   await page.goto("/_site/");
-  await page.locator('[data-action="entryspectate"]').click();
+  await page.locator('[data-action="entrypreview"]').click();
   await page.locator("#hubPlayerSearch").fill("Jordan");
   await page.locator('[data-action="playerdetail:1"]').click();
   const cards = page.locator(".recent-match-card");
@@ -531,7 +531,7 @@ test("championship and elimination results are plain text in singles and doubles
   page,
 }) => {
   await page.goto("/_site/");
-  await page.locator('[data-action="entryspectate"]').click();
+  await page.locator('[data-action="entrypreview"]').click();
   await page.locator("#hubPlayerSearch").fill("Jordan");
   await page.locator('[data-action="playerdetail:1"]').click();
   await page.locator('[data-action="playerhistory:matches"]').first().click();

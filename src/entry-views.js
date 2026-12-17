@@ -10,7 +10,7 @@ const action = (label, id, kind = "primary") =>
   '<button type="button" class="entry-button ' +
   kind +
   '" data-action="' +
-  id +
+  escapeHtml(id) +
   '">' +
   escapeHtml(label) +
   "</button>";
@@ -159,9 +159,26 @@ export function entryView(mode = "landing", notice = "", directorIntent = false)
         action("Continue as Spectator", "entryspectate", "ghost-light") +
         '</div></div><div class="entry-footer"><div class="entry-lower"><span>Running an event?</span> ' +
         action("Director Access and Applications", "entrydirector", "link") +
-        '</div><p class="entry-disclaimer">UCL demonstration website · Event and player records shown are fictional. ' +
-        action("Explore Interactive Demo", "entrydemo", "link") +
+        '</div><p class="entry-disclaimer">UCL Staging · ' +
+        action("Sample Competition", "entrypreview", "link") +
+        action("Interactive QA Demo", "entrydemo", "link") +
         '</p></div></div><div class="entry-aside"><div class="entry-pitch-card"><span class="entry-card-kicker">BUILT FOR EVERY LEVEL</span><div class="entry-pitch-line"><strong>LOCAL</strong><span>Community Play</span></div><div class="entry-pitch-line"><strong>STATE</strong><span>Regional Competition</span></div><div class="entry-pitch-line"><strong>NATIONAL</strong><span>The Big Stage</span></div><div class="entry-pitch-foot">One place for players, directors and spectators.</div></div></div>'
+    );
+  if (mode === "confirmemail")
+    return center(
+      '<div class="entry-auth-layout"><div class="entry-auth-box confirmation-screen">' +
+        compactHeader("EMAIL CONFIRMATION") +
+        '<h1>Confirm Your Email</h1><p class="entry-auth-copy">Open the link in your confirmation email to activate your account. Once confirmed, return here and sign in.</p>' +
+        (directorIntent
+          ? "<p>Your director application will be submitted after your email is confirmed.</p>"
+          : "") +
+        message +
+        '<div class="entry-director-actions">' +
+        action("Continue to Sign In", directorIntent ? "entrydirectorlogin" : "entrylogin") +
+        action("Resend Confirmation Email", "entryresend", "secondary") +
+        '</div><div class="entry-auth-back">' +
+        action("Back to UCL Home", "entrywelcome", "link") +
+        "</div></div></div>"
     );
   const director = mode === "director",
     register = mode === "register",
@@ -343,6 +360,8 @@ export function accountView({
   message = "",
   loading = false,
   draftWorkspace = null,
+  adminOverview = null,
+  isAdmin = false,
 } = {}) {
   const name = escapeHtml(profile?.display_name || "UCL Member");
   const allRoles = roles
@@ -366,19 +385,59 @@ export function accountView({
     '</small></div><span class="entry-pill">' +
     escapeHtml(x.status) +
     "</span></article>";
+  const approvalQueue = queue.length
+    ? '<section class="panel entry-account-panel"><h2>Director Approval Queue</h2><p>Review applications within your authorized jurisdiction.</p>' +
+      queue
+        .map(
+          (x) =>
+            '<div class="entry-application-item"><div><strong>' +
+            escapeHtml(x.requested_role === "state" ? "State Director" : "Local Director") +
+            " · " +
+            escapeHtml(x.state_code) +
+            "</strong><small>" +
+            escapeHtml(x.statement) +
+            "</small><small>Application ID: " +
+            escapeHtml(x.id) +
+            "</small>" +
+            ([x.business_name, x.venue_address, x.venue_city, x.venue_postal_code].some(Boolean)
+              ? "<small>" +
+                escapeHtml(
+                  [x.business_name, x.venue_address, x.venue_city, x.venue_postal_code]
+                    .filter(Boolean)
+                    .join(" · ")
+                ) +
+                "</small>"
+              : "") +
+            '</div><div class="entry-inline-actions">' +
+            action("Approve", "entryreview:" + x.id + ":approved", "secondary") +
+            action("Reject", "entryreview:" + x.id + ":rejected", "secondary") +
+            "</div></div>"
+        )
+        .join("") +
+      "</section>"
+    : "";
+  if (isAdmin)
+    return adminWorkspaceView({ profile, overview: adminOverview, queue: approvalQueue, message });
   return (
     '<div class="entry-workspace"><div class="entry-workspace-head"><span class="entry-option-kicker">YOUR ACCOUNT</span><h1>Welcome, ' +
     name +
-    ".</h1><p>This is your authenticated staging account. Tournament previews are fictional and are not linked to your real game statistics yet.</p>" +
+    ".</h1><p>Your UCL account is connected to the staging database.</p>" +
     (message ? '<div role="status" class="entry-message">' + escapeHtml(message) + "</div>" : "") +
     '</div><div class="entry-workspace-grid"><section class="panel entry-account-panel"><h2>Account status</h2><p>Account connected to UCL staging.</p><div class="entry-account-role">' +
     (allRoles || '<span class="entry-role-chip">Player · No director privileges</span>') +
     "</div>" +
-    action("Favorites", "page:favorites", "secondary") +
+    action("QA Preview Favorites", "page:favorites", "secondary") +
     action("My Statistics", "entrymystats") +
-    action("Browse Tournaments", "page:events", "secondary") +
-    action("Find Players", "page:players", "secondary") +
-    action("Equipment", "page:equipmentbags", "secondary") +
+    action("Browse Tournaments", "entrystaging:events", "secondary") +
+    action("Find Players", "entrystaging:players", "secondary") +
+    action(
+      profile?.discoverable ? "Hide My Public Profile" : "Show My Public Profile",
+      "entrydiscoverability",
+      "secondary"
+    ) +
+    '<p class="entry-empty">Account ID: <span class="account-reference">' +
+    escapeHtml(profile?.id || "") +
+    "</span></p>" +
     action("Apply to Direct", "entryapply", "secondary") +
     action("Sign Out", "entrysignout", "link") +
     action("UCL Home", "entrywelcome", "link") +
@@ -388,37 +447,7 @@ export function accountView({
       : '<p class="entry-empty">You have no director applications yet.</p>') +
     "</section></div>" +
     leagueEventDraftView(draftWorkspace) +
-    (queue.length
-      ? '<section class="panel entry-account-panel"><h2>Director Approval Queue</h2><p>Only authorized state or national directors can approve applications for their jurisdiction.</p>' +
-        queue
-          .map(
-            (x) =>
-              '<div class="entry-application-item"><div><strong>' +
-              escapeHtml(x.requested_role === "state" ? "State Director" : "Local Director") +
-              " · " +
-              escapeHtml(x.state_code) +
-              "</strong><small>" +
-              escapeHtml(x.statement) +
-              "</small><small>Application ID: " +
-              escapeHtml(x.id) +
-              "</small>" +
-              ([x.business_name, x.venue_address, x.venue_city, x.venue_postal_code].some(Boolean)
-                ? "<small>" +
-                  escapeHtml(
-                    [x.business_name, x.venue_address, x.venue_city, x.venue_postal_code]
-                      .filter(Boolean)
-                      .join(" · ")
-                  ) +
-                  "</small>"
-                : "") +
-              '</div><div class="entry-inline-actions">' +
-              action("Approve", "entryreview:'+x.id+':approved", "secondary") +
-              action("Reject", "entryreview:'+x.id+':rejected", "secondary") +
-              "</div></div>"
-          )
-          .join("") +
-        "</section>"
-      : "") +
+    approvalQueue +
     (loading ? "<p>Refreshing account…</p>" : "") +
     "</div>"
   );
@@ -549,5 +578,153 @@ export function directorPendingView({ applications = [], message = "" } = {}) {
       action("Refresh Status", "entryrefresh", "primary") +
       action("Sign Out", "entrysignout", "secondary") +
       "</div></div></div>"
+  );
+}
+
+/** Records are supplied only by the authorized staging API, never by the demo simulator. */
+export function adminWorkspaceView({ profile, overview, queue = "", message = "" } = {}) {
+  const counts = overview?.counts;
+  const metrics = [
+    ["accounts", "Accounts"],
+    ["confirmed", "Confirmed Emails"],
+    ["pending", "Pending Applications"],
+    ["directors", "Director Appointments"],
+    ["organizations", "Organizations"],
+    ["events", "Events"],
+    ["tournaments", "Tournaments"],
+    ["matches", "Matches"],
+  ];
+  const line = (name, detail, status = "") =>
+    '<article class="entry-application-item"><div><strong>' +
+    escapeHtml(name) +
+    "</strong><small>" +
+    escapeHtml(detail) +
+    "</small></div>" +
+    (status ? '<span class="entry-pill">' + escapeHtml(status) + "</span>" : "") +
+    "</article>";
+  const group = (name, rows, empty) =>
+    '<section class="panel entry-account-panel admin-list"><h2>' +
+    name +
+    "</h2>" +
+    (rows.length ? rows.join("") : '<p class="entry-empty">' + empty + "</p>") +
+    "</section>";
+  const rows = overview || {};
+  return (
+    '<main class="entry-workspace admin-workspace"><header class="entry-workspace-head admin-heading">' +
+    '<span class="entry-option-kicker">UCL STAGING</span><h1>Administration</h1><p>' +
+    escapeHtml(profile?.display_name || "Administrator") +
+    '</p><div class="admin-actions">' +
+    action("Refresh", "entryrefresh", "secondary") +
+    action("Spectator Home", "entrystaging:players", "secondary") +
+    action("Sign Out", "entrysignout", "secondary") +
+    "</div></header>" +
+    (message ? '<p role="status" class="entry-message">' + escapeHtml(message) + "</p>" : "") +
+    (counts
+      ? '<div class="admin-metrics">' +
+        metrics
+          .map(
+            ([key, label]) =>
+              '<div class="panel admin-metric"><span>' +
+              label +
+              "</span><strong>" +
+              escapeHtml(counts[key] ?? "—") +
+              "</strong></div>"
+          )
+          .join("") +
+        "</div>"
+      : '<p role="alert" class="entry-message">Unable to load the admin overview. Refresh to retry.</p>') +
+    (counts
+      ? '<div class="entry-workspace-grid admin-grid">' +
+        group(
+          "Recent Accounts",
+          (rows.profiles || []).map((p) =>
+            line(
+              p.display_name,
+              [p.city, p.state, p.admin ? "Administrator" : p.account_kind]
+                .filter(Boolean)
+                .join(" · "),
+              p.confirmed ? "Confirmed" : "Unverified"
+            )
+          ),
+          "No accounts."
+        ) +
+        group(
+          "Director Appointments",
+          (rows.directors || []).map((d) =>
+            line(d.display_name, [d.role, d.state_code].filter(Boolean).join(" · "), "Active")
+          ),
+          "No active appointments."
+        ) +
+        group(
+          "Recent Events",
+          (rows.events || []).map((e) =>
+            line(
+              e.name,
+              [e.organization, e.city, e.state, e.tournament_count + " Tournaments"]
+                .filter(Boolean)
+                .join(" · "),
+              e.status
+            )
+          ),
+          "No events."
+        ) +
+        group(
+          "Testing",
+          [
+            line("Sample Competition", "Isolated browser fixtures"),
+            action("Open QA Preview", "entrypreview", "secondary"),
+          ],
+          ""
+        ) +
+        "</div>"
+      : "") +
+    (queue ||
+      '<section class="panel entry-account-panel admin-list"><h2>Director Approval Queue</h2><p class="entry-empty">No applications available to review.</p></section>') +
+    "</main>"
+  );
+}
+
+export function stagingDirectoryView({
+  tab = "players",
+  players = [],
+  search = "",
+  loading = false,
+  error = "",
+  signedIn = false,
+} = {}) {
+  const rows = players
+    .map(
+      (p) =>
+        '<article class="entry-application-item"><div><strong>' +
+        escapeHtml(p.display_name) +
+        "</strong><small>" +
+        escapeHtml([p.city, p.state].filter(Boolean).join(", ")) +
+        "</small></div></article>"
+    )
+    .join("");
+  return (
+    '<main class="entry-workspace staging-directory"><header class="entry-workspace-head admin-heading"><h1>Spectator Home</h1><div class="admin-actions">' +
+    action("UCL Home", "entrywelcome", "secondary") +
+    action(signedIn ? "My Account" : "Sign In", "entryaccount", "secondary") +
+    action("Settings", "settings", "secondary") +
+    '</div></header><div class="staging-tabs">' +
+    action("Players", "entrystaging:players", tab === "players" ? "primary" : "secondary") +
+    action("Events", "entrystaging:events", tab === "events" ? "primary" : "secondary") +
+    "</div>" +
+    '<section class="panel entry-account-panel admin-list">' +
+    (tab === "events"
+      ? '<h2>Events</h2><p class="entry-empty">No published events yet. Private event drafts are not visible to spectators.</p>'
+      : '<h2>Players</h2><form class="entry-form" id="uclStagingSearch"><label>Player Name<input maxlength="80" name="search" value="' +
+        escapeHtml(search) +
+        '" placeholder="Search By Name"></label><button class="entry-button primary" type="submit">Search</button></form>' +
+        (loading
+          ? '<p role="status">Loading players…</p>'
+          : error
+            ? '<p role="alert" class="entry-message">' + escapeHtml(error) + "</p>"
+            : rows || '<p class="entry-empty">No discoverable players found.</p>') +
+        (players.length === 25
+          ? '<p class="entry-empty">Showing 25 results. Search to narrow your results.</p>'
+          : "")) +
+    "</section></main>"
   );
 }

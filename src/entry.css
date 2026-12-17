@@ -877,3 +877,82 @@ body.entry-browser .top .account {
     margin-top: 0;
   }
 }
+
+/* Account and platform administration share the staging theme. */
+.admin-heading {
+  text-align: center;
+  padding-block: 12px 24px;
+}
+.admin-heading p {
+  margin-inline: auto;
+}
+.admin-actions,
+.staging-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+}
+.admin-actions .entry-button {
+  min-height: 44px;
+}
+.admin-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 18px;
+}
+.admin-metric {
+  padding: 16px;
+  text-align: center;
+  display: grid;
+  gap: 8px;
+  border-top: 3px solid var(--brand-red, #b51c3b);
+}
+.admin-metric strong {
+  font-size: clamp(24px, 4vw, 38px);
+  font-variant-numeric: tabular-nums;
+}
+.admin-list {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.admin-list h2 {
+  text-align: center;
+}
+.admin-grid {
+  margin-bottom: 18px;
+}
+.admin-list .entry-application-item:last-child {
+  border-bottom: 0;
+}
+.staging-tabs {
+  margin-bottom: 18px;
+}
+.staging-tabs > .entry-button {
+  flex: 1;
+}
+.staging-directory .entry-form {
+  margin-bottom: 18px;
+}
+.account-reference {
+  overflow-wrap: anywhere;
+}
+.confirmation-screen h1,
+.confirmation-screen p {
+  text-align: center;
+}
+@media (max-width: 700px) {
+  .admin-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .admin-actions .entry-button {
+    flex: 1 1 auto;
+  }
+  .entry-hero .entry-disclaimer .entry-button {
+    display: inline-flex;
+    min-height: 38px;
+    margin-inline: 4px;
+  }
+}
