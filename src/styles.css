@@ -558,6 +558,10 @@ label {
 .panel h2 {
   font-size: 19px;
 }
+.panel > h2,
+.panel > header > h2 {
+  text-align: var(--ucl-section-heading-align);
+}
 .panel p,
 .muted,
 p {
@@ -904,8 +908,8 @@ p {
 }
 .matchnav {
   display: flex;
-  align-items: center;
-  gap: 18px;
+  align-items: stretch;
+  gap: 12px;
   flex-wrap: wrap;
   margin-bottom: 20px;
 }
@@ -1173,7 +1177,12 @@ p {
   padding: 18px;
 }
 .matchnav .action {
-  flex-shrink: 0;
+  flex: 1 1 0;
+  min-width: 0;
+  text-align: center;
+}
+.matchnav .action:only-child {
+  flex: 0 1 auto;
 }
 @media (max-width: 650px) {
   .mapheading {
@@ -3061,14 +3070,14 @@ body.in-tournament .leaderboardtable tbody tr:nth-child(even) td.playercell {
   text-decoration: underline;
   text-underline-offset: 4px;
 }
-.panel > .sectionhead:has(> h2:first-child) {
-  gap: 12px;
+.panel > .sectionhead:has(> h2) {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  text-align: var(--ucl-section-heading-align);
 }
 .panel > .sectionhead h2 {
-  flex: 1;
-}
-.panel:has(> .sectionhead > h2:first-child) > .sectionhead:has(.primary) h2 {
-  text-align: center;
+  text-align: var(--ucl-section-heading-align);
 }
 .practice-name[hidden],
 .practice-name .field[hidden] {
@@ -3943,10 +3952,10 @@ body:not(.in-tournament) .top .tabs button:hover:not(.active) {
   margin-top: 24px;
 }
 .competition-section-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
+  display: grid;
+  justify-items: center;
+  text-align: var(--ucl-section-heading-align);
+  gap: 6px;
   margin-bottom: 14px;
 }
 .competition-section-heading h2 {
@@ -3954,7 +3963,7 @@ body:not(.in-tournament) .top .tabs button:hover:not(.active) {
   color: var(--ucl-dark-ink-142f4b, #142f4b);
   font-size: clamp(22px, 3vw, 27px);
   letter-spacing: -0.4px;
-  text-align: left;
+  text-align: var(--ucl-section-heading-align);
 }
 .section-kicker {
   font-size: 10px;
@@ -4265,15 +4274,15 @@ body:not(.in-tournament) .top .tabs button:hover:not(.active) {
   padding: 20px;
 }
 .dashboard-active-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  display: grid;
+  justify-items: center;
+  text-align: var(--ucl-section-heading-align);
+  gap: 6px;
   margin-bottom: 18px;
 }
 .dashboard-active-header h2 {
   margin: 3px 0 0;
-  text-align: left;
+  text-align: var(--ucl-section-heading-align);
   font-size: clamp(22px, 3vw, 27px);
   color: var(--ucl-dark-ink-123b32, #123b32);
 }
@@ -4874,11 +4883,11 @@ button.brand:focus-visible {
   cursor: pointer;
 }
 .leaderboard-sectionhead {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
+  display: grid;
+  justify-items: center;
+  text-align: var(--ucl-section-heading-align);
   margin-bottom: 18px;
-  gap: 12px;
+  gap: 6px;
 }
 .leaderboard-sectionhead h2 {
   margin: 5px 0 0;
@@ -5277,10 +5286,10 @@ body:not(.in-tournament) .top .tabs {
   padding: 22px;
 }
 .hub-filter-head {
-  display: flex;
-  align-items: end;
-  justify-content: space-between;
-  gap: 17px;
+  display: grid;
+  justify-items: center;
+  text-align: var(--ucl-section-heading-align);
+  gap: 12px;
   margin-bottom: 19px;
 }
 .hub-filter-head h2 {
@@ -5301,7 +5310,8 @@ body:not(.in-tournament) .top .tabs {
   font-weight: 850;
   color: var(--ucl-dark-ink-2d526f, #2d526f);
   max-width: 365px;
-  flex: 1;
+  width: 100%;
+  text-align: left;
 }
 .hub-filter-head .field {
   margin: 0;
@@ -7122,7 +7132,7 @@ body.bracket-mode .tournamentbracket {
   color: #dbe9f6;
 }
 .match-section-heading {
-  text-align: center;
+  text-align: var(--ucl-section-heading-align);
   display: grid;
   justify-items: center;
   gap: 5px;
@@ -7149,6 +7159,8 @@ body.bracket-mode .tournamentbracket {
   border-top-color: var(--ucl-red);
 }
 .match-scoreline {
+  display: grid;
+  text-align: center;
   background: none;
   padding: 0;
   grid-template-columns: minmax(0, 1fr) 18px minmax(0, 1fr);
@@ -7160,7 +7172,11 @@ body.bracket-mode .tournamentbracket {
   border-top: 4px solid var(--side-accent);
   border-radius: 10px;
   background: var(--ucl-dark-surface-f5f8fb, #f5f8fb);
-  padding: 12px 7px;
+  padding: 14px 7px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
   justify-content: space-between;
   min-width: 0;
 }
@@ -7174,6 +7190,12 @@ body.bracket-mode .tournamentbracket {
 .round-side-label.team-b {
   --side-accent: var(--ucl-chart-secondary);
 }
+.match-scoreline .scorename {
+  font-size: clamp(14px, 2.5vw, 20px);
+  font-weight: 800;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
 .match-scoreline .match-score-value {
   font-size: clamp(40px, 11vw, 64px);
   color: var(--side-accent);
@@ -7183,12 +7205,13 @@ body.bracket-mode .tournamentbracket {
 .match-score-divider {
   color: var(--ucl-dark-ink-60748c, #60748c);
   align-self: center;
+  justify-self: center;
   font-weight: 800;
   font-size: 22px;
 }
 .match-score-meta {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   margin: 12px 0 0;
   padding: 9px 0 0;
   border-top: 1px solid var(--ucl-chart-grid);
@@ -7241,7 +7264,7 @@ body.bracket-mode .tournamentbracket {
 .round-column-head,
 .match-round > summary {
   display: grid;
-  grid-template-columns: minmax(38px, 0.6fr) minmax(0, 1fr) minmax(0, 1fr) 18px;
+  grid-template-columns: minmax(0, 1fr) minmax(43px, 0.55fr) minmax(0, 1fr);
   align-items: center;
   text-align: center;
   gap: 6px;
@@ -7295,6 +7318,15 @@ body.bracket-mode .tournamentbracket {
 }
 .match-score-pair .team-b {
   color: var(--ucl-chart-secondary);
+}
+.round-number {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  align-self: stretch;
+  border-inline: 1px solid var(--ucl-chart-grid);
+  font-variant-numeric: tabular-nums;
 }
 .round-match-score {
   background: var(--ucl-dark-surface-ffffff, #ffffff);
@@ -7364,18 +7396,6 @@ body.bracket-mode .tournamentbracket {
   font-size: 18px;
   font-variant-numeric: tabular-nums;
 }
-.round-award {
-  display: grid;
-  text-align: center;
-  gap: 3px;
-  margin-top: 10px;
-  font-size: 12px;
-  color: var(--ucl-dark-ink-526d86, #526d86);
-}
-.round-award strong {
-  color: var(--ucl-dark-ink-102c4b, var(--ucl-navy));
-  font-size: 13px;
-}
 .match-empty {
   text-align: center;
   color: var(--ucl-dark-ink-60748c, #60748c);
@@ -7424,6 +7444,7 @@ body.bracket-mode .tournamentbracket {
   border-top: 1px solid var(--ucl-chart-grid);
 }
 .match-stats-table tbody th {
+  border-inline: 1px solid var(--ucl-chart-grid);
   color: var(--ucl-dark-ink-526d86, #526d86);
   font-weight: 650;
 }
@@ -7447,4 +7468,55 @@ body.bracket-mode .tournamentbracket {
   .match-scoreline .scorename {
     font-size: 14px;
   }
+  .match-scoreline {
+    grid-template-columns: minmax(0, 1fr) 12px minmax(0, 1fr);
+    gap: 5px;
+  }
+}
+
+.match-next-section {
+  border-top: 4px solid var(--ucl-brand-info);
+}
+.match-next-list {
+  display: grid;
+  gap: 9px;
+}
+.match-next-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, auto);
+  align-items: center;
+  gap: 12px;
+  border: 1px solid var(--ucl-chart-grid);
+  border-radius: 9px;
+  padding: 12px;
+}
+.match-next-row strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+.match-next-winner {
+  --match-result-color: var(--ucl-result-win);
+}
+.match-next-loser {
+  --match-result-color: var(--ucl-result-loss);
+}
+.match-next-status {
+  color: var(--match-result-color);
+  border: 1px solid var(--match-result-color);
+  background: transparent;
+  border-radius: 8px;
+  padding: 8px 12px;
+  min-height: 42px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  min-width: 94px;
+  font-size: 12px;
+  font-weight: 750;
+}
+button.match-next-status:hover {
+  background: var(--match-result-color);
+  color: var(--ucl-dark-surface-ffffff, #fff);
 }

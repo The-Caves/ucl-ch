@@ -42,7 +42,7 @@ import {
 import { loadLeagueEventDrafts, createLeagueEventDraft } from "./league-event-service.js";
 import { seedDemoSeason, DEMO_VERSION } from "./demo.js";
 import { scorecard, addScorecardRound } from "./scorecard.js";
-import { renderMatchScorecard } from "./match-scorecard-view.js";
+import { renderMatchScorecard, renderNextMatch } from "./match-scorecard-view.js";
 import {
   addRound,
   summarizeRounds,
@@ -55,9 +55,6 @@ import {
   makeDoubleElimination,
   recordResult,
   rating,
-  nextMatch,
-  winner,
-  loser,
   numberedMatches,
   schedulingQueue,
   assignNextBoard,
@@ -2307,12 +2304,8 @@ function liveMatchCard(m) {
 function matchPage() {
   const m = state.matches.find((x) => x.id === matchId);
   if (!m) return "<p>Match not found.</p>";
-  const e = event(m.eventId),
-    win = winner(m),
-    lost = loser(m),
-    nextW = nextMatch(state.matches, m.id, "winner"),
-    nextL = nextMatch(state.matches, m.id, "loser");
-  let body =
+  const e = event(m.eventId);
+  return (
     '<div class="matchnav">' +
     (matchFromPlayerHistory
       ? btn("Back to Match History", "page:publicplayerhistory", "ghost")
@@ -2329,29 +2322,9 @@ function matchPage() {
         btn("Director: Correct Match", "directorcorrect:" + m.id, "ghost") +
         btn(m.frozen ? "Unfreeze Assignment" : "Freeze Assignment", "holdmatch:" + m.id, "ghost") +
         "</div>"
-      : "");
-  if (m.status === "Final") {
-    body +=
-      '<section class="panel"><h2>Next Match</h2>' +
-      (win
-        ? '<div class="listitem"><strong>' +
-          safe(person(win)) +
-          " advances</strong>" +
-          (nextW ? btn("Next Match", "match:" + nextW.id, "tiny") : "") +
-          "</div>"
-        : "") +
-      (lost
-        ? '<div class="listitem"><span>' +
-          safe(person(lost)) +
-          "</span>" +
-          (nextL
-            ? btn("Losers Bracket", "match:" + nextL.id, "tiny")
-            : '<span class="muted">Eliminated</span>') +
-          "</div>"
-        : "") +
-      "</section>";
-  }
-  return body;
+      : "") +
+    renderNextMatch({ match: m, matches: state.matches, person })
+  );
 }
 
 const accountKey = "ucl-demo-users",

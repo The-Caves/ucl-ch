@@ -224,17 +224,55 @@ test("player identity leads the header and combined bag and round-result graphs 
 test("spectator match scorecard has compact expandable rounds with real bag totals", async ({
   page,
 }) => {
+  await page.addInitScript(() => localStorage.setItem("ucl-theme", "dark"));
   await page.goto("/");
   await page.locator('[data-action="entryspectate"]').click();
   await page.locator("#hubPlayerSearch").fill("Jordan");
   await page.locator('[data-action="playerdetail:1"]').click();
+  const centered = await page
+    .locator(".hub-profile-events .competition-section-heading h2")
+    .evaluateAll((headings) =>
+      headings.every((h) => {
+        const a = h.getBoundingClientRect(),
+          b = h.parentElement.getBoundingClientRect();
+        return Math.abs(a.left + a.width / 2 - b.left - b.width / 2) < 2;
+      })
+    );
+  expect(centered).toBe(true);
+  await page.locator('[data-action="playerhistory:matches"]').first().click();
   await page
-    .locator(".recent-match-card")
+    .locator(".match-history-card")
     .filter({ hasText: "Singles" })
     .first()
-    .getByRole("button", { name: "Match", exact: true })
+    .getByRole("button", { name: "View Match", exact: true })
     .click();
   await expect(page.locator(".match-scorecard h2")).toHaveText("Match Score");
+  const nav = page.locator(".matchnav .action");
+  await expect(nav).toHaveCount(2);
+  const layout = await nav.evaluateAll((buttons) =>
+    buttons.map((el) => {
+      const r = el.getBoundingClientRect();
+      return { left: r.left, right: r.right, top: r.top, width: r.width };
+    })
+  );
+  expect(Math.abs(layout[0].width - layout[1].width)).toBeLessThan(2);
+  expect(Math.abs(layout[0].top - layout[1].top)).toBeLessThan(2);
+  const score = page.locator(".match-scoreline");
+  expect(await score.evaluate((el) => getComputedStyle(el).display)).toBe("grid");
+  const sides = await score.locator(".match-score-side").evaluateAll((els) =>
+    els.map((el) => {
+      const r = el.getBoundingClientRect();
+      return { top: r.top, left: r.left, width: r.width };
+    })
+  );
+  expect(Math.abs(sides[0].top - sides[1].top)).toBeLessThan(2);
+  expect(sides[1].left).toBeGreaterThan(sides[0].left + sides[0].width);
+  await expect(page.locator(".match-score-meta dt")).toHaveText(["Board", "Rounds"]);
+  await expect(page.locator(".round-column-head > span")).toHaveText([
+    "Round Points",
+    "Round",
+    "Match Score",
+  ]);
   const rounds = page.locator(".match-round-section details");
   expect(await rounds.count()).toBeGreaterThan(1);
   await expect(page.locator(".match-round-section details[open]")).toHaveCount(0);
@@ -242,6 +280,8 @@ test("spectator match scorecard has compact expandable rounds with real bag tota
   await first.locator("summary").click();
   await expect(first).toHaveAttribute("open", "");
   await expect(first.locator(".round-bag-breakdown")).toHaveCount(2);
+  await expect(first.locator(".round-award")).toHaveCount(0);
+  await expect(first.locator("summary > span").nth(1)).toHaveClass("round-number");
   for (const breakdown of await first.locator(".round-bag-breakdown").all()) {
     const values = (await breakdown.locator("dd").allTextContents()).map(Number);
     expect(values.reduce((a, b) => a + b, 0)).toBe(4);
@@ -257,5 +297,44 @@ test("spectator match scorecard has compact expandable rounds with real bag tota
   ).toBe(true);
   await first.locator("summary").click();
   await expect(first).not.toHaveAttribute("open", "");
-  await expect(page.locator(".match-stat-section table")).toBeVisible();
+  const table = page.locator(".match-stat-section table");
+  await expect(table).toBeVisible();
+  await expect(table.locator("thead th").nth(1)).toHaveText("Stat");
+  await expect(table.locator("tbody tr th")).toHaveText([
+    "Rounds",
+    "PPR",
+    "OPPR",
+    "DPR",
+    "Total Points",
+    "Bags In",
+    "Bags In %",
+    "Bags On",
+    "Bags On %",
+    "Bags Off",
+    "Bags Off %",
+    "4 Baggers",
+    "4 Bagger %",
+  ]);
+  const next = page.locator(".match-next-section");
+  await expect(next.locator("h2")).toHaveText("Next Match");
+  await expect(next.locator(".match-next-row")).toHaveCount(2);
+  const colors = await next
+    .locator(".match-next-status")
+    .evaluateAll((nodes) => nodes.map((el) => getComputedStyle(el).borderColor));
+  expect(colors[0]).not.toBe(colors[1]);
+  await expect(next.locator(".match-next-winner strong")).not.toContainText("advances");
+  await expect(next).not.toContainText("Losers Bracket");
+  for (const width of [320, 390, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    const fits = await page
+      .locator(".match-scorecard,.match-round-section,.match-stat-section,.match-next-section")
+      .evaluateAll((nodes) => nodes.every((el) => el.scrollWidth <= el.clientWidth + 1));
+    expect(fits).toBe(true);
+    expect(
+      await score.evaluate((el) => {
+        const [a, b] = el.querySelectorAll(".match-score-side");
+        return Math.abs(a.getBoundingClientRect().top - b.getBoundingClientRect().top) < 2;
+      })
+    ).toBe(true);
+  }
 });

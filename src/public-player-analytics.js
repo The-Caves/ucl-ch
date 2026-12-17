@@ -1131,7 +1131,7 @@ export function renderAnalytics(
         "</div></div>"
     ) +
     section(
-      "Head-to-Head",
+      "Head to Head",
       "",
       controls("head", ["format"]) +
         '<label class="public-search">Search Opponent<input id="statsOpponentSearch" type="search" placeholder="Opponent Name" value="' +

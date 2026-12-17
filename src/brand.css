@@ -12,6 +12,9 @@
   --ucl-brand-red-light: #ed5870;
   --ucl-brand-info: #285983;
   --ucl-brand-contrast: #ffffff;
+  --ucl-section-heading-align: center;
+  --ucl-result-win: #167850;
+  --ucl-result-loss: var(--ucl-red);
   --ucl-chart-primary: var(--ucl-red);
   --ucl-chart-secondary: var(--ucl-blue);
   --ucl-chart-tertiary: #9c731e;
@@ -20,6 +23,8 @@
   --ucl-chart-guide: #26394b;
 }
 html[data-theme="dark"] {
+  --ucl-result-win: #83d6ac;
+  --ucl-result-loss: #f17b93;
   --ucl-chart-primary: #f17b93;
   --ucl-chart-secondary: #74b2e1;
   --ucl-chart-tertiary: #e2bb65;

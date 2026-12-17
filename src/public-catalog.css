@@ -253,10 +253,10 @@ body.entry-browser:not(.in-tournament) .wrap {
   margin: 28px 0;
 }
 .public-section-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
+  display: grid;
+  justify-items: center;
+  text-align: var(--ucl-section-heading-align);
+  gap: 6px;
   margin: 0 0 12px;
 }
 .public-section-heading h2 {
@@ -2895,10 +2895,10 @@ body.entry-screen .appearance-settings {
   margin: 8px 0 14px;
 }
 .history-filter-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
+  display: grid;
+  justify-items: center;
+  text-align: var(--ucl-section-heading-align);
+  gap: 6px;
   margin-bottom: 12px;
 }
 .history-filter-heading h2 {
@@ -3638,7 +3638,7 @@ html[data-theme="dark"] .chart-series.tertiary {
   display: flex;
   flex-direction: column;
   align-items: center;
-  text-align: center;
+  text-align: var(--ucl-section-heading-align);
   gap: 5px;
   justify-content: center;
   background: var(--ucl-brand-panel);
