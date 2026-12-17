@@ -23,6 +23,8 @@ values ('f0c10000-0000-4000-8000-000000000001','ucl-qa-national@example.invalid'
 ('f0c10000-0000-4000-8000-000000000006','ucl-qa-player@example.invalid','{"display_name":"QA player"}'),
 ('f0c10000-0000-4000-8000-000000000007','ucl-qa-other@example.invalid','{"display_name":"QA other"}'),
 ('f0c10000-0000-4000-8000-000000000008','ucl-qa-stateduplicate@example.invalid','{"display_name":"QA stateDuplicate"}');
+-- Confirm only these synthetic fixture accounts, as required by the current reviewer gate.
+update auth.users set email_confirmed_at=now() where id::text like 'f0c10000-0000-4000-8000-%';
 insert into app_private.director_appointments(user_id,role)
 values ('f0c10000-0000-4000-8000-000000000001','national');
 insert into ucl_qa_results values ('fixture auth trigger created private profiles',

@@ -26,9 +26,9 @@ export function makeBracket(ids, eventId) {
   return resolveByes(rows);
 }
 export function makeDoubleElimination(ids, eventId) {
-  if (ids.length < 3 || ids.length > 128)
-    throw Error("Double elimination requires 3–128 competitors");
-  const n = 2 ** Math.ceil(Math.log2(Math.max(4, ids.length))),
+  if (ids.length < 2 || ids.length > 128)
+    throw Error("Double elimination requires 2–128 competitors");
+  const n = 2 ** Math.ceil(Math.log2(ids.length)),
     k = Math.log2(n),
     rows = [];
   const match = (side, round, slot, sourceA = null, sourceB = null, a = null, b = null) => ({
@@ -72,7 +72,8 @@ export function makeDoubleElimination(ids, eventId) {
         b = ref("W", 1, 2 * i + 1, "loser");
       } else if (j % 2 === 0) {
         a = ref("L", j - 1, i);
-        b = ref("W", j / 2 + 1, i, "loser");
+        // Cross into the adjacent sibling section; the last drop has one destination.
+        b = ref("W", j / 2 + 1, count > 1 ? i ^ 1 : i, "loser");
       } else {
         a = ref("L", j - 1, 2 * i);
         b = ref("L", j - 1, 2 * i + 1);
@@ -80,7 +81,9 @@ export function makeDoubleElimination(ids, eventId) {
       rows.push(match("L", j, i, a, b));
     }
   }
-  rows.push(match("F", 1, 0, ref("W", k, 0), ref("L", 2 * k - 2, 0)));
+  rows.push(
+    match("F", 1, 0, ref("W", k, 0), k === 1 ? ref("W", 1, 0, "loser") : ref("L", 2 * k - 2, 0))
+  );
   rows.push(match("F", 2, 0, ref("F", 1, 0, "loser"), ref("F", 1, 0, "winner")));
   return resolveByes(rows);
 }

@@ -332,7 +332,9 @@ test("seed previews are server-owned, visibly reviewable and separately locked",
   assert.doesNotMatch(preview, /<QA>/);
   const locked = render({ ...t, status: "ready" }, { ...plan, locked: true });
   assert.match(locked, /Seeds are locked/);
-  assert.doesNotMatch(locked, /data-seed-command/);
-  assert.doesNotMatch(render({ ...t, seeding_method: "manual" }, null), /data-seed-command/);
+  assert.match(locked, /Generate Bracket/);
+  assert.doesNotMatch(locked, /data-seed-command="lock"/);
+  assert.match(render({ ...t, seeding_method: "manual" }, null), /Prepare Seed Preview/);
+  assert.match(render({ ...t, seeding_method: "manual" }, plan), /Save Manual Seed Order/);
   assert.doesNotMatch(render({ ...t, format: "doubles_swap" }, null), /data-seed-command/);
 });

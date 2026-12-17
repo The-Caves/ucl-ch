@@ -1,3 +1,4 @@
+import { bracketLayout } from "./bracket-layout.js";
 // Private, server-authorized staging setup. Never read or mutate the demo simulator.
 const html = (value) =>
   String(value ?? "").replace(
@@ -152,6 +153,7 @@ export function parseCompetitionRoute(hash) {
   if (tournamentId === "new" && !sub) return { view: "new_tournament", eventId };
   if (!uuid.test(tournamentId || "")) return null;
   if (!sub) return { view: "tournament", eventId, tournamentId };
+  if (sub === "bracket" && !participantId) return { view: "bracket", eventId, tournamentId };
   if (["edit", "cancel"].includes(sub) && !participantId)
     return { view: sub + "_tournament", eventId, tournamentId };
   if (sub === "participants" && participantId === "add")
@@ -389,6 +391,7 @@ export function competitionPage(route, operations, workspace, states, roles, fil
           )
         : empty("Event creation requires an active organization membership.")
     }`;
+  if (view === "bracket") return competitionBracketPage(tp, operations.bracket);
   if (!e) return empty("This event is unavailable.");
   if (view === "event") return competitionDetailView(detail, roles, filters.offset);
   const editable = ["draft", "scheduled"].includes(e.status);
@@ -478,7 +481,7 @@ export function competitionPage(route, operations, workspace, states, roles, fil
             : '<p class="competition-hint">No rating restrictions. Unrated and provisional players may register.</p>')
       ) +
       panel("Participants", routeLink("View Participants", tp + "/participants", "primary")) +
-      seedPreparationPanel(e, t, detail.seed_plan)
+      seedPreparationPanel(e, t, detail.seed_plan, detail.bracket_generated)
     );
   const rosterPath = (tournamentId ? tp : path) + "/participants";
   const fixedDoubles = t?.format === "fixed_doubles";
@@ -553,36 +556,111 @@ export function competitionPage(route, operations, workspace, states, roles, fil
     empty("This action is unavailable for the current competition status.")
   );
 }
-function seedPreparationPanel(event, tournament, plan) {
+function seedPreparationPanel(event, tournament, plan, generated) {
   const supported =
     ["singles", "fixed_doubles", "blind_draw_doubles"].includes(tournament.format) &&
-    ["random", "csr", "ppr"].includes(tournament.seeding_method);
+    ["random", "csr", "ppr", "manual"].includes(tournament.seeding_method);
   if (!supported)
-    return panel(
-      "Seeding",
-      empty("Manual seeding and swap qualification are not available in staging yet.")
-    );
+    return panel("Seeding", empty("Swap qualification is not available in staging yet."));
   const available =
     event.status === "scheduled" && tournament.status === "registration" && !tournament.frozen;
+  const attrs = (command, planId = "") =>
+    `data-seed-command="${command}" data-event="${html(event.id)}" data-tournament="${html(tournament.id)}" data-plan="${html(planId)}"`;
   const action = (command, label, planId = "") =>
-    `<form class="comp-registration-action" data-seed-command="${command}" data-event="${html(event.id)}" data-tournament="${html(tournament.id)}" data-plan="${html(planId)}"><button type="submit" class="entry-button primary">${label}</button><p class="registration-message" role="status"></p></form>`;
-  const rows = (plan?.entries || [])
+    `<form class="comp-registration-action" ${attrs(command, planId)}><button type="submit" class="entry-button primary">${label}</button><p class="registration-message" role="status"></p></form>`;
+  const entries = plan?.entries || [];
+  const manual = available && plan && !plan.locked && tournament.seeding_method === "manual";
+  const rows = entries
     .map(
       (entry) =>
-        `<article class="admin-record comp-roster-row"><div><strong>Seed ${html(entry.seed)} · ${html(entry.display_name)}</strong>${entry.solo ? "<small>Solo Slot — One Real Player</small>" : ""}</div></article>`
+        `<article class="admin-record comp-roster-row"><div><strong>Seed ${html(entry.seed)} · ${html(entry.display_name)}</strong>${entry.solo ? "<small>Solo Slot — One Real Player</small>" : ""}</div>${manual ? `<label class="comp-manual-seed">New Seed<input type="number" name="seed_${html(entry.seed)}" aria-label="New seed for ${html(entry.display_name)}" min="1" max="${entries.length}" value="${html(entry.seed)}" required></label>` : ""}</article>`
     )
     .join("");
+  const path = base + "/" + event.id + "/tournaments/" + tournament.id + "/bracket";
   return panel(
     "Seeding",
     (plan?.locked
-      ? '<p class="competition-hint">Seeds are locked. Bracket generation is the next step; no matches have been created.</p>'
-      : '<p class="competition-hint">Check in or withdraw every active competitor, then prepare a seed preview. Review it before locking. No matches are created.</p>') +
+      ? '<p class="competition-hint">Seeds are locked. ' +
+        (generated
+          ? "The bracket has been generated."
+          : "Generate the bracket from these locked seeds.") +
+        "</p>"
+      : '<p class="competition-hint">Check in or withdraw every active competitor, then prepare and review a seed preview. No matches are created until bracket generation.</p>') +
       (rows
-        ? `<div class="competition-actions">${pill(plan.locked ? "locked" : "prepared")}</div>${rows}`
+        ? `<div class="competition-actions">${pill(plan.locked ? "locked" : "prepared")}</div>${manual ? `<form class="comp-registration-action" ${attrs("reorder", plan.id)}><p class="competition-hint">Assign each seed number exactly once. Save the order before locking.</p>${rows}<button type="submit" class="entry-button primary">Save Manual Seed Order</button><p class="registration-message" role="status"></p></form>` : rows}`
         : "") +
       (available && !plan?.locked
         ? `<div class="competition-actions">${action("prepare", plan ? "Regenerate Preview" : "Prepare Seed Preview")}${plan ? action("lock", "Lock Seeds", plan.id) : ""}</div>`
-        : "")
+        : "") +
+      (generated
+        ? routeLink("View Bracket", path, "primary")
+        : plan?.locked &&
+            event.status === "scheduled" &&
+            tournament.status === "ready" &&
+            !tournament.frozen
+          ? action("generate", "Generate Bracket")
+          : "")
+  );
+}
+export function manualSeedOrder(formData) {
+  const values = [...formData].map(([key, value]) => ({
+    old: Number(key.slice(5)),
+    next: Number(value),
+  }));
+  const n = values.length;
+  if (
+    !n ||
+    values.some((x) => !Number.isInteger(x.next) || x.next < 1 || x.next > n) ||
+    new Set(values.map((x) => x.next)).size !== n
+  )
+    throw Error("Assign each seed number from 1 to " + n + " exactly once.");
+  return values.sort((a, b) => a.next - b.next).map((x) => x.old);
+}
+function competitionBracketPage(path, graph) {
+  if (!graph?.generated) return back("Tournament", path) + empty("No bracket has been generated.");
+  const matches = graph.matches || [],
+    layout = bracketLayout(matches);
+  const name = (player, source) =>
+    html(
+      player ||
+        (source
+          ? (source.outcome === "winner" ? "Winner" : "Loser") + " of Match " + source.matchNumber
+          : "Bye")
+    );
+  const label = (m) =>
+    m.resolution === "bye"
+      ? "Bye — Advanced"
+      : m.resolution === "empty"
+        ? "Empty — Skipped"
+        : m.resolution === "reset_not_needed"
+          ? "Reset Not Needed"
+          : m.conditionalReset && m.status === "pending"
+            ? "If Needed"
+            : m.status === "final"
+              ? "Final"
+              : m.status === "ready"
+                ? "Ready"
+                : "Pending";
+  return (
+    back("Tournament", path) +
+    hero(graph.tournament_name, graph.event_name) +
+    panel(
+      "Elimination Bracket",
+      facts([
+        ["Format", graph.elimination === "double" ? "Double Elimination" : "Single Elimination"],
+        ["Competitors", graph.competitor_count],
+        ["Bracket Size", graph.field_size],
+      ]) +
+        '<p class="competition-hint">Scroll or zoom to explore the bracket. Dashed connections show loser destinations. Conditional championship reset appears only if needed.</p>' +
+        '<label class="comp-bracket-zoom">Zoom <input type="range" data-comp-bracket-zoom min="35" max="125" value="100" aria-label="Bracket zoom"></label>' +
+        `<div class="comp-bracket-viewport" tabindex="0" aria-label="Scrollable elimination bracket"><div class="comp-bracket-extent" style="width:${layout.width}px;height:${layout.height}px" data-width="${layout.width}" data-height="${layout.height}"><div class="comp-bracket-map" style="width:${layout.width}px;height:${layout.height}px"><strong class="comp-bracket-heading" style="top:20px">Upper Bracket</strong>${graph.elimination === "double" ? `<strong class="comp-bracket-heading" style="top:${layout.losersTop - 48}px">Lower Bracket</strong><strong class="comp-bracket-heading" style="top:20px;left:${layout.finalX}px">Championship</strong>` : ""}<svg class="comp-bracket-edges" width="${layout.width}" height="${layout.height}" aria-hidden="true">${layout.lines.map((l) => `<polyline class="${l.outcome === "loser" ? "comp-loser-edge" : ""}" points="${l.points}"/>`).join("")}</svg>${matches
+          .map((m) => {
+            const pos = layout.positions.get(m.id);
+            const scored = m.status === "final";
+            return `<article class="comp-bracket-node" style="left:${pos.x}px;top:${pos.y}px;width:${layout.cardW}px;height:${layout.cardH}px"><small>Match ${html(m.matchNumber)} · ${label(m)}</small><div><span>${name(m.a, m.sourceA)}</span>${scored ? `<b>${html(m.scoreA)}</b>` : ""}</div><div><span>${name(m.b, m.sourceB)}</span>${scored ? `<b>${html(m.scoreB)}</b>` : ""}</div></article>`;
+          })
+          .join("")}</div></div></div>`
+    )
   );
 }
 // Shared client-side visibility gate; Postgres is authoritative for permissions, dates and locks.

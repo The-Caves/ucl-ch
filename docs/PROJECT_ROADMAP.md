@@ -181,7 +181,9 @@ See [Phase 2 — Private competition setup](PHASE_2_COMPETITION.md) for the data
 - [x] Director-controlled event/tournament configuration, registration/check-in and withdrawals across all five formats.
 - [x] Server-enforced CSR/PPR eligibility using private authoritative rating snapshots; real ratings require the trusted official-results projection or approved source.
 - [x] Checked-in singles/fixed doubles/blind draw seed preview and lock (random, CSR, PPR); atomic blind draw pairing, odd solo entry, no fabricated matches.
-- [ ] Manual seeding and rotating swap qualification, post-rounder team formation, and qualification-based seeding.
-- [ ] Transactional bracket generation/advancement and corrections.
+- [x] Manual seed preview reorder, validation, audit and lock.
+- [ ] Rotating swap qualification, post-rounder team formation, and qualification-based seeding.
+- [x] Transactional single/double elimination generation, 2–128 entries, sibling-section loser crossover, seeded byes and conditional reset; internal advancement resolver tested.
+- [ ] Integrate trusted scoring finalization with bracket advancement and audited corrections.
 - [ ] Board assignment, secure tablet pairing/device health, transactional scoring and cross-device spectator synchronization.
 - [ ] Incremental official rating/stat projection, real Auth and cross-device pilot, director UI polish.
