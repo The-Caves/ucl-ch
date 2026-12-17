@@ -1,4 +1,4 @@
-import { eventCreateForm, competitionDetailView } from "./competition-management.js";
+import { eventCreateForm, competitionPage } from "./competition-management.js";
 import { BRAND } from "./brand.js";
 import { CSR_LABEL, OPPR_LABEL } from "./metric-labels.js";
 import { renderPlayerAvatar } from "./favorites.js";
@@ -863,30 +863,15 @@ export function directorWorkspaceView({
           empty("This director is not available in your scope.") +
             link("Back to Directors", "directory")
         );
-  else if (selected.id === "competition" && operations.eventDetail)
-    content = competitionDetailView(operations.eventDetail, roles, filters.offset);
   else if (selected.id === "competition")
-    content =
-      `<div class="director-metrics">${metric("competition", counts.live, "Live Events")}${metric("competition", counts.events, "Events in Scope")}${metric("competition", counts.drafts, "Drafts")}</div>` +
-      (leagueEventDraftView(draftWorkspace, roles, false) ||
-        empty("Event draft creation is unavailable.")) +
-      panel(
-        "Event Operations",
-        filter(
-          [
-            ["all", "All Statuses"],
-            ["draft", "Draft"],
-            ["scheduled", "Scheduled"],
-            ["live", "Live"],
-            ["completed", "Completed"],
-            ["cancelled", "Cancelled"],
-          ],
-          "Event, Venue or City"
-        ) +
-          (events.map((r) => eventRecord(r, true)).join("") ||
-            empty("No events match your filters.")) +
-          pagination(events)
-      );
+    content = competitionPage(
+      operations.route || { view: "dashboard" },
+      operations,
+      draftWorkspace,
+      STATES,
+      roles,
+      filters
+    );
   else
     content = `<div class="director-metrics">${metric("competition", counts.live, "Live Events")}${metric("competition", counts.events, "Events in Scope")}${metric("directory", counts.directors, "Directors in Scope")}${canReview ? metric("approvals", counts.pending, "Pending Approvals") : ""}</div><div class="admin-overview-grid">${panel(
       "Competition Activity",
@@ -896,7 +881,7 @@ export function directorWorkspaceView({
         .join("") || empty("No events in your scope yet. Create a draft to get started.")) +
         link("Events and Tournaments", "competition")
     )}${canReview ? panel("Your Approval Queue", (approvals.slice(0, 3).map(approvalRecord).join("") || empty("No pending applications in your approval scope.")) + link("View All Approvals", "approvals")) : ""}${panel("Director Network", (directors.slice(0, 3).map(directorRecord).join("") || empty("No active director appointments in your scope.")) + link("Open Director Directory", "directory"))}${panel("Event Setup", empty("Create and organize your staging event drafts. Publishing, registration and live scoring are the next competition milestone.") + link("Manage Events", "competition"))}</div>`;
-  return `<div class="admin-surface director-surface"><header class="admin-command-header"><div class="admin-header-title"><span class="admin-wordmark">UCL</span><div><strong>Director Hub</strong><small>${escapeHtml(scope)}</small></div></div><div class="admin-header-tools"><button class="admin-header-link" data-action="entryrefresh">Refresh</button><button class="admin-header-link director-switch" data-action="entryswitch:player">Player View</button><button class="admin-header-link admin-settings-icon" aria-label="Settings" data-action="settings">${adminGear}</button><button class="admin-header-link admin-signout" data-action="entrysignout">Sign Out</button></div></header><div class="director-top-nav" aria-label="Director Navigation">${nav}</div><details class="admin-mobile-nav director-mobile-nav"><summary>Menu <strong>${selected.label}</strong></summary><nav aria-label="Mobile Director Navigation">${nav}</nav></details><div class="admin-workspace"><main class="admin-dashboard-main" id="director-page" tabindex="-1"><header class="admin-page-heading"><h1>${selected.id === "overview" ? "Director Dashboard" : selected.label}</h1>${selected.id === "overview" ? `<p class="director-welcome-name">Welcome, ${escapeHtml(name)}.</p>` : ""}</header>${message ? `<p role="status" class="entry-message">${escapeHtml(message)}</p>` : ""}${content}</main></div></div>`;
+  return `<div class="admin-surface director-surface"><header class="admin-command-header"><div class="admin-header-title"><span class="admin-wordmark">UCL</span><div><strong>Director Hub</strong><small>${escapeHtml(scope)}</small></div></div><div class="admin-header-tools"><button class="admin-header-link" data-action="entryrefresh">Refresh</button><button class="admin-header-link director-switch" data-action="entryswitch:player">Player View</button><button class="admin-header-link admin-settings-icon" aria-label="Settings" data-action="settings">${adminGear}</button><button class="admin-header-link admin-signout" data-action="entrysignout">Sign Out</button></div></header><div class="director-top-nav" aria-label="Director Navigation">${nav}</div><details class="admin-mobile-nav director-mobile-nav"><summary>Menu <strong>${selected.label}</strong></summary><nav aria-label="Mobile Director Navigation">${nav}</nav></details><div class="admin-workspace"><main class="admin-dashboard-main" id="director-page" tabindex="-1">${selected.id === "competition" && operations && !operations.loading && !operations.error ? "" : `<header class="admin-page-heading"><h1>${selected.id === "overview" ? "Director Dashboard" : selected.label}</h1>${selected.id === "overview" ? `<p class="director-welcome-name">Welcome, ${escapeHtml(name)}.</p>` : ""}</header>`}${message ? `<p role="status" class="entry-message">${escapeHtml(message)}</p>` : ""}${content}</main></div></div>`;
 }
 
 export function directorReviewView(r) {
