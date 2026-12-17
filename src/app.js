@@ -29,6 +29,8 @@ import {
   ADMIN_PAGES,
   DIRECTOR_PAGES,
   directorReviewView,
+  PLAYER_PAGES,
+  playerHeaderNav,
 } from "./entry-views.js";
 import { getUclAuth } from "./ucl-auth-client.js";
 import {
@@ -2390,8 +2392,21 @@ const currentDirectorPage = () => {
     return "overview";
   return DIRECTOR_PAGES.some((x) => x.id === id) ? id : "overview";
 };
+const playerRoute = () => {
+  const id = location.hash.match(/^#player(?:\/([a-z]+))?$/)?.[1];
+  return PLAYER_PAGES.includes(id) ? id : "home";
+};
 const directorMode = () =>
-  !isPlatformAdmin() && realDirectorRoles.length > 0 && location.hash !== "#player";
+  !isPlatformAdmin() && realDirectorRoles.length > 0 && !/^#player(?:\/|$)/.test(location.hash);
+const memberWorkspace = () =>
+  entryMode === "account" &&
+  Boolean(realAccount) &&
+  !isPlatformAdmin() &&
+  !directorMode() &&
+  !directorAwaitingAccess();
+const memberPreview = () => isPublicView() && browserAudience === "member" && Boolean(realAccount);
+const memberNavigation = () => isPublicView() || memberWorkspace();
+
 const accountRoute = () => {
   if (isPlatformAdmin()) return "#admin/" + currentAdminPage();
   if (directorMode())
@@ -2400,12 +2415,14 @@ const accountRoute = () => {
       currentDirectorPage() +
       (currentDirectorPage() === "profile" && directorProfileId() ? "/" + directorProfileId() : "")
     );
-  return "#player";
+  return playerRoute() === "home" ? "#player" : "#player/" + playerRoute();
 };
 const directorProfileId = () =>
   location.hash.match(/^#director\/profile\/([0-9a-f-]{36})$/i)?.[1] || null;
 const hasAccountRoute = () =>
-  /^#(?:admin\/[a-z]+|director\/[a-z]+(?:\/[0-9a-f-]{36})?|player)$/i.test(location.hash);
+  /^#(?:admin\/[a-z]+|director\/[a-z]+(?:\/[0-9a-f-]{36})?|player(?:\/[a-z]+)?)$/i.test(
+    location.hash
+  );
 const directorAwaitingAccess = () =>
   realAccount?.profile?.account_kind === "director" &&
   !realDirectorRoles.length &&
@@ -2455,15 +2472,30 @@ function navigateDirector(path) {
   window.scrollTo(0, 0);
 }
 
-async function openStagingDirectory(tab = "players", search = "") {
+// Player navigation keeps the authenticated identity and uses bounded staging reads.
+function navigatePlayer(id, { replace = false } = {}) {
+  if (!realAccount || isPlatformAdmin() || directorAwaitingAccess() || !PLAYER_PAGES.includes(id))
+    return;
+  const route = id === "home" ? "#player" : "#player/" + id;
+  if (location.hash !== route) history[replace ? "replaceState" : "pushState"](null, "", route);
+  entryMode = "account";
+  entryMessage = "";
+  closeDrawer();
+  if (id === "players") void loadStagingPlayers("");
+  else {
+    ++stagingRequestSeq;
+    render();
+  }
+  window.scrollTo(0, 0);
+}
+async function loadStagingPlayers(search = "") {
   const seq = ++stagingRequestSeq;
-  stagingTab = tab === "events" ? "events" : "players";
+  stagingTab = "players";
   stagingSearch = search.trim().slice(0, 80);
   stagingPlayers = [];
   stagingError = "";
-  stagingLoading = stagingTab === "players";
-  showEntry("staging");
-  if (!stagingLoading) return;
+  stagingLoading = true;
+  render();
   try {
     const { client } = await getUclAuth();
     let query = client
@@ -2482,9 +2514,22 @@ async function openStagingDirectory(tab = "players", search = "") {
   } finally {
     if (seq === stagingRequestSeq) {
       stagingLoading = false;
-      if (entryMode === "staging") render();
+      if (entryMode === "staging" || (memberWorkspace() && playerRoute() === "players")) render();
     }
   }
+}
+async function openStagingDirectory(tab = "players", search = "") {
+  if (memberWorkspace()) {
+    if (tab === "players" && playerRoute() === "players") return loadStagingPlayers(search);
+    return navigatePlayer(tab === "events" ? "events" : "players");
+  }
+  stagingTab = tab === "events" ? "events" : "players";
+  entryMode = "staging";
+  entryMessage = "";
+  if (stagingTab === "players") return loadStagingPlayers(search);
+  ++stagingRequestSeq;
+  stagingLoading = false;
+  render();
 }
 
 async function resendEntryConfirmation() {
@@ -2626,6 +2671,7 @@ async function refreshRealAccount({ autoRestore = false } = {}) {
       return;
     }
     showEntry(entryDirectorIntent && !nextRoles.length && !isPlatformAdmin() ? "apply" : "account");
+    if (memberWorkspace() && playerRoute() === "players") void loadStagingPlayers();
   }
 }
 async function submitEntryAuth(e) {
@@ -3040,6 +3086,7 @@ async function signOutReal() {
     return;
   }
   ++accountLoadSeq;
+  ++stagingRequestSeq;
   realAccount = null;
   clearAccountFavorites();
   realDirectorRoles = [];
@@ -3097,7 +3144,7 @@ function favoriteOwner() {
 function favoriteTarget(kind, id) {
   id = String(id);
   if (kind === "player") {
-    const p = searchableRoster(players, isPublicView() ? [] : accounts).find(
+    const p = searchableRoster(players, isPublicView() || memberWorkspace() ? [] : accounts).find(
       (p) => String(p.id) === id
     );
     return p
@@ -3111,7 +3158,7 @@ function favoriteTarget(kind, id) {
         }
       : null;
   }
-  const groups = isPublicView() ? publicGroups() : state.eventGroups;
+  const groups = isPublicView() || memberWorkspace() ? publicGroups() : state.eventGroups;
   if (kind === "event") {
     const g = groups?.find((x) => String(x.id) === id);
     return g
@@ -3273,7 +3320,7 @@ async function applyFavorite(kind, id, saved, owner) {
         : store.rows.filter((r) => !isFavorite([r], kind, id));
     }
     if (favoriteOwner() === owner) {
-      if (page === "favorites") render();
+      if (page === "favorites" || (memberWorkspace() && playerRoute() === "favorites")) render();
       else updateFavoriteButtons(kind, id, saved);
       favoriteToast(saved ? "Saved to Favorites" : "Removed from Favorites");
     }
@@ -3308,8 +3355,7 @@ function resumeFavorite() {
   browserAudience = "member";
   accountId = null;
   if (!target || !favoriteTarget(target.kind, target.id)) {
-    page = "spectatorhome";
-    render();
+    navigatePlayer("home");
     return;
   }
   if (target.kind === "player") {
@@ -3361,7 +3407,7 @@ function closeDrawer(restoreFocus = false) {
 function placeNavigation() {
   const nav = $("#nav"),
     drawer = $("#mobileNavDrawer");
-  if (isPublicView() && mobileNavMedia.matches && !settingsOrigin) {
+  if (memberNavigation() && mobileNavMedia.matches && !settingsOrigin) {
     drawer.querySelector(".drawer-inner").append(nav);
   } else {
     closeDrawer();
@@ -3382,7 +3428,7 @@ $("#mobileNavDrawer").addEventListener("click", (e) => {
 });
 function openDrawer() {
   const drawer = $("#mobileNavDrawer");
-  if (!mobileNavMedia.matches || !isPublicView() || drawer.open) return;
+  if (!mobileNavMedia.matches || !memberNavigation() || drawer.open) return;
   publicMenuOpen = true;
   document.body.classList.add("public-menu-open");
   $("#publicMenuToggle").setAttribute("aria-expanded", "true");
@@ -3469,9 +3515,11 @@ function returnFromSettings() {
 }
 window.addEventListener("popstate", () => {
   if (settingsOrigin) returnFromSettings();
-  else if (entryMode === "account" && (isPlatformAdmin() || realDirectorRoles.length)) {
+  else if (realAccount && hasAccountRoute() && !directorAwaitingAccess()) {
+    entryMode = "account";
     resetDirectorFilters();
     if (directorMode()) void loadDirectorOperations();
+    else if (memberWorkspace() && playerRoute() === "players") void loadStagingPlayers();
     else render();
   } else if (statsReturnStack.length) restoreStatsReturn();
 });
@@ -3612,10 +3660,18 @@ function render() {
   }
   placeNavigation();
   const gate = entryMode !== "browse" && entryMode !== "demo";
-  document.body.classList.toggle("entry-screen", gate);
-  document.body.classList.toggle("entry-browser", entryMode === "browse");
+  document.body.classList.toggle("entry-screen", gate && !memberWorkspace());
+  document.body.classList.toggle("entry-browser", entryMode === "browse" || memberWorkspace());
+  if (memberWorkspace()) {
+    document.body.classList.remove(
+      "in-tournament",
+      "bracket-mode",
+      "board-kiosk",
+      "scoreboard-active"
+    );
+  }
   document.body.classList.toggle("entry-demo", entryMode === "demo");
-  const member = isPublicView() && browserAudience === "member" && realAccount;
+  const member = memberWorkspace() || memberPreview();
   const demo = entryMode === "demo";
   const name = demo
     ? accounts.find((a) => a.id === accountId)?.name
@@ -3637,17 +3693,21 @@ function render() {
   const accountButton = document.querySelector(".top button.account");
   accountButton?.setAttribute(
     "aria-label",
-    demo ? "Demo profile" : member ? "My UCL account" : "Sign In to UCL"
+    demo ? "Demo profile" : member ? "My Profile" : "Sign In to UCL"
   );
   const accountLabel = document.querySelector(".top .accountlabel");
-  if (accountLabel) accountLabel.textContent = demo ? "Profile" : member ? "My Account" : "Sign In";
+  if (accountLabel) accountLabel.textContent = demo ? "Profile" : member ? "Profile" : "Sign In";
   const menuToggle = $("#publicMenuToggle");
   if (menuToggle) {
-    menuToggle.hidden = !isPublicView();
+    menuToggle.hidden = !memberNavigation();
     menuToggle.setAttribute("aria-expanded", String(publicMenuOpen));
   }
-  document.body.classList.toggle("public-menu-open", isPublicView() && publicMenuOpen);
-  const publicHomeLabel = isPublicView() ? "Spectator Home" : "UCL Home";
+  document.body.classList.toggle("public-menu-open", memberNavigation() && publicMenuOpen);
+  const publicHomeLabel = member
+    ? "Player Dashboard"
+    : isPublicView()
+      ? "Spectator Home"
+      : "UCL Home";
   document.querySelector(".top .brand")?.setAttribute("aria-label", publicHomeLabel);
   document.querySelector(".top .homeicon")?.setAttribute("aria-label", publicHomeLabel);
   if (gate) {
@@ -3660,7 +3720,7 @@ function render() {
       window.clearInterval?.(batteryViewTimer);
       batteryViewTimer = null;
     }
-    $("#nav").innerHTML = "";
+    $("#nav").innerHTML = memberWorkspace() ? playerHeaderNav(playerRoute()) : "";
     $("#view").innerHTML =
       entryMode === "account"
         ? accountView({
@@ -3678,6 +3738,15 @@ function render() {
             operations: directorOperations,
             directorFilters,
             playerCompetition,
+            playerPage: playerRoute(),
+            playerDirectory: {
+              players: stagingPlayers,
+              search: stagingSearch,
+              loading: stagingLoading,
+              error: stagingError,
+            },
+            favoritesHtml:
+              memberWorkspace() && playerRoute() === "favorites" ? favoritesPage() : "",
             qaSetup:
               isPlatformAdmin() && qaProvision
                 ? {
@@ -3710,28 +3779,22 @@ function render() {
                   }
                 : null,
           })
-        : entryMode === "mystats"
-          ? '<div class="spectator-shell my-analytics"><div class="history-heading"><h1>My Statistics</h1><p>' +
-            safe(realAccount?.profile?.display_name || "UCL Member") +
-            '</p></div><section class="dashboard-panel"><h2>Competition Statistics</h2><p>Your authenticated competition records are not connected to this dashboard yet. Demo player results are not attributed to your account.</p>' +
-            btn("Back to Account", "page:account", "primary") +
-            "</section></div>"
-          : entryMode === "staging"
-            ? stagingDirectoryView({
-                tab: stagingTab,
-                players: stagingPlayers,
-                search: stagingSearch,
-                loading: stagingLoading,
-                error: stagingError,
-                signedIn: Boolean(realAccount),
-              })
-            : entryMode === "pending"
-              ? directorPendingView({ applications: realApplications, message: entryMessage })
-              : entryMode === "apply"
-                ? directorApplicationView(entryMessage, realDirectorRoles)
-                : entryMode === "restoring"
-                  ? '<section class="entry-workspace" role="status"><h1>Restoring Your Session</h1><p>Please wait…</p></section>'
-                  : entryView(entryMode, entryMessage, entryDirectorIntent);
+        : entryMode === "staging"
+          ? stagingDirectoryView({
+              tab: stagingTab,
+              players: stagingPlayers,
+              search: stagingSearch,
+              loading: stagingLoading,
+              error: stagingError,
+              signedIn: Boolean(realAccount),
+            })
+          : entryMode === "pending"
+            ? directorPendingView({ applications: realApplications, message: entryMessage })
+            : entryMode === "apply"
+              ? directorApplicationView(entryMessage, realDirectorRoles)
+              : entryMode === "restoring"
+                ? '<section class="entry-workspace" role="status"><h1>Restoring Your Session</h1><p>Please wait…</p></section>'
+                : entryView(entryMode, entryMessage, entryDirectorIntent);
     bindPasswordToggles($("#view"));
     const confirm = $("#uclAuthForm [name=confirmPassword]");
     if (confirm) {
@@ -3819,7 +3882,11 @@ function render() {
             ["favorites", "Favorites"],
           ];
   $("#nav").innerHTML = isPublicView()
-    ? publicHeaderNav(page, { mobile: mobileNavMedia.matches, member: Boolean(favoriteOwner()) })
+    ? publicHeaderNav(page, {
+        mobile: mobileNavMedia.matches,
+        member: Boolean(favoriteOwner()),
+        memberHome: memberPreview(),
+      })
     : tabs
         .map(
           ([id, t]) =>
@@ -3914,6 +3981,12 @@ function render() {
                                                               : isPublicView()
                                                                 ? tournamentsPage()
                                                                 : home();
+  if (memberPreview()) {
+    $("#view").insertAdjacentHTML(
+      "afterbegin",
+      '<div class="member-preview-notice member-preview-banner"><strong>QA Preview</strong><button class="public-link" data-action="entryplayer:home">Return to Player Dashboard</button></div>'
+    );
+  }
   if (isPublicView() && !page.startsWith("equipment"))
     $("#view").insertAdjacentHTML(
       "beforeend",
@@ -4629,18 +4702,27 @@ document.addEventListener("click", (e) => {
     showEntry(value === "register" ? "register" : "login");
     return;
   }
-  if (action === "savefavorite" && (entryMode === "browse" || entryMode === "demo")) {
+  if (
+    action === "savefavorite" &&
+    (entryMode === "browse" ||
+      entryMode === "demo" ||
+      (memberWorkspace() && playerRoute() === "favorites"))
+  ) {
     const [kind, ...parts] = rest;
     savePreviewFavorite(kind, parts.join(":"));
     return;
   }
-  if (action === "favoriteretry" && page === "favorites" && favoriteOwner()) {
+  if (
+    action === "favoriteretry" &&
+    (page === "favorites" || (memberWorkspace() && playerRoute() === "favorites")) &&
+    favoriteOwner()
+  ) {
     void retryFavorites();
     return;
   }
   if (
     action === "favoritefilter" &&
-    page === "favorites" &&
+    (page === "favorites" || (memberWorkspace() && playerRoute() === "favorites")) &&
     favoriteOwner() &&
     ["all", "player", "event", "tournament"].includes(value)
   ) {
@@ -4672,13 +4754,17 @@ document.addEventListener("click", (e) => {
     }
     return;
   }
-  if (action === "publicmenu" && isPublicView()) {
+  if (action === "publicmenu" && memberNavigation()) {
     openDrawer();
     return;
   }
   if (publicMenuOpen) closeDrawer();
   if (action === "entrywelcome") {
     pendingFavorite = null;
+    if (memberWorkspace() || memberPreview()) {
+      navigatePlayer("home");
+      return;
+    }
     if (isPublicView() && t.matches(".brand,.homeicon")) {
       page = "spectatorhome";
       spectatorTab = "players";
@@ -4741,6 +4827,30 @@ document.addEventListener("click", (e) => {
     pendingFavorite = null;
     void openStagingDirectory(value);
     return;
+  }
+  if (action === "entryplayer") {
+    if (memberWorkspace() || memberPreview()) navigatePlayer(value);
+    return;
+  }
+  if (action === "entrymemberpreview" && memberWorkspace()) {
+    entryMode = "browse";
+    browserAudience = "member";
+    accountId = null;
+    page = "spectatorhome";
+    spectatorTab = "players";
+    render();
+    window.scrollTo(0, 0);
+    return;
+  }
+  // Favorite cards in the real workspace reference explicitly labeled QA preview records.
+  if (
+    memberWorkspace() &&
+    playerRoute() === "favorites" &&
+    ["playerdetail", "eventgroup", "event"].includes(action)
+  ) {
+    entryMode = "browse";
+    browserAudience = "member";
+    accountId = null;
   }
   if (action === "entryswitch") {
     if (entryMode !== "account" || !realDirectorRoles.length || isPlatformAdmin()) return;
@@ -4819,7 +4929,8 @@ document.addEventListener("click", (e) => {
     }
     entryDirectorIntent = false;
     if (realAccount) {
-      showEntry("account");
+      if (memberWorkspace() || memberPreview()) navigatePlayer("profile");
+      else showEntry("account");
       return;
     }
     showEntry("login");
@@ -4832,7 +4943,7 @@ document.addEventListener("click", (e) => {
     !isPlatformAdmin() &&
     !directorMode()
   ) {
-    showEntry("mystats");
+    navigatePlayer("stats");
     return;
   }
   if (action === "entryapply") {
@@ -4868,6 +4979,10 @@ document.addEventListener("click", (e) => {
     return;
   }
   if (action === "entrybackbrowse") {
+    if (realAccount && !isPlatformAdmin() && !directorAwaitingAccess()) {
+      navigatePlayer("home");
+      return;
+    }
     entryMode = "browse";
     browserAudience = realAccount ? "member" : "spectator";
     accountId = null;
@@ -4884,7 +4999,23 @@ document.addEventListener("click", (e) => {
     showEntry("account");
     return;
   }
-  if (action === "page" && entryMode === "account" && PUBLIC_PAGES.has(value)) {
+  if (action === "page" && memberWorkspace()) {
+    const target = value === "spectatorhome" ? "home" : value;
+    if (PLAYER_PAGES.includes(target)) {
+      navigatePlayer(target);
+      return;
+    }
+  }
+  if (action === "page" && value === "spectatorhome" && memberPreview()) {
+    navigatePlayer("home");
+    return;
+  }
+  if (
+    action === "page" &&
+    entryMode === "account" &&
+    PUBLIC_PAGES.has(value) &&
+    !memberWorkspace()
+  ) {
     entryMode = "browse";
     browserAudience = "member";
     accountId = null;
@@ -5674,6 +5805,7 @@ getUclAuth()
       if (event === "PASSWORD_RECOVERY") showEntry("updatepassword");
       if (event === "SIGNED_OUT" && realAccount) {
         ++accountLoadSeq;
+        ++stagingRequestSeq;
         realAccount = null;
         clearAccountFavorites();
         realDirectorRoles = [];
