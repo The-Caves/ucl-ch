@@ -30,6 +30,9 @@ const formats = [
   ["singles_swap", "Singles Swap"],
   ["doubles_swap", "Doubles Swap"],
 ];
+const poolFormats = ["blind_draw_doubles", "singles_swap", "doubles_swap"];
+const usesPlayerPool = (t) => poolFormats.includes(t?.format);
+const capacityLabel = (t) => (t?.format === "fixed_doubles" ? "Team Capacity" : "Player Capacity");
 const seedMethods = [
   ["random", "Random"],
   ["manual", "Manual"],
@@ -186,6 +189,7 @@ ${select(
 ${select("Seeding", "seeding_method", seedMethods, t.seeding_method || "random")}
 <p class="competition-hint competition-wide" data-seeding-hint></p>
 ${input("Entry Capacity (Players or Teams)", "entry_capacity", t.entry_capacity, 'type="number" min="2" max="10000"')}
+<p class="competition-hint competition-wide">Capacity counts teams only for fixed doubles; all other formats count individual players.</p>
 ${input("Round Limit (Optional)", "round_limit", t.round_limit, 'type="number" min="1" max="100"')}
 <div class="competition-wide competition-swap" ${["singles_swap", "doubles_swap"].includes(t.format) ? "" : "hidden"}>
 ${input("Qualification Rounds", "qualification_rounds", t.qualification_rounds, 'type="number" min="1" max="20"')}
@@ -349,7 +353,7 @@ export function competitionDetailView(detail, roles, offset = 0) {
           (t) =>
             `<article class="comp-record ${html(t.status)}"><div class="comp-record-top">${pill(t.status)}<span>${html(title(t.format))}</span></div><h3>${html(t.name)}</h3><p>${html(title(t.elimination))} Elimination</p>${facts(
               [
-                ["Entry Capacity", t.entry_capacity],
+                [capacityLabel(t), t.entry_capacity],
                 ["Entry Fee", t.entry_fee_enabled ? money(t.entry_fee_cents) : "Not Listed"],
                 ["Seeding", title(t.seeding_method)],
               ]
@@ -426,8 +430,16 @@ export function competitionPage(route, operations, workspace, states, roles, fil
         t.status
       ) +
       stats([
-        ["Entries", detail.entry_count, "red"],
-        ["Capacity", t.entry_capacity, "blue"],
+        [
+          usesPlayerPool(t)
+            ? "Registered Players"
+            : t.format === "fixed_doubles"
+              ? "Teams"
+              : "Players",
+          usesPlayerPool(t) ? detail.pool_registration_count : detail.entry_count,
+          "red",
+        ],
+        [capacityLabel(t), t.entry_capacity, "blue"],
         ["Event Boards", detail.board_count],
       ]) +
       panel(
@@ -465,7 +477,8 @@ export function competitionPage(route, operations, workspace, states, roles, fil
     );
   const rosterPath = (tournamentId ? tp : path) + "/participants";
   const fixedDoubles = t?.format === "fixed_doubles";
-  const registration = registrationAvailable(e, t);
+  const playerPool = usesPlayerPool(t);
+  const registration = registrationAvailable(e, t) && !(playerPool && detail.entry_count > 0);
   if (view === "add_participant" && registration) {
     const candidates = operations.candidates || [];
     const searched = (filters.search || "").length >= 2;
@@ -473,7 +486,11 @@ export function competitionPage(route, operations, workspace, states, roles, fil
     return (
       back("Back to Participants", rosterPath) +
       hero(fixedDoubles ? "Register a Team" : "Register a Player", t.name) +
-      (fixedDoubles ? teamSelectionPanel(e, t, selection) : "") +
+      (fixedDoubles
+        ? teamSelectionPanel(e, t, selection)
+        : playerPool
+          ? '<p class="competition-hint">Register players individually. Pairing takes place after check-in.</p>'
+          : "") +
       panel(
         fixedDoubles ? "Find Teammates" : "Find a Player",
         `<form id="directorFilterForm" class="comp-filter roster-filter"><label>Player Name or Username<input type="search" name="search" minlength="2" maxlength="80" value="${html(filters.search || "")}" placeholder="Start typing a name" required></label><button class="entry-button primary">Search</button></form>
@@ -509,13 +526,19 @@ export function competitionPage(route, operations, workspace, states, roles, fil
       hero("Participants", t?.name || e.name) +
       (t
         ? stats([
-            [fixedDoubles ? "Active Teams" : "Active Entries", detail.entry_count, "red"],
-            [fixedDoubles ? "Team Capacity" : "Entry Capacity", t.entry_capacity, "blue"],
+            [
+              fixedDoubles ? "Active Teams" : "Active Players",
+              playerPool ? detail.pool_registration_count : detail.entry_count,
+              "red",
+            ],
+            ...(playerPool ? [["Checked In", detail.pool_checked_in_count]] : []),
+            [capacityLabel(t), t.entry_capacity, "blue"],
           ])
         : "") +
       panel(
-        fixedDoubles ? "Team Roster" : "Player Roster",
+        fixedDoubles ? "Team Roster" : playerPool ? "Player Pool" : "Player Roster",
         `${registration ? `<div class="competition-actions">${routeLink(fixedDoubles ? "Register Team" : "Register Player", rosterPath + "/add", "primary")}</div>` : ""}
+        ${playerPool ? '<p class="competition-hint">Players register and check in individually. Teams and matches are not generated during registration.</p>' : ""}
         <form id="directorFilterForm" class="comp-filter roster-filter"><label>Search Players<input name="search" maxlength="80" value="${html(filters.search || "")}" placeholder="Player or team name"></label><button class="entry-button primary">Search</button></form>
   ${fixedDoubles ? teamRoster(detail, e, t, rosterPath, registration, filters) : ((detail.roster || []).map((r) => `<article class="admin-record comp-roster-row"><div><strong>${html(r.display_name)}</strong><small>${html([r.entry_name, r.city, r.state].filter(Boolean).join(" · "))}</small></div>${r.status ? pill(r.status) : ""}<div class="comp-roster-actions">${r.has_profile ? routeLink("View Profile", rosterPath + "/" + r.id) : "<span>Guest</span>"}${registration && r.status === "registered" ? registrationAction("check_in", "Check In", e, t, r.id, "primary") : ""}${registration && ["registered", "checked_in"].includes(r.status) ? registrationAction("withdraw", "Withdraw", e, t, r.id, "danger") : ""}</div></article>`).join("") || empty("No participants have registered.")) + pageNav(filters.offset || 0, detail.roster?.length || 0, detail.roster_count)}`
       )
@@ -531,7 +554,7 @@ export function registrationAvailable(event, tournament) {
     event?.status === "scheduled" &&
       ["draft", "registration"].includes(tournament?.status) &&
       !tournament.frozen &&
-      ["singles", "fixed_doubles"].includes(tournament.format) &&
+      ["singles", "fixed_doubles", ...poolFormats].includes(tournament.format) &&
       [tournament.csr_min, tournament.csr_max, tournament.ppr_min, tournament.ppr_max].every(
         (v) => v == null
       )
