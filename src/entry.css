@@ -1810,3 +1810,71 @@ body.entry-screen.entry-player > .entry-settings-trigger {
     grid-template-columns: 1fr;
   }
 }
+
+/* Responsive, bounded private competition workspace. */
+.competition-form {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 18px;
+  margin: 14px 0;
+}
+.competition-form label {
+  color: var(--admin-ink);
+  min-width: 0;
+}
+.competition-form :is(input, select, textarea) {
+  min-width: 0;
+  color: var(--admin-ink);
+  background: var(--admin-panel);
+  border-color: var(--admin-edge);
+}
+.competition-form .competition-wide {
+  grid-column: 1 / -1;
+}
+.competition-form textarea {
+  min-height: 72px;
+}
+.competition-form-status:empty {
+  display: none;
+}
+.competition-form-status {
+  color: var(--admin-ink);
+  text-align: center;
+}
+.competition-swap:not([hidden]) {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.competition-panel h2,
+.competition-create h3,
+.competition-saved h3 {
+  text-align: center;
+}
+.competition-panel details {
+  border: 1px solid var(--admin-edge);
+  border-radius: 8px;
+  margin: 12px 0;
+  padding: 12px;
+}
+.competition-panel summary {
+  cursor: pointer;
+  text-align: center;
+  font-weight: 700;
+}
+.competition-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+.competition-saved {
+  margin-top: 24px;
+}
+@media (max-width: 600px) {
+  .competition-form,
+  .competition-swap:not([hidden]) {
+    grid-template-columns: 1fr;
+  }
+}
