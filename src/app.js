@@ -26,6 +26,7 @@ import {
   bindPasswordToggles,
   PUBLIC_PAGES,
   PUBLIC_ACTIONS,
+  ADMIN_PAGES,
 } from "./entry-views.js";
 import { getUclAuth } from "./ucl-auth-client.js";
 import {
@@ -2372,6 +2373,10 @@ const publicActionAllowed = (action, value) =>
   (action !== "playerstab" || value !== "following");
 const isPlatformAdmin = () =>
   realAccount?.user?.emailConfirmed === true && realAccount?.access?.platform_admin === true;
+const currentAdminPage = () => {
+  const id = location.hash.match(/^#admin\/([a-z]+)$/)?.[1];
+  return ADMIN_PAGES.some((item) => item.id === id) ? id : "overview";
+};
 const directorAwaitingAccess = () =>
   realAccount?.profile?.account_kind === "director" &&
   !realDirectorRoles.length &&
@@ -2736,7 +2741,7 @@ async function provisionStagingQA() {
     return;
   if (
     !window.confirm(
-      "Create up to 41 dedicated, private staging QA accounts? Existing accounts will not be changed. Save the generated credentials in your password manager."
+      "Create up to 41 dedicated, private staging QA accounts? Existing accounts will not be changed. Save the private credentials CSV when it finishes. No password manager is required."
     )
   )
     return;
@@ -2747,6 +2752,7 @@ async function provisionStagingQA() {
     created: 0,
     failed: 0,
     credentials: [],
+    failures: {},
     finished: false,
     error: "",
   };
@@ -2772,7 +2778,30 @@ async function provisionStagingQA() {
             slot: item.slot,
             id: item.id,
           });
-        } else run.failed++;
+        } else {
+          run.failed++;
+          const reason = [
+            "existing_account",
+            "validation_rejected",
+            "rate_limited",
+            "auth_rejected",
+            "unverified_response",
+            "request_failed",
+          ].includes(item.reason)
+            ? item.reason
+            : "unknown";
+          run.failures[reason] = (run.failures[reason] || 0) + 1;
+        }
+      }
+      if (
+        result.data.results.length &&
+        result.data.results.every(
+          (item) => item.status !== "created" && item.reason !== "existing_account"
+        )
+      ) {
+        run.error =
+          "Account creation was rejected. The remaining batches were stopped; review the details before retrying.";
+        break;
       }
       if (entryMode === "account") render();
     }
@@ -2860,6 +2889,8 @@ async function signOutReal() {
   realAdminOverview = null;
   pendingConfirmationEmail = "";
   entryDirectorIntent = false;
+  if (location.hash.startsWith("#admin/"))
+    history.replaceState(null, "", location.pathname + location.search);
   showEntry("landing");
 }
 
@@ -3275,6 +3306,7 @@ function returnFromSettings() {
 }
 window.addEventListener("popstate", () => {
   if (settingsOrigin) returnFromSettings();
+  else if (entryMode === "account" && isPlatformAdmin()) render();
   else if (statsReturnStack.length) restoreStatsReturn();
 });
 function selectChartPoint(target) {
@@ -3394,6 +3426,10 @@ function render() {
   // A native select/date picker must not retain focus on a detached element during a render.
   if (document.activeElement?.matches('select,input[type="date"],input[type="month"]'))
     document.activeElement.blur();
+  document.body.classList.toggle(
+    "entry-admin",
+    !settingsOrigin && entryMode === "account" && isPlatformAdmin()
+  );
   document.body.classList.toggle("settings-screen", Boolean(settingsOrigin));
   if (settingsOrigin) {
     closeDrawer();
@@ -3463,6 +3499,7 @@ function render() {
             draftWorkspace: realDraftWorkspace,
             adminOverview: realAdminOverview,
             isAdmin: isPlatformAdmin(),
+            adminPage: currentAdminPage(),
             qaSetup:
               isPlatformAdmin() && qaProvision
                 ? {
@@ -3470,8 +3507,27 @@ function render() {
                     processed: qaProvision.processed,
                     created: qaProvision.created,
                     failed: qaProvision.failed,
+                    existing: qaProvision.failures?.existing_account || 0,
                     finished: qaProvision.finished,
                     error: qaProvision.error,
+                    failureSummary:
+                      Object.entries(qaProvision.failures || {})
+                        .map(([reason, count]) => {
+                          const labels = {
+                            existing_account: "Already Exists",
+                            validation_rejected: "Validation Rejected",
+                            rate_limited: "Rate Limited",
+                            auth_rejected: "Auth Rejected",
+                            unverified_response: "Response Unverified",
+                            request_failed: "Request Failed",
+                            unknown: "Unknown Failure",
+                          };
+                          return count + " " + labels[reason];
+                        })
+                        .join(" · ") +
+                      (qaProvision.failed && !qaProvision.created && !qaProvision.busy
+                        ? ". No credentials to download because no new accounts were created."
+                        : ""),
                     hasCredentials: qaProvision.credentials.length > 0,
                   }
                 : null,
@@ -4491,6 +4547,20 @@ document.addEventListener("click", (e) => {
   if (action === "entryspectate" || action === "entrystaging") {
     pendingFavorite = null;
     void openStagingDirectory(value);
+    return;
+  }
+  if (action === "entryadmin") {
+    e.preventDefault();
+    if (
+      entryMode !== "account" ||
+      !isPlatformAdmin() ||
+      !ADMIN_PAGES.some((item) => item.id === value)
+    )
+      return;
+    if (currentAdminPage() !== value) history.pushState({ uclAdmin: true }, "", "#admin/" + value);
+    render();
+    $("#admin-page")?.focus({ preventScroll: true });
+    window.scrollTo({ top: 0, behavior: "instant" });
     return;
   }
   if (action === "entrypreview") {
