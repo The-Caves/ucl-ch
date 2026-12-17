@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {playerAnalytics,renderAnalytics} from "../src/public-player-analytics.js";
+import {playerAnalytics,renderAnalytics,monthlyWindow,statsPickerResults,progressionWindow} from "../src/public-player-analytics.js";
 import {formatLeagueDate,paginateResults} from "../src/public-discovery-utils.js";
 const players=[{id:1,name:"Jordan"},{id:2,name:"Alex"},{id:3,name:"Taylor"},{id:4,name:"Morgan"}];
 const matches=[{id:"s1",eventId:"e1",a:1,b:2,status:"Final",scoreA:21,scoreB:10},{id:"d1",eventId:"e2",a:[1,3],b:[2,4],status:"Final",scoreA:10,scoreB:21},{id:"live",a:1,b:2,status:"In Progress",scoreA:7,scoreB:0}];
@@ -35,7 +35,7 @@ test("scope filters and comparison groups reconcile to individual recorded round
  assert.equal(b.totals.dpr,-4);assert.equal(b.totalBags,4);
  assert.equal(b.groups.tournament[0].name,"February Doubles");
  assert.deepEqual(b.careerRatings,a.careerRatings);
- assert.equal(playerAnalytics({...args,filters:{month:"2026-02",tier:"local"}}).totals.games,0);
+ assert.equal(playerAnalytics({...args,filters:{year:"2026",month:"2026-02",tier:"local"}}).totals.games,0);
  assert.equal(playerAnalytics({...args,filters:{venue:"Toss Hall · Charlotte, NC"}}).totals.games,1);
 });
 test("round quality, distributions, and missing data are not fabricated",()=>{
@@ -58,4 +58,24 @@ test("dashboard controls are escaped, with bounded comparison chart and selectab
  const a=playerAnalytics(args),html=renderAnalytics(a,{groupBy:"tier",groupMetric:"winPct",groupSort:"name"});
  assert.match(html,/id="statsFilterTier"/);assert.match(html,/id="statsGroupBy"/);assert.match(html,/id="statsTrendMetric"/);assert.match(html,/data-action="statsopponent:2"/);
  assert.match(html,/Local/);assert.match(html,/National/);
+});
+
+test("calendar windows stay at 12 months even across years and preserve months without matches",()=>{
+ const a=playerAnalytics(args);
+ const recent=monthlyWindow(a.groups.month,a.filters,"2026-12");
+ assert.equal(recent.length,12);assert.equal(recent[0].id,"2026-01");assert.equal(recent.at(-1).id,"2026-12");assert.equal(recent[2].games,0);assert.equal(recent[2].ppr,null);
+ const later=monthlyWindow(a.groups.month,a.filters,"2028-02");
+ assert.equal(later[0].id,"2027-03");assert.equal(later.at(-1).id,"2028-02");assert.equal(later.length,12);
+ const selected=playerAnalytics({...args,filters:{year:"2026",month:"2026-02"}});
+ assert.equal(monthlyWindow(selected.groups.month,selected.filters,"2028-02").length,1);
+ assert.equal(playerAnalytics({...args,filters:{month:"2026-02"}}).filters.month,"all");
+ const html=renderAnalytics(a,{now:"2026-12"});assert.match(html,/Select Year First/);assert.match(html,/id="statsFilterMonth" disabled/);assert.doesNotMatch(html,/M = completed matches/);
+ assert.deepEqual(progressionWindow(a,{},"2027-02"),{from:"2026-03",to:"2027-02"});
+});
+test("picker output mounts only five matches and searches all names",()=>{
+ const opts=Array.from({length:50},(_,i)=>({id:String(i),name:"Venue "+i}));
+ const html=statsPickerResults("venue",opts);
+ assert.equal((html.match(/stats-picker-option/g)||[]).length,6);
+ assert.match(html,/Showing 5 of 50/);assert.match(statsPickerResults("venue",opts,"49"),/Venue 49/);
+ assert.doesNotMatch(statsPickerResults("venue",opts,"49"),/Venue 1</);
 });

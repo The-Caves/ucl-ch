@@ -54,3 +54,11 @@ test("player discovery only renders five results and computes visible metrics",(
  assert.equal((h.match(/class="discovery-player-row"/g)||[]).length,5);assert.equal(called,5);
  assert.match(h,/50 Players · Showing 6–10/);assert.match(h,/1600/);assert.match(h,/7.50/);
 });
+
+test("history dates, location and result filter together, with detailed competition cards",()=>{
+ const rows=[{id:"a",name:"First",format:"singles",result:"win",date:"2025-01-01",city:"Raleigh, NC",venue:"The Hall",opponents:"Alex",score:"21–10",ppr:7,rounds:13,opponentRatings:[1600]},{id:"b",name:"Second",format:"doubles",result:"loss",date:"2026-02-01",city:"Charlotte, NC",venue:"Other"}];
+ assert.deepEqual(filterPlayerHistory(rows,"Alex","matches",{from:"2025-01-01",to:"2025-12-31",location:"Raleigh Hall",result:"win",format:"singles"}).map(r=>r.id),["a"]);
+ assert.equal(filterPlayerHistory(rows,"","matches",{from:"2025-01-01",result:"loss",location:"Raleigh"}).length,0);
+ const html=renderPlayerHistory({player:{name:"Player"},kind:"matches",history:rows,filters:{result:"win"}});
+ assert.match(html,/Opponent Career CSR/);assert.match(html,/Match PPR/);assert.match(html,/historyFrom/);assert.match(html,/1600/);assert.doesNotMatch(html,/Second/);
+});

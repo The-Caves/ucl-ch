@@ -34,9 +34,10 @@ jobs:
           cp index.html manifest.webmanifest _site/
           cp public/ucl-mark.svg _site/public/
           cp public/equipment/bag-ridge.webp public/equipment/bag-summit.webp public/equipment/board.webp _site/public/equipment/
-          cp src/app.js src/brand.js src/entry-views.js src/league-event-service.js src/spectator-views.js src/equipment-catalog.js src/public-catalog.css src/public-discovery-utils.js src/public-player-analytics.js src/ucl-auth-client.js src/ucl-public-config.js src/production-account-service.js src/entry.css src/engine.js src/scoring.js src/scorecard.js src/demo.js src/bracket-layout.js src/season-history.js src/player-statistics.js src/tournament-search.js src/leaderboard.js src/leaderboard-view.js src/event-hierarchy.js src/hub-views.js src/board-control.js src/board-views.js src/board-battery.js src/director-corrections.js src/director-correction-views.js src/scheduling-policy.js src/director-operations.js src/tournament-formats.js src/director-epic-views.js src/styles.css _site/src/
+          cp src/app.js src/brand.js src/entry-views.js src/league-event-service.js src/spectator-views.js src/equipment-catalog.js src/public-catalog.css src/public-discovery-utils.js src/public-player-analytics.js src/ucl-auth-client.js src/ucl-public-config.js src/production-account-service.js src/entry.css src/engine.js src/scoring.js src/scorecard.js src/demo.js src/bracket-layout.js src/season-history.js src/player-statistics.js src/tournament-search.js src/leaderboard.js src/leaderboard-view.js src/event-hierarchy.js src/hub-views.js src/board-control.js src/board-views.js src/board-battery.js src/director-corrections.js src/director-correction-views.js src/scheduling-policy.js src/director-operations.js src/tournament-formats.js src/director-epic-views.js src/styles.css src/theme.css _site/src/
           touch _site/.nojekyll
           test -s _site/index.html
+          test -s _site/src/theme.css
           test -s _site/src/app.js
           test -s _site/src/entry-views.js
           test -s _site/src/league-event-service.js
