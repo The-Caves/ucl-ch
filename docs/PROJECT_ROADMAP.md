@@ -170,3 +170,8 @@ See [Staging Tournament Foundation](STAGING_TOURNAMENT_FOUNDATION.md). Applied s
 - [ ] Create independent-device live score demonstration; never claim browser-local demo is live production.
 
 See [Access and Director Governance](ACCESS_AND_DIRECTOR_GOVERNANCE.md).
+
+
+## Current phase — private competition management (2026-12-17)
+
+See [Phase 2 — Private competition setup](PHASE_2_COMPETITION.md) for the database contract, event and tournament configuration scope, acceptance gates, and planned incremental statistics architecture. This section supersedes earlier statements about the absence of staging competition tables and private QA data.
