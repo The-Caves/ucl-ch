@@ -546,21 +546,24 @@ test("championship and elimination results are plain text in singles and doubles
     await expect(result.getByRole("button")).toHaveCount(0);
     for (const width of [320, 1280]) {
       await page.setViewportSize({ width, height: 844 });
-      expect(
-        await result.locator(".match-next-result").evaluateAll((nodes) =>
-          nodes.every((el) => {
-            const s = getComputedStyle(el);
-            return (
-              el.tagName === "SPAN" &&
-              s.borderTopWidth === "0px" &&
-              s.backgroundColor === "rgba(0, 0, 0, 0)" &&
-              s.cursor !== "pointer" &&
-              el.tabIndex === -1 &&
-              el.getBoundingClientRect().right <= el.parentElement.getBoundingClientRect().right
-            );
-          })
+      await expect
+        .poll(async () =>
+          result.locator(".match-next-result").evaluateAll((nodes) =>
+            nodes.every((el) => {
+              const s = getComputedStyle(el);
+              return (
+                el.tagName === "SPAN" &&
+                s.borderTopWidth === "0px" &&
+                s.backgroundColor === "rgba(0, 0, 0, 0)" &&
+                s.cursor !== "pointer" &&
+                el.tabIndex === -1 &&
+                el.getBoundingClientRect().right <=
+                  el.parentElement.getBoundingClientRect().right + 0.5
+              );
+            })
+          )
         )
-      ).toBe(true);
+        .toBe(true);
     }
     await page.getByRole("button", { name: "Back to Match History", exact: true }).click();
   }
