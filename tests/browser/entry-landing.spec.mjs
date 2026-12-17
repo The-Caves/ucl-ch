@@ -889,6 +889,7 @@ async function mockCompetitionAuth(page) {
     const partner={id:"66666666-6666-4666-8666-666666666666",display_name:"QA Partner",username:"qapartner",city:"Cary",state:"NC"};
     const teamId="77777777-7777-4777-8777-777777777777";
     const getTeams=id=>JSON.parse(sessionStorage.getItem("competition-teams:"+id)||"[]");
+    const getPlan=id=>JSON.parse(sessionStorage.getItem("competition-seed-plan:"+id)||"null");
     const client={auth:{onAuthStateChange:()=>({}),getSession:async()=>({data:{session:sessionStorage.getItem("qa-signed")?{user:{id:"director"}}:null}})},from:table=>table==="organizations"?organizations:applications,rpc:async(name,args)=>{
       if(name==="get_my_director_roles")return{data:[{role:"national"}]};
       if(name==="director_operations")return{data:{counts:{events:getEvent()?1:0},events:getEvent()?[{...getEvent(),managed:true,organization:"QA Organization",tournament_count:getTournaments().length,participant_count:0}]:[]}};
@@ -900,7 +901,25 @@ async function mockCompetitionAuth(page) {
         const teams=getTeams(args.p_tournament);
         if(tournament?.format==="fixed_doubles")return {data:{event:getEvent(),tournament,board_count:0,entry_count:teams.filter(t=>t.status!=="withdrawn").length,team_roster_count:teams.length,team_roster:teams,roster_count:0,roster:[]}};
         if(["blind_draw_doubles","singles_swap","doubles_swap"].includes(tournament?.format))return{data:{event:getEvent(),tournament,board_count:0,entry_count:0,pool_registration_count:roster.filter(r=>r.status!=="withdrawn").length,pool_checked_in_count:roster.filter(r=>r.status==="checked_in").length,roster_count:roster.length,roster}};
-        return{data:{event:getEvent(),tournament,board_count:0,entry_count:roster.filter(r=>r.status!=="withdrawn").length,roster_count:roster.length,roster}};
+        return{data:{event:getEvent(),tournament,board_count:0,entry_count:roster.filter(r=>r.status!=="withdrawn").length,roster_count:roster.length,roster,seed_plan:getPlan(args.p_tournament)}};
+      }
+      if(name==="competition_seed_write"){
+        const id="99999999-9999-4999-8999-999999999999";
+        const tournament=getTournaments().find(t=>t.id===args.p_tournament);
+        const roster=getRoster(args.p_tournament);
+        if(tournament?.status!=="registration" || roster.length!==2 || roster.some(r=>r.status!=="checked_in"))return{error:{message:"Check in every active competitor"}};
+        if(args.p_command==="prepare" && args.p_plan===null){
+          const plan={id,locked:false,method:"csr",entries:roster.map((r,i)=>({seed:i+1,display_name:r.display_name,members:[r.id],solo:false}))};
+          sessionStorage.setItem("competition-seed-plan:"+args.p_tournament,JSON.stringify(plan));
+          return{data:{id,status:"prepared",changed:true}};
+        }
+        const plan=getPlan(args.p_tournament);
+        if(args.p_command==="lock" && args.p_plan===plan?.id){
+          sessionStorage.setItem("competition-seed-plan:"+args.p_tournament,JSON.stringify({...plan,locked:true}));
+          sessionStorage.setItem("competition-tournaments",JSON.stringify(getTournaments().map(t=>t.id===args.p_tournament?{...t,status:"ready"}:t)));
+          return{data:{id,status:"locked",changed:true}};
+        }
+        return{error:{message:"Invalid preview"}};
       }
       if(name==="competition_registration_candidates"){
         const tournament=getTournaments().find(t=>t.id===args.p_tournament);
@@ -1155,3 +1174,72 @@ for (const format of ["blind_draw_doubles", "singles_swap", "doubles_swap"]) {
     }
   );
 }
+
+test("director reviews CSR seed preview, confirms lock and restores it after reload", async ({
+  page,
+}) => {
+  const event = {
+    id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    organization_id: "12345678-1234-1234-1234-123456789abc",
+    name: "QA Seed Event",
+    status: "scheduled",
+    time_zone: "America/New_York",
+  };
+  const tournament = {
+    id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    event_id: event.id,
+    name: "QA CSR Seeds",
+    format: "singles",
+    status: "registration",
+    seeding_method: "csr",
+    csr_min: 1500,
+  };
+  const roster = [
+    {
+      id: "55555555-5555-5555-5555-555555555555",
+      display_name: "QA Player",
+      status: "checked_in",
+      has_profile: true,
+    },
+    {
+      id: "88888888-8888-4888-8888-888888888888",
+      display_name: "QA Partner",
+      status: "checked_in",
+      has_profile: true,
+    },
+  ];
+  await page.addInitScript(
+    ({ event, tournament, roster }) => {
+      if (!sessionStorage.getItem("competition-event")) {
+        sessionStorage.setItem("competition-event", JSON.stringify(event));
+        sessionStorage.setItem("competition-tournaments", JSON.stringify([tournament]));
+        sessionStorage.setItem("competition-roster:" + tournament.id, JSON.stringify(roster));
+      }
+    },
+    { event, tournament, roster }
+  );
+  await mockCompetitionAuth(page);
+  await page.goto("/");
+  await page.locator('[data-action="entrylogin"]').click();
+  await page.locator("[name=email]").fill("qa@example.invalid");
+  await page.locator("[name=password]").fill("not-real-password");
+  await page.locator("#uclAuthSubmit").click();
+  await expect(page.locator("#view h1")).toHaveText("Director Dashboard");
+  await page.getByRole("link", { name: "Manage Events", exact: false }).click();
+  await page.getByRole("link", { name: "Manage Event", exact: true }).click();
+  await page.getByRole("link", { name: "Manage Tournament", exact: true }).click();
+  await expect(page.getByText("Unrated players cannot register", { exact: false })).toBeVisible();
+  await page.getByRole("button", { name: "Prepare Seed Preview" }).click();
+  await expect(page.getByText("Seed 1 · QA Player", { exact: true })).toBeVisible();
+  await expect(page.getByText("Seed 2 · QA Partner", { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(page.getByText("Seed 1 · QA Player", { exact: true })).toBeVisible();
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "Lock Seeds", exact: true }).click();
+  await expect(page.getByText("Seeds are locked.", { exact: false })).toBeVisible();
+  await expect(page.locator(".comp-hero .director-status")).toHaveText("Ready");
+  await expect(page.getByRole("button", { name: "Lock Seeds", exact: true })).toHaveCount(0);
+  await page.getByRole("link", { name: "View Participants" }).click();
+  await expect(page.getByRole("link", { name: "Register Player" })).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});

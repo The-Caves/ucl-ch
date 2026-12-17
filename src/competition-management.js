@@ -33,6 +33,8 @@ const formats = [
 const poolFormats = ["blind_draw_doubles", "singles_swap", "doubles_swap"];
 const usesPlayerPool = (t) => poolFormats.includes(t?.format);
 const capacityLabel = (t) => (t?.format === "fixed_doubles" ? "Team Capacity" : "Player Capacity");
+const ratingRestricted = (t) =>
+  [t?.csr_min, t?.csr_max, t?.ppr_min, t?.ppr_max].some((v) => v != null);
 const seedMethods = [
   ["random", "Random"],
   ["manual", "Manual"],
@@ -207,7 +209,7 @@ ${input("Registration Closes", "registration_closes_local", localDate(t.registra
 ${formSection("Entry Fees", feeControl("entry_fee", "Entry Fee", t.entry_fee_cents, t.entry_fee_enabled ?? t.entry_fee_cents > 0) + (event.door_fee_cents != null ? `<p class="competition-wide competition-hint">Event door fee: $${(event.door_fee_cents / 100).toFixed(2)}</p>` : ""))}
 ${formSection(
   "Player Eligibility",
-  `<p class="competition-wide competition-hint">Leave either limit blank for no restriction. Rules are saved now; registration enforcement is the next milestone.</p>
+  `<p class="competition-wide competition-hint">Leave either limit blank for no restriction. Limits use official discipline-specific ratings; players need at least ten completed games.</p>
 ${input("Minimum CSR", "csr_min", t.csr_min, 'type="number" min="0" step="1"')}
 ${input("Maximum CSR", "csr_max", t.csr_max, 'type="number" min="0" step="1"')}
 ${input("Minimum PPR", "ppr_min", t.ppr_min, 'type="number" min="0" max="12" step=".01"')}
@@ -471,9 +473,12 @@ export function competitionPage(route, operations, workspace, states, roles, fil
           ["Minimum PPR", t.ppr_min ?? "Any"],
           ["Maximum PPR", t.ppr_max ?? "Any"],
         ]) +
-          '<p class="competition-hint">Registration with CSR or PPR limits requires official player ratings and is not yet available.</p>'
+          (ratingRestricted(t)
+            ? '<p class="competition-hint">Each player must satisfy every limit using official ratings in the relevant discipline, with at least 10 completed games. Unrated players cannot register for a restricted tournament.</p>'
+            : '<p class="competition-hint">No rating restrictions. Unrated and provisional players may register.</p>')
       ) +
-      panel("Participants", routeLink("View Participants", tp + "/participants", "primary"))
+      panel("Participants", routeLink("View Participants", tp + "/participants", "primary")) +
+      seedPreparationPanel(e, t, detail.seed_plan)
     );
   const rosterPath = (tournamentId ? tp : path) + "/participants";
   const fixedDoubles = t?.format === "fixed_doubles";
@@ -494,8 +499,8 @@ export function competitionPage(route, operations, workspace, states, roles, fil
       panel(
         fixedDoubles ? "Find Teammates" : "Find a Player",
         `<form id="directorFilterForm" class="comp-filter roster-filter"><label>Player Name or Username<input type="search" name="search" minlength="2" maxlength="80" value="${html(filters.search || "")}" placeholder="Start typing a name" required></label><button class="entry-button primary">Search</button></form>
-        <p class="competition-hint">Search confirmed players by name or username. Public profile visibility does not affect director registration.</p>
-        ${operations.candidateError ? empty("Unable to search players. Registration may be locked; refresh the tournament.") : candidates.map((r) => `<article class="admin-record comp-roster-row"><div><strong>${html(r.display_name)}</strong><small>${html([r.username ? "@" + r.username : "", r.city, r.state].filter(Boolean).join(" · "))}</small></div>${fixedDoubles ? `<button type="button" class="entry-button ${selection.some((p) => p.id === r.id) ? "secondary" : "primary"}" data-team-select="${html(r.id)}" ${selection.length >= 2 || selection.some((p) => p.id === r.id) ? "disabled" : ""}>${selection.some((p) => p.id === r.id) ? "Selected" : "Select Player"}</button>` : registrationAction("register", "Register", e, t, r.id, "primary")}</article>`).join("") || (searched ? empty("No available players match your search.") : "")}
+        <p class="competition-hint">Search confirmed players by name or username. Public profile visibility does not affect director registration.${ratingRestricted(t) ? " Only players meeting the official CSR/PPR restrictions are returned." : ""}</p>
+        ${operations.candidateError ? empty("Unable to search players. Registration may be locked; refresh the tournament.") : candidates.map((r) => `<article class="admin-record comp-roster-row"><div><strong>${html(r.display_name)}</strong><small>${html([r.username ? "@" + r.username : "", r.city, r.state].filter(Boolean).join(" · "))}</small></div>${fixedDoubles ? `<button type="button" class="entry-button ${selection.some((p) => p.id === r.id) ? "secondary" : "primary"}" data-team-select="${html(r.id)}" ${selection.length >= 2 || selection.some((p) => p.id === r.id) ? "disabled" : ""}>${selection.some((p) => p.id === r.id) ? "Selected" : "Select Player"}</button>` : registrationAction("register", "Register", e, t, r.id, "primary")}</article>`).join("") || (searched ? empty(ratingRestricted(t) ? "No eligible players match your search. Official ratings are required." : "No available players match your search.") : "")}
         ${candidates.length === 25 ? '<p class="competition-hint">Showing 25 results. Refine your search to find another player.</p>' : ""}`
       )
     );
@@ -548,16 +553,45 @@ export function competitionPage(route, operations, workspace, states, roles, fil
     empty("This action is unavailable for the current competition status.")
   );
 }
+function seedPreparationPanel(event, tournament, plan) {
+  const supported =
+    ["singles", "fixed_doubles", "blind_draw_doubles"].includes(tournament.format) &&
+    ["random", "csr", "ppr"].includes(tournament.seeding_method);
+  if (!supported)
+    return panel(
+      "Seeding",
+      empty("Manual seeding and swap qualification are not available in staging yet.")
+    );
+  const available =
+    event.status === "scheduled" && tournament.status === "registration" && !tournament.frozen;
+  const action = (command, label, planId = "") =>
+    `<form class="comp-registration-action" data-seed-command="${command}" data-event="${html(event.id)}" data-tournament="${html(tournament.id)}" data-plan="${html(planId)}"><button type="submit" class="entry-button primary">${label}</button><p class="registration-message" role="status"></p></form>`;
+  const rows = (plan?.entries || [])
+    .map(
+      (entry) =>
+        `<article class="admin-record comp-roster-row"><div><strong>Seed ${html(entry.seed)} · ${html(entry.display_name)}</strong>${entry.solo ? "<small>Solo Slot — One Real Player</small>" : ""}</div></article>`
+    )
+    .join("");
+  return panel(
+    "Seeding",
+    (plan?.locked
+      ? '<p class="competition-hint">Seeds are locked. Bracket generation is the next step; no matches have been created.</p>'
+      : '<p class="competition-hint">Check in or withdraw every active competitor, then prepare a seed preview. Review it before locking. No matches are created.</p>') +
+      (rows
+        ? `<div class="competition-actions">${pill(plan.locked ? "locked" : "prepared")}</div>${rows}`
+        : "") +
+      (available && !plan?.locked
+        ? `<div class="competition-actions">${action("prepare", plan ? "Regenerate Preview" : "Prepare Seed Preview")}${plan ? action("lock", "Lock Seeds", plan.id) : ""}</div>`
+        : "")
+  );
+}
 // Shared client-side visibility gate; Postgres is authoritative for permissions, dates and locks.
 export function registrationAvailable(event, tournament) {
   return Boolean(
     event?.status === "scheduled" &&
       ["draft", "registration"].includes(tournament?.status) &&
       !tournament.frozen &&
-      ["singles", "fixed_doubles", ...poolFormats].includes(tournament.format) &&
-      [tournament.csr_min, tournament.csr_max, tournament.ppr_min, tournament.ppr_max].every(
-        (v) => v == null
-      )
+      ["singles", "fixed_doubles", ...poolFormats].includes(tournament.format)
   );
 }
 export const singlesRegistrationAvailable = (event, tournament) =>

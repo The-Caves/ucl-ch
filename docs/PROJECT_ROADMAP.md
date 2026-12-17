@@ -175,3 +175,13 @@ See [Access and Director Governance](ACCESS_AND_DIRECTOR_GOVERNANCE.md).
 ## Current phase — private competition management (2026-12-17)
 
 See [Phase 2 — Private competition setup](PHASE_2_COMPETITION.md) for the database contract, event and tournament configuration scope, acceptance gates, and planned incremental statistics architecture. This section supersedes earlier statements about the absence of staging competition tables and private QA data.
+
+### Milestone 2 progress — December 17, 2026
+
+- [x] Director-controlled event/tournament configuration, registration/check-in and withdrawals across all five formats.
+- [x] Server-enforced CSR/PPR eligibility using private authoritative rating snapshots; real ratings require the trusted official-results projection or approved source.
+- [x] Checked-in singles/fixed doubles/blind draw seed preview and lock (random, CSR, PPR); atomic blind draw pairing, odd solo entry, no fabricated matches.
+- [ ] Manual seeding and rotating swap qualification, post-rounder team formation, and qualification-based seeding.
+- [ ] Transactional bracket generation/advancement and corrections.
+- [ ] Board assignment, secure tablet pairing/device health, transactional scoring and cross-device spectator synchronization.
+- [ ] Incremental official rating/stat projection, real Auth and cross-device pilot, director UI polish.
