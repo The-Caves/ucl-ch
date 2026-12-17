@@ -464,3 +464,104 @@ test("published live scorecard remains centered with two-digit scores and update
   await expect(row).toHaveAttribute("open", "");
   await worker.close();
 });
+
+test("published recent match cards fill desktop width and remain stacked on phones", async ({
+  page,
+}) => {
+  await page.goto("/_site/");
+  await page.locator('[data-action="entryspectate"]').click();
+  await page.locator("#hubPlayerSearch").fill("Jordan");
+  await page.locator('[data-action="playerdetail:1"]').click();
+  const cards = page.locator(".recent-match-card");
+  await expect(cards).toHaveCount(3);
+  for (const width of [320, 390, 768, 900, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    const layouts = await cards.evaluateAll((nodes) =>
+      nodes.map((card) => {
+        const rect = (el) => el.getBoundingClientRect();
+        const [header, board, footer] = [...card.children].map(rect);
+        const [teamA, teamB] = [...card.querySelectorAll(".recent-match-team")].map(rect);
+        const style = getComputedStyle(card);
+        const c = rect(card);
+        const left = c.left + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft);
+        const right = c.right - parseFloat(style.borderRightWidth) - parseFloat(style.paddingRight);
+        const near = (a, b) => Math.abs(a - b) < 2;
+        const desktop = window.innerWidth >= 900;
+        const fits = [card, ...card.querySelectorAll("header,footer,.recent-match-team")].every(
+          (el) => el.scrollWidth <= el.clientWidth + 1
+        );
+        const scoreSeparate = [...card.querySelectorAll(".recent-match-team")].every(
+          (team) => rect(team.firstElementChild).right <= rect(team.lastElementChild).left
+        );
+        return {
+          fits,
+          scoreSeparate,
+          fills: desktop
+            ? near(header.left, left) &&
+              near(footer.right, right) &&
+              header.right < board.left &&
+              board.right < footer.left &&
+              board.width >= (right - left) * 0.45
+            : [header, board, footer].every((r) => near(r.left, left) && near(r.right, right)),
+          teams: desktop
+            ? near(teamA.top, teamB.top) &&
+              near(teamA.width, teamB.width) &&
+              near(teamA.right, teamB.left)
+            : near(teamA.left, teamB.left) &&
+              near(teamA.width, teamB.width) &&
+              teamA.bottom <= teamB.top,
+          order: desktop
+            ? header.left < board.left && board.left < footer.left
+            : header.bottom < board.top && board.bottom < footer.top,
+        };
+      })
+    );
+    for (const layout of layouts)
+      expect(layout, `Recent match card at ${width}px`).toEqual({
+        fits: true,
+        scoreSeparate: true,
+        fills: true,
+        teams: true,
+        order: true,
+      });
+  }
+});
+
+test("championship and elimination results are plain text in singles and doubles", async ({
+  page,
+}) => {
+  await page.goto("/_site/");
+  await page.locator('[data-action="entryspectate"]').click();
+  await page.locator("#hubPlayerSearch").fill("Jordan");
+  await page.locator('[data-action="playerdetail:1"]').click();
+  await page.locator('[data-action="playerhistory:matches"]').first().click();
+  for (const [tournament, id] of [
+    ["Autumn Championship", "ucl-history-10-F1-0"],
+    ["Queen City Pairs Classic", "ucl-history-9-F2-0"],
+  ]) {
+    await page.locator("#playerHistorySearch").fill(tournament);
+    await page.locator('[data-action="match:' + id + '"]').click();
+    const result = page.locator(".match-next-section");
+    await expect(result.locator(".match-next-result")).toHaveText(["Champion", "Eliminated"]);
+    await expect(result.getByRole("button")).toHaveCount(0);
+    for (const width of [320, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      expect(
+        await result.locator(".match-next-result").evaluateAll((nodes) =>
+          nodes.every((el) => {
+            const s = getComputedStyle(el);
+            return (
+              el.tagName === "SPAN" &&
+              s.borderTopWidth === "0px" &&
+              s.backgroundColor === "rgba(0, 0, 0, 0)" &&
+              s.cursor !== "pointer" &&
+              el.tabIndex === -1 &&
+              el.getBoundingClientRect().right <= el.parentElement.getBoundingClientRect().right
+            );
+          })
+        )
+      ).toBe(true);
+    }
+    await page.getByRole("button", { name: "Back to Match History", exact: true }).click();
+  }
+});

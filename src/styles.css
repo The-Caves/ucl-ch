@@ -7529,6 +7529,13 @@ body.bracket-mode .tournamentbracket {
   font-size: 12px;
   font-weight: 750;
 }
+.match-next-result {
+  justify-self: end;
+  color: var(--match-result-color);
+  font-size: 13px;
+  font-weight: 750;
+  text-align: right;
+}
 button.match-next-status:hover {
   background: var(--match-result-color);
   color: var(--ucl-dark-surface-ffffff, #fff);

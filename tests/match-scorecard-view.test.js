@@ -105,9 +105,15 @@ test("next match links follow both bracket routes, elimination and final champio
   let single = makeBracket([1, 2], "s");
   single = recordResult(single, "s-W1-0", 21, 8);
   const final = renderNextMatch({ match: single[0], matches: single, person });
-  assert.match(final, /match-next-winner"><strong>Jordan Matthews<\/strong><span[^>]+>Champion/);
-  assert.match(final, /match-next-loser"><strong>Alex Carter<\/strong><span[^>]+>Eliminated/);
-  assert.doesNotMatch(final, /data-action=/);
+  assert.match(
+    final,
+    /match-next-winner"><strong>Jordan Matthews<\/strong><span class="match-next-result">Champion/
+  );
+  assert.match(
+    final,
+    /match-next-loser"><strong>Alex Carter<\/strong><span class="match-next-result">Eliminated/
+  );
+  assert.doesNotMatch(final, /data-action=|<button|match-next-status/);
   assert.equal(renderNextMatch({ match, matches: [], person }), "");
   assert.equal(
     renderNextMatch({ match: { ...single[0], side: "R", rounder: true }, matches: single, person }),
@@ -127,9 +133,9 @@ test("double elimination championship only links to reset when it is actually ne
     matches: noReset,
     person,
   });
-  assert.match(finished, /Champion/);
-  assert.match(finished, /Eliminated/);
-  assert.doesNotMatch(finished, /data-action=/);
+  assert.match(finished, /<span class="match-next-result">Champion/);
+  assert.match(finished, /<span class="match-next-result">Eliminated/);
+  assert.doesNotMatch(finished, /data-action=|<button|match-next-status/);
   const reset = recordResult(matches, finalId, 8, 21);
   const continuing = renderNextMatch({
     match: reset.find((m) => m.id === finalId),
@@ -138,4 +144,25 @@ test("double elimination championship only links to reset when it is actually ne
   });
   assert.equal(continuing.match(/data-action="match:f-F2-0"/g).length, 2);
   assert.doesNotMatch(continuing, /Champion|Eliminated/);
+});
+
+test("doubles championship and elimination are non-interactive results", () => {
+  let matches = makeBracket(
+    [
+      [1, 3],
+      [2, 4],
+    ],
+    "teams"
+  );
+  matches = recordResult(matches, "teams-W1-0", 21, 18);
+  const html = renderNextMatch({ match: matches[0], matches, person });
+  assert.match(
+    html,
+    /Jordan Matthews &amp; Taylor Brooks<\/strong><span class="match-next-result">Champion/
+  );
+  assert.match(
+    html,
+    /Alex Carter &amp; Morgan Hayes<\/strong><span class="match-next-result">Eliminated/
+  );
+  assert.doesNotMatch(html, /data-action=|<button|match-next-status/);
 });
