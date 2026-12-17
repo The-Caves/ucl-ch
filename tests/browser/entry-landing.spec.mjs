@@ -759,7 +759,14 @@ test("director switches into player view, restores route, and reviews applicatio
     const client={auth:{onAuthStateChange:()=>({}),getSession:async()=>({data:{session:sessionStorage.getItem("qa-signed")?{user:{id:"director"}}:null}})},from:()=>query,rpc:async(name,args)=>{
       if(name==="get_my_director_roles") return {data:[{role:"national"}]};
       if(name==="get_director_workspace") return {data:{directors:[{role:"state",state_code:"NC",display_name:"QA State Director"}],applications:[application]}};
-      if(name==="get_director_application_detail") return {data:application};
+      if(name==="director_operations") {
+        const r=pending()?application:{...application,status:"approved",reviewer_name:"QA Director"};
+        const director={id:"12345678-1234-1234-1234-123456789abc",role:"state",state_code:"NC",display_name:"QA State Director",granted_at:"2026-12-17"};
+        const event={name:"QA Test Event",city:"Raleigh",state:"NC",starts_at:"2026-12-17",status:"draft",organization:"QA League",tournament_count:0,participant_count:0,tournaments:[]};
+        return {data:{counts:{pending:pending()?1:0,approved:pending()?0:1,rejected:0,directors:1,events:1,live:0,drafts:1},directors:[director],applications:args.p_status==="pending"&&!pending()?[]:[r],events:[event],profile:args.p_section==="profile"?director:null}};
+      }
+      if(name==="get_director_application_detail") return {data:pending()?application:{...application,status:"approved",audit:[{decision:"approved",note:"Verified eligibility and experience.",recorded_at:"2026-12-17",reviewer_name:"QA Director"}]}};
+
       if(name==="review_director_application"){sessionStorage.setItem("qa-decision",JSON.stringify(args));return{data:args.p_decision}}
       return {data:[]};
     }};
@@ -774,8 +781,17 @@ test("director switches into player view, restores route, and reviews applicatio
   await page.locator("[name=password]").fill("not-real-password");
   await page.locator("#uclAuthSubmit").click();
   await expect(page.locator("#view h1")).toHaveText("Director Dashboard");
+  await expect(page.getByText("Welcome, QA Director.")).toBeVisible();
+  await page.getByRole("button", { name: "View Director" }).click();
+  await expect(page.locator("#view h1")).toHaveText("Director Profile");
+  await expect(page.getByText("QA State Director", { exact: true })).toBeVisible();
+  await expect(page.getByText("QA Test Event", { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(page.getByText("QA State Director", { exact: true })).toBeVisible();
   await page.locator('[data-action="entryswitch:player"]').click();
   await expect(page.locator("#view h1")).toHaveText("Welcome, QA Director.");
+  await expect(page.getByRole("heading", { name: "My Tournaments", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Apply to Direct", exact: true })).toHaveCount(0);
   await page.reload();
   await expect(page.locator('[data-action="entryswitch:director"]')).toBeVisible();
   await page.locator('[data-action="entryswitch:director"]').click();
@@ -801,6 +817,11 @@ test("director switches into player view, restores route, and reviews applicatio
     p_decision: "approved",
     p_note: "Verified eligibility and experience.",
   });
+  await page.getByRole("button", { name: "View Decision" }).click();
+  await expect(dialog).toContainText("Audit History");
+  await expect(dialog).toContainText("Verified eligibility and experience.");
+  await expect(dialog.getByRole("button", { name: "Approve", exact: true })).toHaveCount(0);
+  await dialog.locator("#directorReviewCancel").click();
   expect(browserPrompts).toBe(0);
   await page.locator('[data-action="entrysignout"]').click();
   await page.reload();
