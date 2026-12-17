@@ -27,6 +27,8 @@ import {
   PUBLIC_PAGES,
   PUBLIC_ACTIONS,
   ADMIN_PAGES,
+  DIRECTOR_PAGES,
+  directorReviewView,
 } from "./entry-views.js";
 import { getUclAuth } from "./ucl-auth-client.js";
 import {
@@ -2357,6 +2359,7 @@ let realAccount = null,
   realDirectorRoles = [],
   realApplications = [],
   realDraftWorkspace = null,
+  realDirectorDirectory = null,
   realAdminOverview = null,
   pendingConfirmationEmail = "",
   stagingTab = "players",
@@ -2377,6 +2380,18 @@ const currentAdminPage = () => {
   const id = location.hash.match(/^#admin\/([a-z]+)$/)?.[1];
   return ADMIN_PAGES.some((item) => item.id === id) ? id : "overview";
 };
+const currentDirectorPage = () => {
+  const id = location.hash.match(/^#director\/([a-z]+)$/)?.[1];
+  return DIRECTOR_PAGES.some((x) => x.id === id) ? id : "overview";
+};
+const directorMode = () =>
+  !isPlatformAdmin() && realDirectorRoles.length > 0 && location.hash !== "#player";
+const accountRoute = () => {
+  if (isPlatformAdmin()) return "#admin/" + currentAdminPage();
+  if (directorMode()) return "#director/" + currentDirectorPage();
+  return "#player";
+};
+const hasAccountRoute = () => /^#(?:admin\/[a-z]+|director\/[a-z]+|player)$/.test(location.hash);
 const directorAwaitingAccess = () =>
   realAccount?.profile?.account_kind === "director" &&
   !realDirectorRoles.length &&
@@ -2450,6 +2465,7 @@ async function toggleProfileDiscovery() {
 function showEntry(mode, message = "") {
   if (directorAwaitingAccess() && !["updatepassword", "forgot"].includes(mode)) mode = "pending";
   if (isPlatformAdmin() && ["apply", "mystats"].includes(mode)) mode = "account";
+  if (mode === "account" && realAccount) history.replaceState(history.state, "", accountRoute());
   entryMode = mode;
   entryMessage = message;
   render();
@@ -2467,7 +2483,7 @@ async function refreshRealAccount({ autoRestore = false } = {}) {
     realApplications = [];
     realDraftWorkspace = null;
     realAdminOverview = null;
-    if (!autoRestore) showEntry("login", "Please sign in.");
+    if (!autoRestore || entryMode === "restoring") showEntry("login", "Please sign in.");
     return;
   }
   if (realAccount?.user?.id !== result.user.id || !result.access?.platform_admin)
@@ -2477,6 +2493,7 @@ async function refreshRealAccount({ autoRestore = false } = {}) {
   realDirectorRoles = [];
   realApplications = [];
   realDraftWorkspace = null;
+  realDirectorDirectory = null;
   const [roles, requests, admin] = await Promise.all([
     client.rpc("get_my_director_roles"),
     client
@@ -2491,6 +2508,15 @@ async function refreshRealAccount({ autoRestore = false } = {}) {
   if (seq !== accountLoadSeq) return;
   const nextRoles = roles.error ? [] : Array.isArray(roles.data) ? roles.data : [];
   let workspace = null;
+  let directory = null;
+  if (nextRoles.length || isPlatformAdmin()) {
+    try {
+      const response = await client.rpc("get_director_workspace");
+      if (!response.error && Array.isArray(response.data?.directors)) directory = response.data;
+    } catch {
+      /* Approvals remain available through the separately authorized detail request. */
+    }
+  }
   if (nextRoles.length && !isPlatformAdmin()) {
     try {
       workspace = await loadLeagueEventDrafts(client, result.access, nextRoles);
@@ -2505,13 +2531,20 @@ async function refreshRealAccount({ autoRestore = false } = {}) {
     ? []
     : (requests.data || []).map((x) => ({ ...x, mine: x.applicant_user_id === result.user.id }));
   realDraftWorkspace = workspace;
+  realDirectorDirectory = directory;
+  if (directory?.applications) {
+    const details = new Map(directory.applications.map((x) => [x.id, x]));
+    realApplications = realApplications.map((x) => ({ ...x, ...details.get(x.id) }));
+  }
   if (isPlatformAdmin()) {
     pendingFavorite = null;
     clearAccountFavorites();
   } else if (!directorAwaitingAccess()) await loadAccountFavorites(client, result.user.id);
   if (seq !== accountLoadSeq) return;
   if (directorAwaitingAccess()) showEntry("pending");
-  else if (!autoRestore || entryMode === "landing") {
+  else if (!autoRestore || ["landing", "restoring"].includes(entryMode)) {
+    if (entryDirectorIntent && nextRoles.length && !isPlatformAdmin())
+      history.replaceState(null, "", "#director/overview");
     if (pendingFavorite && !entryDirectorIntent) {
       resumeFavorite();
       return;
@@ -2649,27 +2682,68 @@ async function submitDirectorApplication(e) {
     entryBusy = false;
   }
 }
-async function decideDirectorApplication(id, decision) {
-  if (entryBusy || !realAccount) return;
-  if (!["approved", "rejected"].includes(decision)) return;
-  const note = window.prompt(
-    decision === "approved" ? "Approval note (optional):" : "Reason for rejection (optional):",
-    ""
-  );
-  if (note === null) return;
+async function openDirectorReview(id) {
+  if (entryBusy || entryMode !== "account" || !(directorMode() || isPlatformAdmin())) return;
+  const actor = realAccount?.user?.id;
   entryBusy = true;
   try {
     const { client } = await getUclAuth();
-    const result = await client.rpc("review_director_application", {
-      p_application_id: id,
-      p_decision: decision,
-      p_note: note.trim() || null,
+    const result = await client.rpc("get_director_application_detail", { p_application_id: id });
+    if (result.error || !result.data || result.data.status !== "pending")
+      throw Error("Application is no longer available for review.");
+    if (realAccount?.user?.id !== actor || entryMode !== "account") return;
+    const holder = document.createElement("div");
+    holder.innerHTML = directorReviewView(result.data);
+    const dialog = holder.firstElementChild;
+    document.body.append(dialog);
+    const close = () => {
+      if (!entryBusy) dialog.close();
+    };
+    dialog.addEventListener("close", () => dialog.remove(), { once: true });
+    dialog.addEventListener("cancel", (e) => {
+      if (entryBusy) e.preventDefault();
     });
-    if (result.error) throw result.error;
-    await refreshRealAccount();
-    showEntry("account", "Director application " + decision + ".");
-  } catch (error) {
-    showEntry("account", error?.message || "Review unsuccessful.");
+    dialog.querySelector("#directorReviewClose").addEventListener("click", close);
+    dialog.querySelector("#directorReviewCancel").addEventListener("click", close);
+    dialog.querySelector("form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (entryBusy || actor !== realAccount?.user?.id) return;
+      const decision = e.submitter?.value;
+      const note = String(new FormData(e.currentTarget).get("note") || "").trim();
+      const status = dialog.querySelector("#directorReviewStatus");
+      if (!note || !["approved", "rejected"].includes(decision)) {
+        status.textContent = "Enter a decision reason.";
+        return;
+      }
+      entryBusy = true;
+      const buttons = [...dialog.querySelectorAll("button")];
+      buttons.forEach((b) => (b.disabled = true));
+      status.textContent = "Saving decision…";
+      let saved = false;
+      try {
+        const result = await client.rpc("review_director_application", {
+          p_application_id: id,
+          p_decision: decision,
+          p_note: note,
+        });
+        if (result.error) throw result.error;
+        saved = true;
+        dialog.close();
+        await refreshRealAccount();
+        showEntry("account", "Director application " + decision + ".");
+      } catch {
+        if (saved) showEntry("account", "Decision saved. Refresh to update the queue.");
+        else
+          status.textContent =
+            "Unable to save the decision. The application may already have been reviewed or your access may have changed.";
+      } finally {
+        entryBusy = false;
+        buttons.forEach((b) => (b.disabled = false));
+      }
+    });
+    dialog.showModal();
+  } catch {
+    showEntry("account", "Unable to load application details. Refresh the queue and try again.");
   } finally {
     entryBusy = false;
   }
@@ -2679,6 +2753,7 @@ async function submitLeagueEventDraft(e) {
   if (
     entryBusy ||
     entryMode !== "account" ||
+    !directorMode() ||
     !realAccount ||
     !realDraftWorkspace?.organizations?.length
   )
@@ -2889,8 +2964,7 @@ async function signOutReal() {
   realAdminOverview = null;
   pendingConfirmationEmail = "";
   entryDirectorIntent = false;
-  if (location.hash.startsWith("#admin/"))
-    history.replaceState(null, "", location.pathname + location.search);
+  if (hasAccountRoute()) history.replaceState(null, "", location.pathname + location.search);
   showEntry("landing");
 }
 
@@ -3306,7 +3380,7 @@ function returnFromSettings() {
 }
 window.addEventListener("popstate", () => {
   if (settingsOrigin) returnFromSettings();
-  else if (entryMode === "account" && isPlatformAdmin()) render();
+  else if (entryMode === "account" && (isPlatformAdmin() || realDirectorRoles.length)) render();
   else if (statsReturnStack.length) restoreStatsReturn();
 });
 function selectChartPoint(target) {
@@ -3428,7 +3502,7 @@ function render() {
     document.activeElement.blur();
   document.body.classList.toggle(
     "entry-admin",
-    !settingsOrigin && entryMode === "account" && isPlatformAdmin()
+    !settingsOrigin && entryMode === "account" && (isPlatformAdmin() || directorMode())
   );
   document.body.classList.toggle("settings-screen", Boolean(settingsOrigin));
   if (settingsOrigin) {
@@ -3500,6 +3574,9 @@ function render() {
             adminOverview: realAdminOverview,
             isAdmin: isPlatformAdmin(),
             adminPage: currentAdminPage(),
+            directorPage: currentDirectorPage(),
+            directorDirectory: realDirectorDirectory,
+            playerMode: !directorMode(),
             qaSetup:
               isPlatformAdmin() && qaProvision
                 ? {
@@ -3551,7 +3628,9 @@ function render() {
               ? directorPendingView({ applications: realApplications, message: entryMessage })
               : entryMode === "apply"
                 ? directorApplicationView(entryMessage, realDirectorRoles)
-                : entryView(entryMode, entryMessage, entryDirectorIntent);
+                : entryMode === "restoring"
+                  ? '<section class="entry-workspace" role="status"><h1>Restoring Your Session</h1><p>Please wait…</p></section>'
+                  : entryView(entryMode, entryMessage, entryDirectorIntent);
     bindPasswordToggles($("#view"));
     const confirm = $("#uclAuthForm [name=confirmPassword]");
     if (confirm) {
@@ -4540,13 +4619,31 @@ document.addEventListener("click", (e) => {
     void resendEntryConfirmation();
     return;
   }
-  if (action === "entrydiscoverability" && entryMode === "account") {
+  if (action === "entrydiscoverability" && entryMode === "account" && !directorMode()) {
     void toggleProfileDiscovery();
     return;
   }
   if (action === "entryspectate" || action === "entrystaging") {
     pendingFavorite = null;
     void openStagingDirectory(value);
+    return;
+  }
+  if (action === "entryswitch") {
+    if (entryMode !== "account" || !realDirectorRoles.length || isPlatformAdmin()) return;
+    if (!["player", "director"].includes(value)) return;
+    history.pushState(null, "", value === "player" ? "#player" : "#director/overview");
+    showEntry("account");
+    window.scrollTo(0, 0);
+    return;
+  }
+  if (action === "entrydirectorpage") {
+    e.preventDefault();
+    if (entryMode !== "account" || !directorMode() || !DIRECTOR_PAGES.some((x) => x.id === value))
+      return;
+    history.pushState(null, "", "#director/" + value);
+    render();
+    $("#director-page")?.focus({ preventScroll: true });
+    window.scrollTo(0, 0);
     return;
   }
   if (action === "entryadmin") {
@@ -4600,7 +4697,13 @@ document.addEventListener("click", (e) => {
     showEntry("login");
     return;
   }
-  if (action === "entrymystats" && realAccount && !directorAwaitingAccess()) {
+  if (
+    action === "entrymystats" &&
+    realAccount &&
+    !directorAwaitingAccess() &&
+    !isPlatformAdmin() &&
+    !directorMode()
+  ) {
     showEntry("mystats");
     return;
   }
@@ -4625,7 +4728,7 @@ document.addEventListener("click", (e) => {
     return;
   }
   if (action === "entryreview") {
-    void decideDirectorApplication(rest[0], rest[1]);
+    void openDirectorReview(rest[0]);
     return;
   }
   if (action === "entryrefresh" && entryMode === "account") {
@@ -5428,7 +5531,10 @@ try {
       "login",
       "This email link could not be used. If you already confirmed your email, try signing in. Otherwise, request a new link from the account confirmation screen."
     );
-  } else render();
+  } else {
+    if (hasAccountRoute()) entryMode = "restoring";
+    render();
+  }
 } catch (error) {
   showStartupError(error);
 }
@@ -5446,7 +5552,13 @@ getUclAuth()
         realApplications = [];
         realDraftWorkspace = null;
         realAdminOverview = null;
-        if (entryMode === "account" || entryMode === "apply" || entryMode === "pending")
+        if (hasAccountRoute()) history.replaceState(null, "", location.pathname + location.search);
+        if (
+          entryMode === "account" ||
+          entryMode === "apply" ||
+          entryMode === "pending" ||
+          entryMode === "restoring"
+        )
           showEntry("landing");
         else if (entryMode === "browse") {
           browserAudience = "spectator";
@@ -5460,9 +5572,13 @@ getUclAuth()
     if (
       !error &&
       data?.session &&
-      entryMode === "landing" &&
+      ["landing", "restoring"].includes(entryMode) &&
       !window.location.hash.includes("type=recovery")
     )
       return refreshRealAccount({ autoRestore: true });
+    if (entryMode === "restoring") showEntry("login", "Please sign in to continue.");
   })
-  .catch(() => {});
+  .catch(() => {
+    if (entryMode === "restoring")
+      showEntry("login", "Unable to restore your session. Please try signing in again.");
+  });
