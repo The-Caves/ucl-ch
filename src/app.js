@@ -19,6 +19,7 @@ import { bracketLayout } from "./bracket-layout.js";
 import {
   entryView,
   accountView,
+  stagingDirectoryView,
   directorApplicationView,
   directorPendingView,
   publicNotice,
@@ -2353,14 +2354,92 @@ let realAccount = null,
   realDirectorRoles = [],
   realApplications = [],
   realDraftWorkspace = null,
+  realAdminOverview = null,
+  pendingConfirmationEmail = "",
+  stagingTab = "players",
+  stagingPlayers = [],
+  stagingSearch = "",
+  stagingLoading = false,
+  stagingError = "",
+  stagingRequestSeq = 0,
   accountLoadSeq = 0;
 const isPublicView = () => entryMode === "browse";
 const publicActionAllowed = (action, value) =>
   PUBLIC_ACTIONS.has(action) &&
   (action !== "page" || PUBLIC_PAGES.has(value)) &&
   (action !== "playerstab" || value !== "following");
+const isPlatformAdmin = () =>
+  realAccount?.user?.emailConfirmed === true && realAccount?.access?.platform_admin === true;
 const directorAwaitingAccess = () =>
-  realAccount?.profile?.account_kind === "director" && !realDirectorRoles.length;
+  realAccount?.profile?.account_kind === "director" &&
+  !realDirectorRoles.length &&
+  !isPlatformAdmin();
+
+async function openStagingDirectory(tab = "players", search = "") {
+  const seq = ++stagingRequestSeq;
+  stagingTab = tab === "events" ? "events" : "players";
+  stagingSearch = search.trim().slice(0, 80);
+  stagingPlayers = [];
+  stagingError = "";
+  stagingLoading = stagingTab === "players";
+  showEntry("staging");
+  if (!stagingLoading) return;
+  try {
+    const { client } = await getUclAuth();
+    let query = client
+      .from("profiles")
+      .select("id,display_name,city,state")
+      .eq("discoverable", true);
+    if (stagingSearch) {
+      const term = stagingSearch.replace(/[%_\\]/g, "");
+      if (term) query = query.ilike("display_name", "%" + term + "%");
+    }
+    const result = await query.order("display_name").order("id").limit(25);
+    if (result.error) throw result.error;
+    if (seq === stagingRequestSeq) stagingPlayers = result.data || [];
+  } catch {
+    if (seq === stagingRequestSeq) stagingError = "Unable to load players. Please try again.";
+  } finally {
+    if (seq === stagingRequestSeq) {
+      stagingLoading = false;
+      if (entryMode === "staging") render();
+    }
+  }
+}
+
+async function resendEntryConfirmation() {
+  if (entryBusy || !pendingConfirmationEmail) return;
+  entryBusy = true;
+  try {
+    const { accounts } = await getUclAuth();
+    await accounts.resendConfirmation(pendingConfirmationEmail);
+    showEntry("confirmemail", "If confirmation is still required, a new email has been requested.");
+  } catch {
+    showEntry("confirmemail", "Unable to resend right now. Wait a moment and try again.");
+  } finally {
+    entryBusy = false;
+  }
+}
+
+async function toggleProfileDiscovery() {
+  if (!realAccount || entryBusy || directorAwaitingAccess()) return;
+  const discoverable = !realAccount.profile?.discoverable;
+  if (discoverable && !window.confirm("Show your name, city and state to spectators?")) return;
+  entryBusy = true;
+  try {
+    const { accounts } = await getUclAuth();
+    await accounts.editMyProfile({ discoverable });
+    await refreshRealAccount();
+    showEntry(
+      "account",
+      discoverable ? "Your public profile is now visible." : "Your public profile is hidden."
+    );
+  } catch {
+    showEntry("account", "Unable to update profile visibility. Please try again.");
+  } finally {
+    entryBusy = false;
+  }
+}
 function showEntry(mode, message = "") {
   if (directorAwaitingAccess() && !["updatepassword", "forgot"].includes(mode)) mode = "pending";
   entryMode = mode;
@@ -2378,14 +2457,16 @@ async function refreshRealAccount({ autoRestore = false } = {}) {
     realDirectorRoles = [];
     realApplications = [];
     realDraftWorkspace = null;
+    realAdminOverview = null;
     if (!autoRestore) showEntry("login", "Please sign in.");
     return;
   }
   realAccount = result;
+  realAdminOverview = null;
   realDirectorRoles = [];
   realApplications = [];
   realDraftWorkspace = null;
-  const [roles, requests] = await Promise.all([
+  const [roles, requests, admin] = await Promise.all([
     client.rpc("get_my_director_roles"),
     client
       .from("director_applications")
@@ -2394,6 +2475,7 @@ async function refreshRealAccount({ autoRestore = false } = {}) {
       )
       .order("created_at", { ascending: false })
       .limit(100),
+    isPlatformAdmin() ? client.rpc("get_platform_admin_overview") : Promise.resolve(null),
   ]);
   if (seq !== accountLoadSeq) return;
   const nextRoles = roles.error ? [] : Array.isArray(roles.data) ? roles.data : [];
@@ -2406,6 +2488,7 @@ async function refreshRealAccount({ autoRestore = false } = {}) {
     }
   }
   if (seq !== accountLoadSeq) return;
+  realAdminOverview = admin && !admin.error ? admin.data : null;
   realDirectorRoles = nextRoles;
   realApplications = requests.error
     ? []
@@ -2419,7 +2502,7 @@ async function refreshRealAccount({ autoRestore = false } = {}) {
       resumeFavorite();
       return;
     }
-    showEntry(entryDirectorIntent && !nextRoles.length ? "apply" : "account");
+    showEntry(entryDirectorIntent && !nextRoles.length && !isPlatformAdmin() ? "apply" : "account");
   }
 }
 async function submitEntryAuth(e) {
@@ -2458,14 +2541,10 @@ async function submitEntryAuth(e) {
         requestedRole: String(values.get("requestedRole") || ""),
         directorStatement: String(values.get("directorStatement") || ""),
       });
-      if (result.emailConfirmationRequired)
-        showEntry(
-          "login",
-          form.dataset.audience === "director"
-            ? "Confirm your email to submit your director application. Sign in afterward to check its status."
-            : "Account created. Check your email to confirm your address before signing in."
-        );
-      else await refreshRealAccount();
+      if (result.emailConfirmationRequired) {
+        pendingConfirmationEmail = email;
+        showEntry("confirmemail");
+      } else await refreshRealAccount();
     } else {
       const result = await accounts.signIn({
         email,
@@ -2518,6 +2597,7 @@ async function submitEntryUpdatePassword(e) {
     realDirectorRoles = [];
     realApplications = [];
     realDraftWorkspace = null;
+    realAdminOverview = null;
     showEntry("login", "Your password has been updated. Sign in with your new password.");
   } catch (error) {
     showEntry(
@@ -2662,6 +2742,8 @@ async function signOutReal() {
   realDirectorRoles = [];
   realApplications = [];
   realDraftWorkspace = null;
+  realAdminOverview = null;
+  pendingConfirmationEmail = "";
   entryDirectorIntent = false;
   showEntry("landing");
 }
@@ -3263,6 +3345,8 @@ function render() {
             applications: realApplications,
             message: entryMessage,
             draftWorkspace: realDraftWorkspace,
+            adminOverview: realAdminOverview,
+            isAdmin: isPlatformAdmin(),
           })
         : entryMode === "mystats"
           ? '<div class="spectator-shell my-analytics"><div class="history-heading"><h1>My Statistics</h1><p>' +
@@ -3270,11 +3354,20 @@ function render() {
             '</p></div><section class="dashboard-panel"><h2>Competition Statistics</h2><p>Your authenticated competition records are not connected to this dashboard yet. Demo player results are not attributed to your account.</p>' +
             btn("Back to Account", "page:account", "primary") +
             "</section></div>"
-          : entryMode === "pending"
-            ? directorPendingView({ applications: realApplications, message: entryMessage })
-            : entryMode === "apply"
-              ? directorApplicationView(entryMessage, realDirectorRoles)
-              : entryView(entryMode, entryMessage, entryDirectorIntent);
+          : entryMode === "staging"
+            ? stagingDirectoryView({
+                tab: stagingTab,
+                players: stagingPlayers,
+                search: stagingSearch,
+                loading: stagingLoading,
+                error: stagingError,
+                signedIn: Boolean(realAccount),
+              })
+            : entryMode === "pending"
+              ? directorPendingView({ applications: realApplications, message: entryMessage })
+              : entryMode === "apply"
+                ? directorApplicationView(entryMessage, realDirectorRoles)
+                : entryView(entryMode, entryMessage, entryDirectorIntent);
     bindPasswordToggles($("#view"));
     const confirm = $("#uclAuthForm [name=confirmPassword]");
     if (confirm) {
@@ -3291,6 +3384,13 @@ function render() {
     $("#uclUpdatePasswordForm")?.addEventListener("submit", submitEntryUpdatePassword);
     $("#uclDirectorApplyForm")?.addEventListener("submit", submitDirectorApplication);
     $("#uclEventDraftForm")?.addEventListener("submit", submitLeagueEventDraft);
+    $("#uclStagingSearch")?.addEventListener("submit", (e) => {
+      e.preventDefault();
+      void openStagingDirectory(
+        "players",
+        String(new FormData(e.currentTarget).get("search") || "")
+      );
+    });
     return;
   }
   if (page !== "boardcenter" && batteryViewTimer != null) {
@@ -4236,15 +4336,36 @@ document.addEventListener("click", (e) => {
   }
   if (action === "entrydirectorlogin") {
     entryDirectorIntent = true;
-    showEntry(realAccount ? (realDirectorRoles.length ? "account" : "apply") : "login");
+    showEntry(
+      realAccount ? (realDirectorRoles.length || isPlatformAdmin() ? "account" : "apply") : "login"
+    );
     return;
   }
   if (action === "entrydirectorregister") {
     entryDirectorIntent = true;
-    showEntry(realAccount ? (realDirectorRoles.length ? "account" : "apply") : "register");
+    showEntry(
+      realAccount
+        ? realDirectorRoles.length || isPlatformAdmin()
+          ? "account"
+          : "apply"
+        : "register"
+    );
     return;
   }
-  if (action === "entryspectate") {
+  if (action === "entryresend" && entryMode === "confirmemail") {
+    void resendEntryConfirmation();
+    return;
+  }
+  if (action === "entrydiscoverability" && entryMode === "account") {
+    void toggleProfileDiscovery();
+    return;
+  }
+  if (action === "entryspectate" || action === "entrystaging") {
+    pendingFavorite = null;
+    void openStagingDirectory(value);
+    return;
+  }
+  if (action === "entrypreview") {
     pendingFavorite = null;
     entryMode = "browse";
     browserAudience = "spectator";
@@ -5089,7 +5210,15 @@ window.addEventListener("unhandledrejection", (e) => {
   if (!document.querySelector("#view")?.children.length) showStartupError(e.reason);
 });
 try {
-  render();
+  // A used or expired confirmation link must offer recovery instead of silently returning home.
+  const callback = new URLSearchParams(window.location.hash.slice(1));
+  if (callback.has("error_code") || callback.has("error")) {
+    history.replaceState(history.state, "", window.location.pathname + window.location.search);
+    showEntry(
+      "login",
+      "This email link could not be used. If you already confirmed your email, try signing in. Otherwise, request a new link from the account confirmation screen."
+    );
+  } else render();
 } catch (error) {
   showStartupError(error);
 }
@@ -5106,6 +5235,7 @@ getUclAuth()
         realDirectorRoles = [];
         realApplications = [];
         realDraftWorkspace = null;
+        realAdminOverview = null;
         if (entryMode === "account" || entryMode === "apply" || entryMode === "pending")
           showEntry("landing");
         else if (entryMode === "browse") {

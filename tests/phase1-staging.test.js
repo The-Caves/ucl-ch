@@ -1,0 +1,74 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { accountView, entryView, stagingDirectoryView } from "../src/entry-views.js";
+import { UCL_AUTH_REDIRECT_URL } from "../src/ucl-public-config.js";
+import { createProductionAccountService } from "../src/production-account-service.js";
+
+test("confirmation has a dedicated screen, next step and resend, not a sign-in form", () => {
+  const view = entryView("confirmemail");
+  assert.match(view, /Confirm Your Email/);
+  assert.match(view, /entryresend/);
+  assert.match(view, /Continue to Sign In/);
+  assert.doesNotMatch(view, /id="uclAuthForm"/);
+  assert.match(entryView("confirmemail", "", true), /director application will be submitted/);
+  assert.equal(UCL_AUTH_REDIRECT_URL, "https://the-caves.github.io/ucl-ch/");
+});
+
+test("resending uses canonical confirmation URL and never sends a password", async () => {
+  let request;
+  const service = createProductionAccountService(
+    {
+      auth: {
+        signUp() {},
+        getUser() {},
+        async resend(body) {
+          request = body;
+          return { data: {} };
+        },
+      },
+      from() {},
+      rpc() {},
+    },
+    { emailConfirmRedirectTo: UCL_AUTH_REDIRECT_URL }
+  );
+  await service.resendConfirmation("QA@example.invalid");
+  assert.deepEqual(request, {
+    type: "signup",
+    email: "qa@example.invalid",
+    options: { emailRedirectTo: UCL_AUTH_REDIRECT_URL },
+  });
+});
+
+test("admin receives only supplied records and actual application references", () => {
+  const profile = { display_name: "Test Admin" };
+  const normal = accountView({ profile });
+  assert.doesNotMatch(normal, /<h1>Administration/);
+  const admin = accountView({
+    profile,
+    isAdmin: true,
+    adminOverview: {
+      counts: { accounts: 1 },
+      profiles: [{ display_name: "<script>", confirmed: true }],
+    },
+    applications: [{ id: "qa-123", status: "pending", requested_role: "local", state_code: "NC" }],
+  });
+  assert.match(admin, /<h1>Administration/);
+  assert.match(admin, /entryreview:qa-123:approved/);
+  assert.match(admin, /&lt;script&gt;/);
+  assert.doesNotMatch(admin, /<script>/);
+  assert.match(accountView({ profile, isAdmin: true }), /Unable to load the admin overview/);
+});
+
+test("default staging directory never substitutes sample competition", () => {
+  const players = stagingDirectoryView();
+  assert.match(players, /No discoverable players found/);
+  assert.doesNotMatch(players, /Jordan Matthews/);
+  assert.match(stagingDirectoryView({ tab: "events" }), /No published events yet/);
+  assert.match(
+    stagingDirectoryView({
+      players: [{ display_name: "QA Player", city: "Raleigh", state: "NC" }],
+    }),
+    /QA Player/
+  );
+  assert.match(entryView(), /entrypreview/);
+});
