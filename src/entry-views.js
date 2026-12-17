@@ -367,17 +367,11 @@ export function accountView({
   directorPage = "overview",
   directorDirectory = null,
   playerMode = false,
+  playerCompetition = null,
+  operations = null,
+  directorFilters = {},
 } = {}) {
   const name = escapeHtml(profile?.display_name || "UCL Member");
-  const allRoles = roles
-    .map(
-      (x) =>
-        '<span class="entry-role-chip">' +
-        escapeHtml(x.role) +
-        (x.state_code ? " · " + escapeHtml(x.state_code) : "") +
-        "</span>"
-    )
-    .join("");
   const myApps = applications.filter((x) => x.mine).slice(0, 15);
   const queue = applications.filter((x) => !x.mine && x.status === "pending").slice(0, 35);
   const appLine = (x) =>
@@ -414,48 +408,45 @@ export function accountView({
     return directorWorkspaceView({
       profile,
       roles,
-      applications: myApps,
-      queue: approvalQueue,
-      pendingCount: queue.length,
-      directory: directorDirectory,
+      operations,
+      filters: directorFilters,
       draftWorkspace,
       page: directorPage,
       message,
     });
-  return (
-    '<div class="entry-workspace player-account-workspace"><div class="entry-workspace-head"><span class="entry-option-kicker">PLAYER HUB</span><h1>Welcome, ' +
-    name +
-    ".</h1>" +
-    (roles.length ? action("Switch to Director View", "entryswitch:director", "secondary") : "") +
-    (message ? '<div role="status" class="entry-message">' + escapeHtml(message) + "</div>" : "") +
-    '</div><div class="entry-workspace-grid"><section class="panel entry-account-panel"><h2>Account status</h2><p>Account connected to UCL staging.</p><div class="entry-account-role">' +
-    (playerMode && roles.length
-      ? '<span class="entry-role-chip">Player View</span>'
-      : allRoles || '<span class="entry-role-chip">Player · No director privileges</span>') +
-    "</div>" +
-    action("QA Preview Favorites", "page:favorites", "secondary") +
-    action("My Statistics", "entrymystats") +
-    action("Browse Tournaments", "entrystaging:events", "secondary") +
-    action("Find Players", "entrystaging:players", "secondary") +
-    action(
-      profile?.discoverable ? "Hide My Public Profile" : "Show My Public Profile",
-      "entrydiscoverability",
-      "secondary"
-    ) +
-    '<p class="entry-empty">Account ID: <span class="account-reference">' +
-    escapeHtml(profile?.id || "") +
-    "</span></p>" +
-    (!roles.length ? action("Apply to Direct", "entryapply", "secondary") : "") +
-    action("Sign Out", "entrysignout", "link") +
-    action("UCL Home", "entrywelcome", "link") +
-    '</section><section class="panel entry-account-panel"><h2>My Director Applications</h2><p>Applications do not grant tournament-management privileges until approved.</p>' +
-    (myApps.length
-      ? myApps.map(appLine).join("")
-      : '<p class="entry-empty">You have no director applications yet.</p>') +
-    "</section></div>" +
-    (loading ? "<p>Refreshing account…</p>" : "") +
-    "</div>"
-  );
+  const registrations = playerCompetition
+    ?.map(
+      (r) =>
+        `<article class="admin-record"><div><strong>${escapeHtml(r.tournament_name)}</strong>
+      <small>${escapeHtml(r.event_name)} · ${escapeHtml([r.city, r.state].filter(Boolean).join(", "))}</small>
+      <small>${escapeHtml(new Date(r.starts_at).toLocaleDateString())}</small></div>
+      <span class="admin-status">${escapeHtml(String(r.registration_status || "").replaceAll("_", " "))}</span></article>`
+    )
+    .join("");
+  const panel = (title, body) =>
+    `<section class="admin-data-panel panel"><h2>${title}</h2>${body}</section>`;
+  return `<div class="admin-surface player-account-workspace">
+    <header class="admin-command-header"><div class="admin-header-title"><span class="admin-wordmark">UCL</span><strong>Player Hub</strong></div>
+    <div class="admin-header-tools">${roles.length ? action("Switch to Director View", "entryswitch:director", "secondary") : ""}
+    <button class="admin-header-link admin-settings-icon" aria-label="Settings" data-action="settings">${adminGear}</button>
+    <button class="admin-header-link admin-signout" data-action="entrysignout">Sign Out</button></div></header>
+    <main class="admin-workspace player-workspace-main">
+      <header class="admin-page-heading"><h1>Welcome, ${name}.</h1></header>
+      ${message ? `<p role="status" class="entry-message">${escapeHtml(message)}</p>` : ""}
+      <nav class="player-hub-nav" aria-label="Player Navigation">
+      ${action("Browse Tournaments", "entrystaging:events", "primary")}
+      ${action("Find Players", "entrystaging:players", "secondary")}
+      ${action("My Statistics", "entrymystats", "secondary")}
+      ${action("QA Preview Favorites", "page:favorites", "secondary")}
+      </nav>
+      <div class="admin-overview-grid player-dashboard-grid">
+      ${panel("My Tournaments", (registrations || `<p class="admin-empty">${playerCompetition === null ? "Unable to load your tournaments. Refresh to retry." : "You have no tournament registrations yet."}</p>`) + action("Find Tournaments", "entrystaging:events", "secondary"))}
+      ${panel("Performance", '<p class="admin-empty">Your competition statistics will appear after you have recorded official matches.</p>' + action("My Statistics", "entrymystats", "secondary"))}
+      ${panel("My Profile", `<div class="player-identity"><span class="admin-avatar">${escapeHtml(initialsFor(profile?.display_name))}</span><div><strong>${name}</strong><small>${escapeHtml([profile?.city, profile?.state].filter(Boolean).join(", "))}</small></div></div>` + action(profile?.discoverable ? "Hide My Public Profile" : "Show My Public Profile", "entrydiscoverability", "secondary"))}
+      ${!roles.length ? panel("Director Access", (myApps.length ? myApps.map(appLine).join("") : '<p class="admin-empty">Interested in running tournaments?</p>') + action("Apply to Direct", "entryapply", "secondary")) : panel("Favorites", '<p class="admin-empty">Save players and events for quick access. QA preview records remain separate from official competition.</p>' + action("Open Favorites", "page:favorites", "secondary"))}
+      </div>
+      <footer class="player-account-footer">${action("UCL Home", "entrywelcome", "link")}</footer>
+    </main></div>`;
 }
 export function directorApplicationView(message = "", roles = []) {
   const rolesLabel = roles.length
@@ -609,106 +600,195 @@ const adminGear =
 const roleTitle = (role) =>
   ({ national: "National Director", state: "State Director", local: "Local Director" })[role] ||
   "Director";
+const initialsFor = (name) =>
+  String(name || "UCL")
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((x) => x[0]?.toUpperCase())
+    .join("");
 export const DIRECTOR_PAGES = [
-  { id: "overview", label: "Overview" },
-  { id: "approvals", label: "Approvals" },
-  { id: "directory", label: "Director Directory" },
+  { id: "overview", label: "Director Hub" },
   { id: "competition", label: "Events and Tournaments" },
-  { id: "applications", label: "My Applications" },
+  { id: "directory", label: "Directors" },
+  { id: "approvals", label: "Approvals" },
+  { id: "profile", label: "Director Profile" },
 ];
 
 export function directorWorkspaceView({
   profile,
   roles,
-  applications = [],
-  queue = "",
-  pendingCount = 0,
-  directory,
+  operations,
+  filters = {},
   draftWorkspace,
   page = "overview",
   message = "",
 }) {
-  const selected = DIRECTOR_PAGES.find((x) => x.id === page) || DIRECTOR_PAGES[0];
+  const canReview = roles.some((r) => ["national", "state"].includes(r.role));
+  const pages = DIRECTOR_PAGES.filter(
+    (x) => x.id !== "profile" && (x.id !== "approvals" || canReview)
+  );
+  const selected =
+    DIRECTOR_PAGES.find((x) => x.id === page && (x.id !== "approvals" || canReview)) || pages[0];
   const name = profile?.display_name || "UCL Director";
   const scope = roles
     .map((r) => roleTitle(r.role) + (r.state_code ? " · " + r.state_code : ""))
     .join(" / ");
-  const nav = DIRECTOR_PAGES.map(
-    (x) =>
-      `<a class="admin-nav-link" href="#director/${x.id}" data-action="entrydirectorpage:${x.id}"${x.id === selected.id ? ' aria-current="page"' : ""}>${x.label}</a>`
-  ).join("");
-  const panel = (title, contents) =>
-    `<section class="admin-data-panel panel"><h2>${title}</h2>${contents}</section>`;
-  const list = directory?.directors || [];
-  const tiers = ["national", "state", "local"];
-  const record = (r) =>
-    `<article class="admin-record"><div><strong>${escapeHtml(r.display_name)}</strong><small>${escapeHtml([r.city, r.state_code || r.state].filter(Boolean).join(", "))}</small></div><span class="admin-status">${escapeHtml(roleTitle(r.role))}</span></article>`;
+  const nav = pages
+    .map(
+      (x) =>
+        `<a class="admin-nav-link" href="#director/${x.id}" data-action="entrydirectorpage:${x.id}"${x.id === selected.id || (x.id === "directory" && page === "profile") ? ' aria-current="page"' : ""}>${x.label}</a>`
+    )
+    .join("");
+  const panel = (title, body) =>
+    `<section class="admin-data-panel panel"><h2>${title}</h2>${body}</section>`;
+  const link = (label, id) =>
+    `<a class="director-inline-link" href="#director/${id}" data-action="entrydirectorpage:${id}">${label} <span aria-hidden="true">→</span></a>`;
+  const empty = (text) => `<p class="admin-empty">${text}</p>`;
+  const counts = operations?.counts || {};
+  const directors = operations?.directors || [];
+  const approvals = operations?.applications || [];
+  const events = operations?.events || [];
+  const metric = (id, n, label) =>
+    `<a class="admin-metric panel" href="#director/${id}" data-action="entrydirectorpage:${id}"><span>${label}</span><strong>${n ?? "—"}</strong></a>`;
+  const identity = (r) =>
+    `<div class="director-identity"><span class="admin-avatar">${escapeHtml(initialsFor(r.display_name))}</span><div><strong>${escapeHtml(r.display_name)}</strong><small>${escapeHtml([r.city, r.state].filter(Boolean).join(", "))}</small><small>${escapeHtml(roleTitle(r.role))}${r.state_code ? " · " + escapeHtml(r.state_code) : ""}</small></div></div>`;
+  const directorRecord = (r) =>
+    `<article class="admin-record director-directory-record">${identity(r)}${action("View Director", "entrydirectorprofile:" + r.id, "secondary")}</article>`;
+  const approvalRecord = (r) =>
+    `<article class="admin-record director-approval-record"><div><strong>${escapeHtml(r.applicant_name || "Director Applicant")}</strong><small>${escapeHtml(roleTitle(r.requested_role))} · ${escapeHtml(r.state_code)} · ${escapeHtml(new Date(r.created_at).toLocaleDateString())}</small>${r.reviewer_name ? `<small>Reviewed by ${escapeHtml(r.reviewer_name)}</small>` : ""}</div><span class="director-status ${escapeHtml(r.status)}">${escapeHtml(r.status)}</span>${action(r.status === "pending" ? "Review Application" : "View Decision", "entryreview:" + r.id, "secondary")}</article>`;
+  const eventRecord = (r, expanded = false) =>
+    `<article class="director-event-record"><div class="director-event-title"><div><strong>${escapeHtml(r.name)}</strong><small>${escapeHtml([r.venue, r.city, r.state].filter(Boolean).join(" · "))}</small><small>${escapeHtml(new Date(r.starts_at).toLocaleDateString())} · ${escapeHtml(r.organization)}</small></div><span class="director-status ${escapeHtml(r.status)}">${escapeHtml(r.status)}</span></div><div class="director-event-counts"><span><b>${Number(r.tournament_count) || 0}</b> Tournaments</span><span><b>${Number(r.participant_count) || 0}</b> Participants</span></div>${expanded ? `<details><summary>Competition Details</summary>${r.tournaments?.length ? r.tournaments.map((t) => `<div class="admin-record"><div><strong>${escapeHtml(t.name)}</strong><small>${escapeHtml(String(t.format || "").replaceAll("_", " "))}</small></div><span class="admin-status">${escapeHtml(t.status)}</span></div>`).join("") : empty("No tournaments created for this event yet.")}${page === "profile" && r.participants?.length ? `<h3>Event Participants</h3><ul>${r.participants.map((p) => `<li>${escapeHtml(p.display_name)}</li>`).join("")}</ul>` : ""}</details>` : ""}</article>`;
+  const options = (values, value) =>
+    values
+      .map(([v, l]) => `<option value="${v}"${v === value ? " selected" : ""}>${l}</option>`)
+      .join("");
+  const filter = (statuses, placeholder, sort = false) =>
+    `<form id="directorFilterForm" class="director-filter-form"><label>Search<input name="search" maxlength="80" value="${escapeHtml(filters.search || "")}" placeholder="${placeholder}"></label><label>${page === "directory" ? "Director Level" : "Status"}<select name="status">${options(statuses, filters.status || "all")}</select></label>${
+      sort
+        ? `<label>Sort By<select name="sort">${options(
+            [
+              ["newest", "Newest First"],
+              ["oldest", "Oldest First"],
+              ["reviewed", "Last Reviewed"],
+            ],
+            filters.sort || "newest"
+          )}</select></label>`
+        : ""
+    }<button type="submit" class="entry-button primary">Apply Filters</button></form>`;
+  const pagination = (rows) =>
+    `<nav class="director-pagination" aria-label="Result Pages">${filters.offset ? action("Previous", "entrydirectoroffset:previous", "secondary") : ""}<span>${rows.length ? "Showing " + ((filters.offset || 0) + 1) + "–" + ((filters.offset || 0) + rows.length) : "No Results"}</span>${rows.length === 25 ? action("Next", "entrydirectoroffset:next", "secondary") : ""}</nav>`;
   let content;
-  switch (selected.id) {
-    case "approvals":
-      content = queue;
-      break;
-    case "directory":
-      content = directory
-        ? tiers
-            .map((t) =>
-              panel(
-                roleTitle(t) + "s",
-                list
-                  .filter((r) => r.role === t)
-                  .map(record)
-                  .join("") || '<p class="admin-empty">No appointments in your visible scope.</p>'
-              )
-            )
-            .join("")
-        : panel(
-            "Director Directory",
-            '<p role="alert">Directory unavailable. Refresh and try again.</p>'
-          );
-      break;
-    case "competition":
-      content =
-        leagueEventDraftView(draftWorkspace) ||
-        panel("Events and Tournaments", "<p>Event workspace unavailable. Refresh to retry.</p>");
-      break;
-    case "applications":
-      content =
-        panel(
-          "My Applications",
-          applications
-            .map(
-              (r) =>
-                `<article class="admin-record"><div><strong>${escapeHtml(roleTitle(r.requested_role))} · ${escapeHtml(r.state_code)}</strong><small>${escapeHtml(r.id)}</small></div><span class="admin-status">${escapeHtml(r.status)}</span></article>`
-            )
-            .join("") || "<p>No applications yet.</p>"
-        ) + action("Apply for Another Role", "entryapply", "secondary");
-      break;
-    default:
-      content =
-        `<section class="admin-data-panel panel director-welcome"><h2>${escapeHtml(name)}</h2><p>${escapeHtml(scope)}</p></section><div class="director-metrics">${[
-          ["approvals", pendingCount, "Pending Approvals"],
-          ["directory", directory?.directors?.length ?? "—", "Listed Directors"],
-          ["competition", draftWorkspace?.drafts?.length ?? "—", "Event Drafts"],
-        ]
-          .map(
-            ([id, n, label]) =>
-              `<a class="admin-metric panel" href="#director/${id}" data-action="entrydirectorpage:${id}"><span>${label}</span><strong>${n}</strong></a>`
-          )
-          .join("")}</div>` +
-        panel(
-          "Your Work Queue",
-          pendingCount
-            ? action("Review Pending Applications", "entrydirectorpage:approvals", "primary")
-            : '<p class="admin-empty">No pending reviews in your scope.</p>'
+  if (!operations || operations.loading)
+    content = panel("Loading Workspace", '<p role="status">Loading your authorized records…</p>');
+  else if (operations.error)
+    content = panel(
+      "Workspace Unavailable",
+      `<p role="alert">${escapeHtml(operations.error)}</p>` +
+        action("Refresh", "entryrefresh", "secondary")
+    );
+  else if (selected.id === "approvals")
+    content =
+      `<div class="director-metrics">${metric("approvals", counts.pending, "Pending Approvals")}${metric("approvals", counts.approved, "Approved")}${metric("approvals", counts.rejected, "Rejected")}</div>` +
+      panel(
+        "Application History",
+        filter(
+          [
+            ["all", "All Statuses"],
+            ["pending", "Pending"],
+            ["approved", "Approved"],
+            ["rejected", "Rejected"],
+          ],
+          "Applicant, State or Reviewer",
+          true
+        ) +
+          (approvals.map(approvalRecord).join("") || empty("No applications match your filters.")) +
+          pagination(approvals)
+      );
+  else if (selected.id === "directory")
+    content = panel(
+      "Director Directory",
+      filter(
+        [
+          ["all", "All Levels"],
+          ["national", "National"],
+          ["state", "State"],
+          ["local", "Local"],
+        ],
+        "Name, City or State"
+      ) +
+        (directors.map(directorRecord).join("") || empty("No directors match your filters.")) +
+        pagination(directors)
+    );
+  else if (selected.id === "profile")
+    content = operations.profile
+      ? `${link("Back to Directors", "directory")}${panel("Director Profile", `<div class="director-profile-identity">${identity(operations.profile)}</div><div class="director-event-counts"><span>Appointed <b>${escapeHtml(new Date(operations.profile.granted_at).toLocaleDateString())}</b></span><span><b>${counts.events ?? 0}</b> Events Created</span></div>`)}${panel(
+          "Events, Tournaments and Participants",
+          empty("Events created by this director within your oversight scope.") +
+            filter(
+              [
+                ["all", "All Statuses"],
+                ["draft", "Draft"],
+                ["scheduled", "Scheduled"],
+                ["live", "Live"],
+                ["completed", "Completed"],
+                ["cancelled", "Cancelled"],
+              ],
+              "Event, Venue or City"
+            ) +
+            (events.map((r) => eventRecord(r, true)).join("") ||
+              empty("No events are linked to this director yet.")) +
+            pagination(events)
+        )}`
+      : panel(
+          "Director Profile",
+          empty("This director is not available in your scope.") +
+            link("Back to Directors", "directory")
         );
-  }
-  return `<div class="admin-surface director-surface"><header class="admin-command-header"><div class="admin-header-title"><span class="admin-wordmark">UCL</span><div><strong>Director Hub</strong><small>${escapeHtml(scope)}</small></div></div><div class="admin-header-tools"><button class="admin-header-link" data-action="entryrefresh">Refresh</button><button class="admin-header-link director-switch" data-action="entryswitch:player">Player View</button><button class="admin-header-link admin-settings-icon" aria-label="Settings" data-action="settings">${adminGear}</button><button class="admin-header-link admin-signout" data-action="entrysignout">Sign Out</button></div></header><div class="admin-workspace"><div class="admin-dashboard-layout"><aside class="admin-sidebar"><nav aria-label="Director Navigation">${nav}</nav></aside><details class="admin-mobile-nav"><summary>Menu <strong>${selected.label}</strong></summary><nav aria-label="Mobile Director Navigation">${nav}</nav></details><main class="admin-dashboard-main" id="director-page" tabindex="-1"><header class="admin-page-heading"><h1>${selected.id === "overview" ? "Director Dashboard" : selected.label}</h1></header>${message ? `<p role="status" class="entry-message">${escapeHtml(message)}</p>` : ""}${content}</main></div></div></div>`;
+  else if (selected.id === "competition")
+    content =
+      `<div class="director-metrics">${metric("competition", counts.live, "Live Events")}${metric("competition", counts.events, "Events in Scope")}${metric("competition", counts.drafts, "Drafts")}</div>` +
+      panel(
+        "Event Operations",
+        filter(
+          [
+            ["all", "All Statuses"],
+            ["draft", "Draft"],
+            ["scheduled", "Scheduled"],
+            ["live", "Live"],
+            ["completed", "Completed"],
+            ["cancelled", "Cancelled"],
+          ],
+          "Event, Venue or City"
+        ) +
+          (events.map((r) => eventRecord(r, true)).join("") ||
+            empty("No events match your filters.")) +
+          pagination(events)
+      ) +
+      (leagueEventDraftView(draftWorkspace) || empty("Event draft creation is unavailable."));
+  else
+    content = `<div class="director-metrics">${metric("competition", counts.live, "Live Events")}${metric("competition", counts.events, "Events in Scope")}${metric("directory", counts.directors, "Directors in Scope")}${canReview ? metric("approvals", counts.pending, "Pending Approvals") : ""}</div><div class="admin-overview-grid">${panel(
+      "Competition Activity",
+      (events
+        .slice(0, 3)
+        .map((r) => eventRecord(r))
+        .join("") || empty("No events in your scope yet. Create a draft to get started.")) +
+        link("Events and Tournaments", "competition")
+    )}${canReview ? panel("Your Approval Queue", (approvals.slice(0, 3).map(approvalRecord).join("") || empty("No pending applications in your approval scope.")) + link("View All Approvals", "approvals")) : ""}${panel("Director Network", (directors.slice(0, 3).map(directorRecord).join("") || empty("No active director appointments in your scope.")) + link("Open Director Directory", "directory"))}${panel("Event Setup", empty("Create and organize your staging event drafts. Publishing, registration and live scoring are the next competition milestone.") + link("Manage Events", "competition"))}</div>`;
+  return `<div class="admin-surface director-surface"><header class="admin-command-header"><div class="admin-header-title"><span class="admin-wordmark">UCL</span><div><strong>Director Hub</strong><small>${escapeHtml(scope)}</small></div></div><div class="admin-header-tools"><button class="admin-header-link" data-action="entryrefresh">Refresh</button><button class="admin-header-link director-switch" data-action="entryswitch:player">Player View</button><button class="admin-header-link admin-settings-icon" aria-label="Settings" data-action="settings">${adminGear}</button><button class="admin-header-link admin-signout" data-action="entrysignout">Sign Out</button></div></header><div class="director-top-nav" aria-label="Director Navigation">${nav}</div><details class="admin-mobile-nav director-mobile-nav"><summary>Menu <strong>${selected.label}</strong></summary><nav aria-label="Mobile Director Navigation">${nav}</nav></details><div class="admin-workspace"><main class="admin-dashboard-main" id="director-page" tabindex="-1"><header class="admin-page-heading"><h1>${selected.id === "overview" ? "Director Dashboard" : selected.label}</h1>${selected.id === "overview" ? `<p class="director-welcome-name">Welcome, ${escapeHtml(name)}.</p>` : ""}</header>${message ? `<p role="status" class="entry-message">${escapeHtml(message)}</p>` : ""}${content}</main></div></div>`;
 }
 
 export function directorReviewView(r) {
+  const pending = r.status === "pending";
+  const audit = (r.audit || [])
+    .map(
+      (x) =>
+        `<article class="director-audit-item"><strong>${escapeHtml(x.decision)} · ${escapeHtml(new Date(x.recorded_at).toLocaleString())}</strong><small>${escapeHtml(x.reviewer_name || "Reviewer")}</small><p>${escapeHtml(x.note || "No reason recorded.")}</p></article>`
+    )
+    .join("");
   const field = (label, value) =>
     `<div><dt>${label}</dt><dd>${escapeHtml(value || "Not provided")}</dd></div>`;
-  return `<dialog id="uclDirectorReview" class="director-review admin-surface" aria-labelledby="director-review-title"><form id="uclDirectorReviewForm"><header><h2 id="director-review-title">Review Director Application</h2><button type="button" id="directorReviewClose" aria-label="Close review">×</button></header><div class="director-review-body"><h3>${escapeHtml(r.applicant_name || "Director Applicant")}</h3><dl>${field("Requested Role", roleTitle(r.requested_role))}${field("State", r.state_code)}${field("Applicant City and State", [r.applicant_city, r.applicant_state].filter(Boolean).join(", "))}${field("Business", r.business_name)}${field("Venue Address", [r.venue_address, r.venue_city, r.venue_postal_code].filter(Boolean).join(", "))}${field("Application Reference", r.id)}${field("Submitted", r.created_at ? new Date(r.created_at).toLocaleDateString() : "")}</dl><h3>Experience and Statement</h3><p class="director-statement">${escapeHtml(r.statement || "Not provided")}</p><label>Decision Reason<textarea name="note" maxlength="1000" required rows="4" placeholder="Record the reason for your decision"></textarea></label><p role="status" id="directorReviewStatus"></p></div><footer><button type="button" class="entry-button secondary" id="directorReviewCancel">Cancel</button><button type="submit" class="entry-button secondary" name="decision" value="rejected">Reject</button><button type="submit" class="entry-button primary" name="decision" value="approved">Approve</button></footer></form></dialog>`;
+  return `<dialog id="uclDirectorReview" class="director-review admin-surface" aria-labelledby="director-review-title"><form id="uclDirectorReviewForm"><header><h2 id="director-review-title">${pending ? "Review Director Application" : "Application Decision History"}</h2><button type="button" id="directorReviewClose" aria-label="Close review">×</button></header><div class="director-review-body"><h3>${escapeHtml(r.applicant_name || "Director Applicant")}</h3><dl>${field("Requested Role", roleTitle(r.requested_role))}${field("State", r.state_code)}${field("Applicant City and State", [r.applicant_city, r.applicant_state].filter(Boolean).join(", "))}${field("Business", r.business_name)}${field("Venue Address", [r.venue_address, r.venue_city, r.venue_postal_code].filter(Boolean).join(", "))}${field("Application Reference", r.id)}${field("Submitted", r.created_at ? new Date(r.created_at).toLocaleDateString() : "")}</dl><h3>Experience and Statement</h3><p class="director-statement">${escapeHtml(r.statement || "Not provided")}</p>${pending ? '<label>Decision Reason<textarea name="note" maxlength="1000" required rows="4" placeholder="Record the reason for your decision"></textarea></label>' : `<h3>Audit History</h3>${audit || "<p>No recorded decision audit is available.</p>"}`}<p role="status" id="directorReviewStatus"></p></div><footer><button type="button" class="entry-button secondary" id="directorReviewCancel">${pending ? "Cancel" : "Close"}</button>${pending ? '<button type="submit" class="entry-button secondary" name="decision" value="rejected">Reject</button><button type="submit" class="entry-button primary" name="decision" value="approved">Approve</button>' : ""}</footer></form></dialog>`;
 }
 
 /** Records are supplied only by the authorized staging API, never by the demo simulator. */
