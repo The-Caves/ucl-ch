@@ -42,17 +42,25 @@ test("resending uses canonical confirmation URL and never sends a password", asy
 test("admin receives only supplied records and actual application references", () => {
   const profile = { display_name: "Test Admin" };
   const normal = accountView({ profile });
-  assert.doesNotMatch(normal, /<h1>Administration/);
+  assert.doesNotMatch(normal, /<h1>Operations Center/);
   const admin = accountView({
     profile,
     isAdmin: true,
     adminOverview: {
-      counts: { accounts: 1 },
+      counts: { accounts: 1, confirmed: 1, pending: 1 },
       profiles: [{ display_name: "<script>", confirmed: true }],
     },
     applications: [{ id: "qa-123", status: "pending", requested_role: "local", state_code: "NC" }],
   });
-  assert.match(admin, /<h1>Administration/);
+  assert.match(admin, /<h1>Operations Center/);
+  assert.match(admin, /Platform Administrator/);
+  assert.match(admin, /Account Support/);
+  assert.match(admin, /Competition Operations/);
+  assert.doesNotMatch(
+    admin,
+    /My Statistics|Apply to Direct|Show My Public Profile|QA Preview Favorites/
+  );
+  assert.doesNotMatch(admin, /NaN/);
   assert.match(admin, /entryreview:qa-123:approved/);
   assert.match(admin, /&lt;script&gt;/);
   assert.doesNotMatch(admin, /<script>/);

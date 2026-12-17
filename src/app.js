@@ -2422,7 +2422,7 @@ async function resendEntryConfirmation() {
 }
 
 async function toggleProfileDiscovery() {
-  if (!realAccount || entryBusy || directorAwaitingAccess()) return;
+  if (!realAccount || entryBusy || directorAwaitingAccess() || isPlatformAdmin()) return;
   const discoverable = !realAccount.profile?.discoverable;
   if (discoverable && !window.confirm("Show your name, city and state to spectators?")) return;
   entryBusy = true;
@@ -2442,6 +2442,7 @@ async function toggleProfileDiscovery() {
 }
 function showEntry(mode, message = "") {
   if (directorAwaitingAccess() && !["updatepassword", "forgot"].includes(mode)) mode = "pending";
+  if (isPlatformAdmin() && ["apply", "mystats"].includes(mode)) mode = "account";
   entryMode = mode;
   entryMessage = message;
   render();
@@ -2480,7 +2481,7 @@ async function refreshRealAccount({ autoRestore = false } = {}) {
   if (seq !== accountLoadSeq) return;
   const nextRoles = roles.error ? [] : Array.isArray(roles.data) ? roles.data : [];
   let workspace = null;
-  if (nextRoles.length) {
+  if (nextRoles.length && !isPlatformAdmin()) {
     try {
       workspace = await loadLeagueEventDrafts(client, result.access, nextRoles);
     } catch {
@@ -2494,7 +2495,10 @@ async function refreshRealAccount({ autoRestore = false } = {}) {
     ? []
     : (requests.data || []).map((x) => ({ ...x, mine: x.applicant_user_id === result.user.id }));
   realDraftWorkspace = workspace;
-  if (!directorAwaitingAccess()) await loadAccountFavorites(client, result.user.id);
+  if (isPlatformAdmin()) {
+    pendingFavorite = null;
+    clearAccountFavorites();
+  } else if (!directorAwaitingAccess()) await loadAccountFavorites(client, result.user.id);
   if (seq !== accountLoadSeq) return;
   if (directorAwaitingAccess()) showEntry("pending");
   else if (!autoRestore || entryMode === "landing") {
@@ -2610,7 +2614,7 @@ async function submitEntryUpdatePassword(e) {
 }
 async function submitDirectorApplication(e) {
   e.preventDefault();
-  if (entryBusy || !realAccount) return;
+  if (entryBusy || !realAccount || isPlatformAdmin()) return;
   entryBusy = true;
   const f = new FormData(e.currentTarget);
   const input = {
@@ -2778,6 +2782,7 @@ function favoriteOwner() {
   if (entryMode === "demo" && accounts.some((a) => a.id === accountId)) return "demo:" + accountId;
   if (
     realAccount?.user?.id &&
+    !isPlatformAdmin() &&
     !directorAwaitingAccess() &&
     (entryMode === "account" || (entryMode === "browse" && browserAudience === "member"))
   )

@@ -34,6 +34,22 @@ is approved, use `supabase/fixtures/phase1_test_tournaments.sql` with their veri
 The script creates a private event with five test tournament drafts. Avoid publishing
 until public competition projections and live scoring are ready.
 
+## Platform administrator workspace
+
+The authenticated Operations Center is separate from the player and director workspaces.
+The account service must return confirmed email and server-evaluated platform access before
+the admin workspace is rendered. The administrator is not enrolled in competition or offered
+personal stats, discoverability, player favorites, or director application controls.
+
+- Platform Status shows staging-wide totals and recent activity; each recent-record list is
+  bounded to 25 rows by the overview RPC.
+- Access and Approvals uses the existing authorized director review command and its audit trail.
+- Account Support and Competition Operations are currently read-only oversight panels.
+  Account suspension, director revocation, score correction, and catalog editing will need
+  narrowly authorized, audited commands before they become actionable tools.
+- Viewing the public staging directory preserves its explicit discoverability filter; QA
+  fixtures remain isolated. Admin access is not a grant to submit scores or register for events.
+
 ## Acceptance gates
 
 - Confirmation screen, resend, real sign-in, confirmed profile and account ID.

@@ -386,7 +386,13 @@ export function accountView({
     escapeHtml(x.status) +
     "</span></article>";
   const approvalQueue = queue.length
-    ? '<section class="panel entry-account-panel"><h2>Director Approval Queue</h2><p>Review applications within your authorized jurisdiction.</p>' +
+    ? '<section class="panel entry-account-panel' +
+      (isAdmin ? " admin-data-panel admin-approval-panel" : "") +
+      '"' +
+      (isAdmin ? ' id="admin-access"' : "") +
+      "><h2>" +
+      (isAdmin ? "Access and Approvals" : "Director Approval Queue") +
+      "</h2><p>Review applications within your authorized jurisdiction.</p>" +
       queue
         .map(
           (x) =>
@@ -585,103 +591,132 @@ export function directorPendingView({ applications = [], message = "" } = {}) {
 export function adminWorkspaceView({ profile, overview, queue = "", message = "" } = {}) {
   const counts = overview?.counts;
   const metrics = [
-    ["accounts", "Accounts"],
-    ["confirmed", "Confirmed Emails"],
-    ["pending", "Pending Applications"],
-    ["directors", "Director Appointments"],
-    ["organizations", "Organizations"],
-    ["events", "Events"],
-    ["tournaments", "Tournaments"],
-    ["matches", "Matches"],
+    ["accounts", "Accounts", "Registered Identities"],
+    ["directors", "Directors", "Active Appointments"],
+    ["organizations", "Organizations", "League Operators"],
+    ["tournaments", "Tournaments", "Across All Events"],
+    ["matches", "Matches", "Competition Records"],
   ];
-  const line = (name, detail, status = "") =>
-    '<article class="entry-application-item"><div><strong>' +
-    escapeHtml(name) +
-    "</strong><small>" +
-    escapeHtml(detail) +
-    "</small></div>" +
-    (status ? '<span class="entry-pill">' + escapeHtml(status) + "</span>" : "") +
-    "</article>";
-  const group = (name, rows, empty) =>
-    '<section class="panel entry-account-panel admin-list"><h2>' +
-    name +
-    "</h2>" +
-    (rows.length ? rows.join("") : '<p class="entry-empty">' + empty + "</p>") +
-    "</section>";
+  const line = (name, detail, status = "", tone = "") => `
+    <article class="admin-record"><div><strong>${escapeHtml(name)}</strong>
+    ${detail ? `<small>${escapeHtml(detail)}</small>` : ""}</div>
+    ${status ? `<span class="admin-status ${tone}">${escapeHtml(status)}</span>` : ""}</article>`;
+  const group = (id, name, description, records, empty) => `
+    <section id="${id}" class="admin-data-panel panel">
+      <h2>${name}</h2><p class="admin-panel-description">${description}</p>
+      ${records.length ? records.join("") : `<p class="admin-empty">${empty}</p>`}
+    </section>`;
   const rows = overview || {};
-  return (
-    '<main class="entry-workspace admin-workspace"><header class="entry-workspace-head admin-heading">' +
-    '<span class="entry-option-kicker">UCL STAGING</span><h1>Administration</h1><p>' +
-    escapeHtml(profile?.display_name || "Administrator") +
-    '</p><div class="admin-actions">' +
-    action("Refresh", "entryrefresh", "secondary") +
-    action("Spectator Home", "entrystaging:players", "secondary") +
-    action("Sign Out", "entrysignout", "secondary") +
-    "</div></header>" +
-    (message ? '<p role="status" class="entry-message">' + escapeHtml(message) + "</p>" : "") +
-    (counts
-      ? '<div class="admin-metrics">' +
-        metrics
-          .map(
-            ([key, label]) =>
-              '<div class="panel admin-metric"><span>' +
-              label +
-              "</span><strong>" +
-              escapeHtml(counts[key] ?? "—") +
-              "</strong></div>"
-          )
-          .join("") +
-        "</div>"
-      : '<p role="alert" class="entry-message">Unable to load the admin overview. Refresh to retry.</p>') +
-    (counts
-      ? '<div class="entry-workspace-grid admin-grid">' +
-        group(
-          "Recent Accounts",
-          (rows.profiles || []).map((p) =>
-            line(
-              p.display_name,
-              [p.city, p.state, p.admin ? "Administrator" : p.account_kind]
-                .filter(Boolean)
-                .join(" · "),
-              p.confirmed ? "Confirmed" : "Unverified"
-            )
-          ),
-          "No accounts."
-        ) +
-        group(
-          "Director Appointments",
-          (rows.directors || []).map((d) =>
-            line(d.display_name, [d.role, d.state_code].filter(Boolean).join(" · "), "Active")
-          ),
-          "No active appointments."
-        ) +
-        group(
-          "Recent Events",
-          (rows.events || []).map((e) =>
-            line(
-              e.name,
-              [e.organization, e.city, e.state, e.tournament_count + " Tournaments"]
-                .filter(Boolean)
-                .join(" · "),
-              e.status
-            )
-          ),
-          "No events."
-        ) +
-        group(
-          "Testing",
-          [
-            line("Sample Competition", "Isolated browser fixtures"),
-            action("Open QA Preview", "entrypreview", "secondary"),
-          ],
-          ""
-        ) +
-        "</div>"
-      : "") +
-    (queue ||
-      '<section class="panel entry-account-panel admin-list"><h2>Director Approval Queue</h2><p class="entry-empty">No applications available to review.</p></section>') +
-    "</main>"
-  );
+  const name = String(profile?.display_name || "Administrator");
+  const initials = name
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part[0] || "")
+    .join("")
+    .toUpperCase();
+  const unconfirmed =
+    counts?.accounts != null && counts?.confirmed != null
+      ? Math.max(0, Number(counts.accounts) - Number(counts.confirmed))
+      : "—";
+  const attention = (label, value, description) =>
+    `<article class="admin-attention-card"><span>${label}</span><strong>${escapeHtml(value ?? "—")}</strong><p>${description}</p></article>`;
+  return `<div class="admin-surface"><main class="entry-workspace admin-workspace">
+    <header class="admin-command-header">
+      <div class="admin-header-title"><span class="admin-brand">UCL Administration</span><h1>Operations Center</h1></div>
+      <div class="admin-identity"><span class="admin-avatar" aria-hidden="true">${escapeHtml(initials)}</span><div><strong>${escapeHtml(name)}</strong><small>Platform Administrator</small></div></div>
+    </header>
+    <div class="admin-toolbar"><span class="admin-environment"><i aria-hidden="true"></i> Staging Environment</span><div class="admin-actions">
+      ${action("Refresh Data", "entryrefresh", "secondary")}
+      ${action("View Public Site", "entrystaging:players", "secondary")}
+      ${action("Settings", "settings", "secondary")}
+      ${action("Sign Out", "entrysignout", "secondary")}
+    </div></div>
+    ${message ? `<p role="status" class="entry-message">${escapeHtml(message)}</p>` : ""}
+    <div class="admin-dashboard-layout">
+      <aside class="admin-sidebar" aria-label="Administration Sections"><strong>Workspace</strong><nav>
+        <a href="#admin-overview">Overview</a><a href="#admin-access">Access and Approvals</a>
+        ${counts ? '<a href="#admin-accounts">Account Support</a><a href="#admin-competition">Competition Operations</a>' : ""}
+        <a href="#admin-system">System and Audit</a>
+      </nav></aside>
+      <div class="admin-dashboard-main">
+        <section id="admin-overview"><div class="admin-section-heading"><h2>Platform Status</h2><p>League activity and items that may need attention.</p></div>
+        ${
+          counts
+            ? `<div class="admin-attention-grid">
+          ${attention("Director Applications", counts.pending, "Awaiting Review")}
+          ${attention("Email Confirmation", unconfirmed, "Unconfirmed Accounts")}
+          ${attention("Events", counts.events, "All Event Records")}
+        </div><div class="admin-metrics">${metrics.map(([key, label, detail]) => `<article class="admin-metric panel"><span>${label}</span><strong>${escapeHtml(counts[key] ?? "—")}</strong><small>${detail}</small></article>`).join("")}</div>`
+            : '<p role="alert" class="entry-message">Unable to load the admin overview. Refresh to retry.</p>'
+        }</section>
+        <div class="admin-content-grid">
+          ${queue || group("admin-access", "Access and Approvals", "Review director applications and league access.", [], counts?.pending === 0 ? "No pending director applications." : "No applications available to review. Refresh to retry.")}
+          ${
+            counts
+              ? group(
+                  "admin-accounts",
+                  "Account Support",
+                  "Recent accounts and email confirmation status.",
+                  (rows.profiles || []).map((p) =>
+                    line(
+                      p.display_name,
+                      [p.city, p.state, p.admin ? "Administrator" : p.account_kind]
+                        .filter(Boolean)
+                        .join(" · "),
+                      p.confirmed ? "Confirmed" : "Unverified",
+                      p.confirmed ? "positive" : "attention"
+                    )
+                  ),
+                  "No accounts."
+                )
+              : ""
+          }
+          ${
+            counts
+              ? group(
+                  "admin-directors",
+                  "Director Appointments",
+                  "Recent active league appointments.",
+                  (rows.directors || []).map((d) =>
+                    line(
+                      d.display_name,
+                      [d.role, d.state_code].filter(Boolean).join(" · "),
+                      "Active",
+                      "positive"
+                    )
+                  ),
+                  "No active appointments."
+                )
+              : ""
+          }
+          ${
+            counts
+              ? group(
+                  "admin-competition",
+                  "Competition Operations",
+                  "Recent event and tournament activity.",
+                  (rows.events || []).map((e) =>
+                    line(
+                      e.name,
+                      [e.organization, e.city, e.state, e.tournament_count + " Tournaments"]
+                        .filter(Boolean)
+                        .join(" · "),
+                      e.status
+                    )
+                  ),
+                  "No events."
+                )
+              : ""
+          }
+          <section id="admin-system" class="admin-data-panel panel admin-system-panel"><h2>System and Audit</h2>
+            <div class="admin-system-row"><strong>Authorization</strong><span>Server-verified administrator access</span></div>
+            <div class="admin-system-row"><strong>Audit Trail</strong><span>Privileged role changes are recorded</span></div>
+            <div class="admin-system-row"><strong>QA Utilities</strong><span>Isolated competition preview</span>${action("Open QA Preview", "entrypreview", "secondary")}</div>
+          </section>
+        </div>
+      </div>
+    </div></main></div>`;
 }
 
 export function stagingDirectoryView({
