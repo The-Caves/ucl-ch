@@ -31,20 +31,22 @@ export function leagueEventScope(access, roles = []) {
       ];
   return { organizationIds, stateCodes };
 }
-export async function loadLeagueEventDrafts(client, access, roles) {
+export async function loadLeagueEventDrafts(client, access, roles, { includeDrafts = true } = {}) {
   const { organizationIds, stateCodes } = leagueEventScope(access, roles);
   if (!organizationIds.length || !stateCodes.length)
     return { organizations: [], stateCodes, drafts: [] };
   const [organizationResult, eventResult] = await Promise.all([
     client.from("organizations").select("id,name").in("id", organizationIds).order("name"),
-    client
-      .from("events")
-      .select("id,organization_id,name,venue,city,state,starts_at,status")
-      .in("organization_id", organizationIds)
-      .in("state", stateCodes)
-      .eq("status", "draft")
-      .order("starts_at", { ascending: true })
-      .limit(50),
+    includeDrafts
+      ? client
+          .from("events")
+          .select("id,organization_id,name,venue,city,state,starts_at,status")
+          .in("organization_id", organizationIds)
+          .in("state", stateCodes)
+          .eq("status", "draft")
+          .order("starts_at", { ascending: true })
+          .limit(50)
+      : Promise.resolve({ data: [] }),
   ]);
   return {
     organizations: unwrap(organizationResult) || [],

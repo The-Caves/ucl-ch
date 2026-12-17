@@ -24,6 +24,7 @@ insert into auth.users(id,email,raw_user_meta_data) values
 ('f0c20000-0000-4000-8000-000000000007','ucl-event-qa-suspended@example.invalid','{"display_name":"QA suspended"}'),
 ('f0c20000-0000-4000-8000-000000000008','ucl-event-qa-otherorg@example.invalid','{"display_name":"QA otherOrg"}'),
 ('f0c20000-0000-4000-8000-000000000009','ucl-event-qa-pending@example.invalid','{"display_name":"QA pending"}');
+update auth.users set email_confirmed_at=now() where id::text like 'f0c20000-0000-4000-8000-00000000000%';
 insert into public.organizations(id,name,created_by) values
 ('f0c20000-0000-4000-8000-000000000101','QA Fictional State A organization','f0c20000-0000-4000-8000-000000000001'),('f0c20000-0000-4000-8000-000000000102','QA Fictional other organization','f0c20000-0000-4000-8000-000000000008');
 insert into public.organization_memberships(organization_id,user_id,role,status) values
@@ -171,3 +172,4 @@ do $$ begin if exists(select 1 from ucl_event_qa where not passed) then
 raise exception 'UCL event authorization QA failures: %',(select string_agg(test,', ') from ucl_event_qa where not passed);
 end if;end $$;
 rollback;
+

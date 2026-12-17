@@ -152,7 +152,21 @@ test("authorized workspace limits state options, escapes draft content, and labe
   const h = accountView({
     roles: local,
     directorPage: "competition",
-    operations: { counts: {}, events: [], directors: [], applications: [] },
+    operations: {
+      counts: {},
+      events: [
+        {
+          name: "<script>alert(1)</script>",
+          state: "NC",
+          city: "Raleigh",
+          starts_at: input.startsAt,
+          status: "draft",
+          managed: true,
+        },
+      ],
+      directors: [],
+      applications: [],
+    },
     draftWorkspace: {
       organizations: [{ id: org, name: "<img src=x>" }],
       stateCodes: ["NC"],
