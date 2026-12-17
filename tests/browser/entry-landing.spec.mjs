@@ -700,7 +700,9 @@ test("confirmed administrator sees bounded database overview and no fixture name
   await page.locator("#uclAuthSubmit").click();
   await expect(page.locator("#view h1")).toHaveText("Operations Center");
   await expect(page.locator(".admin-metric")).toHaveCount(5);
-  await expect(page.getByText("Platform Administrator", { exact: true })).toBeVisible();
+  await expect(page.locator(".admin-header-title")).toBeVisible();
+  await expect(page.locator(".admin-identity")).toContainText("Platform Administrator");
+  await expect(page.locator(".admin-avatar")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Account Support", exact: true })).toBeVisible();
   await expect(
     page.getByRole("heading", { name: "Competition Activity", exact: true })
