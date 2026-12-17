@@ -63,16 +63,16 @@ test("admin receives only supplied records and actual application references", (
     /My Statistics|Apply to Direct|Show My Public Profile|QA Preview Favorites/
   );
   assert.doesNotMatch(admin, /NaN/);
-  assert.doesNotMatch(admin, /entryreview:qa-123:approved|id="admin-accounts"/);
+  assert.doesNotMatch(admin, /entryreview:qa-123|id="admin-accounts"/);
   const access = accountView({ ...options, adminPage: "access" });
-  assert.match(access, /entryreview:qa-123:approved/);
+  assert.match(access, /entryreview:qa-123/);
   const work = accountView({ ...options, adminPage: "work" });
   assert.match(work, /No eligible state director/);
-  assert.match(work, /entryreview:qa-123:approved/);
+  assert.match(work, /entryreview:qa-123/);
   const accounts = accountView({ ...options, adminPage: "accounts" });
   assert.match(accounts, /&lt;script&gt;/);
   assert.doesNotMatch(accounts, /<script>/);
-  assert.doesNotMatch(accounts, /entryreview:qa-123:approved/);
+  assert.doesNotMatch(accounts, /entryreview:qa-123/);
   assert.match(accountView({ profile, isAdmin: true }), /Unable to load the admin overview/);
 });
 
@@ -88,4 +88,33 @@ test("default staging directory never substitutes sample competition", () => {
     /QA Player/
   );
   assert.match(entryView(), /entrypreview/);
+});
+
+test("director workspace separates player tools and role-scoped operations", () => {
+  const options = {
+    profile: { display_name: "QA Director" },
+    roles: [{ role: "national" }],
+    applications: [
+      {
+        id: "application",
+        applicant_name: "QA Candidate",
+        requested_role: "state",
+        state_code: "SC",
+        status: "pending",
+      },
+    ],
+  };
+  const manager = accountView(options);
+  assert.match(manager, /Director Dashboard/);
+  assert.match(manager, /entryswitch:player/);
+  assert.doesNotMatch(manager, /QA Preview Favorites|My Statistics/);
+  const queue = accountView({ ...options, directorPage: "approvals" });
+  assert.match(queue, /QA Candidate/);
+  assert.match(queue, /entryreview:application"/);
+  assert.doesNotMatch(queue, /entryreview:application:approved/);
+  const player = accountView({ ...options, playerMode: true });
+  assert.match(player, /entryswitch:director/);
+  assert.match(player, /My Statistics/);
+  assert.doesNotMatch(player, /entryreview:application|Director Dashboard/);
+  assert.doesNotMatch(accountView({ ...options, isAdmin: true }), /entryswitch:player/);
 });
