@@ -15,6 +15,7 @@
   --ucl-chart-primary: var(--ucl-red);
   --ucl-chart-secondary: var(--ucl-blue);
   --ucl-chart-tertiary: #9c731e;
+  --ucl-chart-quaternary: #137968;
   --ucl-chart-grid: #cfdae5;
   --ucl-chart-guide: #26394b;
 }
@@ -22,6 +23,7 @@ html[data-theme="dark"] {
   --ucl-chart-primary: #f17b93;
   --ucl-chart-secondary: #74b2e1;
   --ucl-chart-tertiary: #e2bb65;
+  --ucl-chart-quaternary: #64cbb9;
   --ucl-chart-grid: #43576a;
   --ucl-chart-guide: #e6eef5;
 }
