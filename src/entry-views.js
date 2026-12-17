@@ -375,6 +375,7 @@ export function accountView({
   directorDirectory = null,
   playerMode = false,
   playerCompetition = null,
+  playerStagingStats = null,
   playerPage = "home",
   playerDirectory = {},
   favoritesHtml = "",
@@ -418,6 +419,7 @@ export function accountView({
     applications,
     message,
     playerCompetition,
+    playerStagingStats,
     page: playerPage,
     directory: playerDirectory,
     favoritesHtml,
@@ -447,6 +449,7 @@ export function playerWorkspaceView({
   applications = [],
   message = "",
   playerCompetition = null,
+  playerStagingStats = null,
   page = "home",
   directory = {},
   favoritesHtml = "",
@@ -506,7 +509,18 @@ export function playerWorkspaceView({
       panel(
         "Competition Performance",
         `<div class="member-metrics">${["Singles " + CSR_LABEL, "Doubles " + CSR_LABEL, OPPR_LABEL, "DPR", "Wins", "Losses", "Rounds", "4-Bagger %"].map((label) => `<div><span>${label}</span><strong>—</strong></div>`).join("")}</div>` +
-          empty("Official match statistics will appear when scoring and results are connected.")
+          empty("Official league ratings are not published from private staging scores.")
+      ) +
+      panel(
+        "Recorded Staging Results",
+        playerStagingStats?.length
+          ? playerStagingStats
+              .map(
+                (r) =>
+                  `<article class="member-registration"><div><h3>${escapeHtml(r.discipline === "doubles" ? "Doubles" : "Singles")}</h3><p>${escapeHtml(r.games)} Games · ${escapeHtml(r.wins)} Wins · ${escapeHtml(r.losses)} Losses</p><p>${escapeHtml(r.recorded_rounds)} Scored Rounds · PPR ${r.ppr == null ? "—" : Number(r.ppr).toFixed(2)}</p></div></article>`
+              )
+              .join("")
+          : empty("No recorded staging results yet.")
       ) +
       panel("Match History", empty("No official match history is connected to this account yet."));
   } else if (page === "favorites") {
