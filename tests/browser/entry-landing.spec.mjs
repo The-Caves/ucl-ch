@@ -1038,8 +1038,7 @@ test("director registers two teammates, checks in the team and withdraws it", as
   };
   await page.addInitScript(
     ({ event, tournament }) => {
-      if (!sessionStorage.getItem("qa-signed")) {
-        sessionStorage.setItem("qa-signed", "yes");
+      if (!sessionStorage.getItem("competition-event")) {
         sessionStorage.setItem("competition-event", JSON.stringify(event));
         sessionStorage.setItem("competition-tournaments", JSON.stringify([tournament]));
       }
@@ -1047,9 +1046,16 @@ test("director registers two teammates, checks in the team and withdraws it", as
     { event, tournament }
   );
   await mockCompetitionAuth(page);
-  await page.goto(
-    "/#director/competition/" + event.id + "/tournaments/" + tournament.id + "/participants"
-  );
+  await page.goto("/");
+  await page.locator('[data-action="entrylogin"]').click();
+  await page.locator("[name=email]").fill("qa@example.invalid");
+  await page.locator("[name=password]").fill("not-real-password");
+  await page.locator("#uclAuthSubmit").click();
+  await expect(page.locator("#view h1")).toHaveText("Director Dashboard");
+  await page.getByRole("link", { name: "Manage Events", exact: false }).click();
+  await page.getByRole("link", { name: "Manage Event", exact: true }).click();
+  await page.getByRole("link", { name: "Manage Tournament", exact: true }).click();
+  await page.getByRole("link", { name: "View Participants" }).click();
   await expect(page.getByRole("heading", { name: "Team Roster" })).toBeVisible();
   await page.getByRole("link", { name: "Register Team" }).click();
   await expect(page.getByRole("heading", { name: "Register a Team" })).toBeVisible();
