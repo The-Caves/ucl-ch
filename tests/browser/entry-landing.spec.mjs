@@ -198,7 +198,7 @@ test("public players have searchable history and metric-selectable leaderboard",
   await expect(page.locator('[data-action="playerhistory:stats"]')).toBeVisible();
   await page.locator('[data-action="playerhistory:stats"]').click();
   await expect(page.locator("#view h1")).toHaveText("Advanced Stats");
-  await expect(page.locator("#view")).toContainText("Opponent PPR");
+  await expect(page.locator("#view")).toContainText("OPPR");
   await expect(page.locator("#view")).toContainText("Bags Off");
   await page.locator("#statsProgressionFormat").selectOption("singles");
   await expect(page.locator("#view")).toContainText("CSR Progression");
