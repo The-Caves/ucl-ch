@@ -151,6 +151,7 @@ test("player accounts do not render event write controls; approved but unprovisi
 test("authorized workspace limits state options, escapes draft content, and labels nonpublic drafts", () => {
   const h = accountView({
     roles: local,
+    directorPage: "competition",
     draftWorkspace: {
       organizations: [{ id: org, name: "<img src=x>" }],
       stateCodes: ["NC"],
