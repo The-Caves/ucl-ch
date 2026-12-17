@@ -8,6 +8,7 @@ select ('f0c24000-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid,
 from generate_series(1,7) n;
 update public.profiles set display_name='Registration QA '||right(id::text,1), discoverable=true
   where id::text like 'f0c24000-0000-4000-8000-%' and id::text not like '%000005';
+update auth.users set email_confirmed_at=null where id='f0c24000-0000-4000-8000-000000000007';
 insert into public.organizations(id,name,created_by) values
   ('f0c24000-0000-4000-8000-000000000101','Registration QA Organization','f0c24000-0000-4000-8000-000000000001'),
   ('f0c24000-0000-4000-8000-000000000102','Registration QA Other Organization','f0c24000-0000-4000-8000-000000000007');
@@ -29,11 +30,12 @@ declare e uuid:='f0c24000-0000-4000-8000-000000000201'; t uuid:='f0c24000-0000-4
  t2 uuid:='f0c24000-0000-4000-8000-000000000302'; rated uuid:='f0c24000-0000-4000-8000-000000000303';
  a uuid:='f0c24000-0000-4000-8000-000000000002'; b uuid:='f0c24000-0000-4000-8000-000000000003';
  c uuid:='f0c24000-0000-4000-8000-000000000004'; hidden uuid:='f0c24000-0000-4000-8000-000000000005';
- d uuid:='f0c24000-0000-4000-8000-000000000006'; pa uuid; pb uuid; r jsonb;
+ d uuid:='f0c24000-0000-4000-8000-000000000006'; unconfirmed uuid:='f0c24000-0000-4000-8000-000000000007'; pa uuid; pb uuid; r jsonb;
 begin
  r:=public.competition_registration_candidates(e,t,'Registration QA');
- insert into registration_qa values('Private profiles and contact details excluded',
-   jsonb_array_length(r)=6 and not exists(select 1 from jsonb_array_elements(r) x where x->>'id'=hidden::text or x?'email'));
+ insert into registration_qa values('Director lookup independent of public visibility, excludes unconfirmed/contact info',
+   jsonb_array_length(r)=6 and exists(select 1 from jsonb_array_elements(r) x where x->>'id'=hidden::text)
+   and not exists(select 1 from jsonb_array_elements(r) x where x->>'id'=unconfirmed::text or x?'email'));
  insert into registration_qa values('Minimum search and literal wildcard',
    jsonb_array_length(public.competition_registration_candidates(e,t,'R'))=0 and
    jsonb_array_length(public.competition_registration_candidates(e,t,'%%'))=0);
@@ -47,9 +49,9 @@ begin
   insert into registration_qa values('Tournament capacity enforced',false);
  exception when invalid_parameter_value then insert into registration_qa values('Tournament capacity enforced',true); end;
  begin
-  perform public.competition_registration_write(e,t,'register',hidden);
-  insert into registration_qa values('Private UUID cannot register',false);
- exception when insufficient_privilege then insert into registration_qa values('Private UUID cannot register',true); end;
+  perform public.competition_registration_write(e,t,'register',unconfirmed);
+  insert into registration_qa values('Unconfirmed UUID cannot register',false);
+ exception when insufficient_privilege then insert into registration_qa values('Unconfirmed UUID cannot register',true); end;
  r:=public.competition_registration_write(e,t,'check_in',pa);
  insert into registration_qa values('Check in persisted',r->>'status'='checked_in' and (r->>'changed')::boolean);
  r:=public.competition_registration_write(e,t,'check_in',pa);

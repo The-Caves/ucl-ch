@@ -873,9 +873,7 @@ test("director switches into player view, restores route, and reviews applicatio
   await expect(page.locator('[data-action="entrylogin"]')).toBeVisible();
 });
 
-test("director creates a private event, configures a tournament and restores its route", async ({
-  page,
-}) => {
+async function mockCompetitionAuth(page) {
   await page.route("**/src/ucl-auth-client.js", (route) =>
     route.fulfill({
       contentType: "text/javascript",
@@ -888,16 +886,34 @@ test("director creates a private event, configures a tournament and restores its
     const getTournaments=()=>JSON.parse(sessionStorage.getItem("competition-tournaments")||"[]");
     const getRoster=id=>JSON.parse(sessionStorage.getItem("competition-roster:"+id)||"[]");
     const player={id:"44444444-4444-4444-4444-444444444444",display_name:"QA Player",username:"qaplayer",city:"Raleigh",state:"NC"};
+    const partner={id:"66666666-6666-4666-8666-666666666666",display_name:"QA Partner",username:"qapartner",city:"Cary",state:"NC"};
+    const teamId="77777777-7777-4777-8777-777777777777";
+    const getTeams=id=>JSON.parse(sessionStorage.getItem("competition-teams:"+id)||"[]");
     const client={auth:{onAuthStateChange:()=>({}),getSession:async()=>({data:{session:sessionStorage.getItem("qa-signed")?{user:{id:"director"}}:null}})},from:table=>table==="organizations"?organizations:applications,rpc:async(name,args)=>{
       if(name==="get_my_director_roles")return{data:[{role:"national"}]};
       if(name==="director_operations")return{data:{counts:{events:getEvent()?1:0},events:getEvent()?[{...getEvent(),managed:true,organization:"QA Organization",tournament_count:getTournaments().length,participant_count:0}]:[]}};
       if(name==="competition_event_detail")return{data:{event:getEvent(),tournaments:getTournaments(),tournament_count:getTournaments().length,board_count:0,participant_count:0,audit:[]}};
       if(name==="competition_venues")return{data:[{id:"33333333-3333-3333-3333-333333333333",organization_id:org,name:"QA Hall",street_address:"100 Fictional QA St",city:"Raleigh",state:"NC",postal_code:"12345",time_zone:"America/New_York"}]};
       if(name==="competition_record"){
+        const tournament=getTournaments().find(t=>t.id===args.p_tournament);
         const roster=getRoster(args.p_tournament);
-        return{data:{event:getEvent(),tournament:getTournaments().find(t=>t.id===args.p_tournament),board_count:0,entry_count:roster.filter(r=>r.status!=="withdrawn").length,roster_count:roster.length,roster}};
+        const teams=getTeams(args.p_tournament);
+        if(tournament?.format==="fixed_doubles")return {data:{event:getEvent(),tournament,board_count:0,entry_count:teams.filter(t=>t.status!=="withdrawn").length,team_roster_count:teams.length,team_roster:teams,roster_count:0,roster:[]}};
+        return{data:{event:getEvent(),tournament,board_count:0,entry_count:roster.filter(r=>r.status!=="withdrawn").length,roster_count:roster.length,roster}};
       }
-      if(name==="competition_registration_candidates")return {data:args.p_search.toLowerCase().startsWith("qa")?[player]:[]};
+      if(name==="competition_registration_candidates"){
+        const tournament=getTournaments().find(t=>t.id===args.p_tournament);
+        return {data:(tournament?.format==="fixed_doubles"?[player,partner]:[player]).filter(p=>p.display_name.toLowerCase().startsWith(args.p_search.toLowerCase()))};
+      }
+      if(name==="competition_team_registration_write"){
+        const status=args.p_command==="register"?"registered":args.p_command==="check_in"?"checked_in":"withdrawn";
+        if(args.p_command==="register" && (args.p_player_a!==player.id || args.p_player_b!==partner.id || args.p_entry!==null))return {error:{message:"Invalid pair"}};
+        if(args.p_command!=="register" && (args.p_entry!==teamId || args.p_player_a!==null || args.p_player_b!==null))return {error:{message:"Invalid team"}};
+        const team={id:teamId,status,display_name:"QA Player / QA Partner",members:[{...player,id:"55555555-5555-5555-5555-555555555555",has_profile:true},{...partner,id:"88888888-8888-4888-8888-888888888888",has_profile:true}]};
+        sessionStorage.setItem("competition-teams:"+args.p_tournament,JSON.stringify([team]));
+        sessionStorage.setItem("competition-tournaments", JSON.stringify(getTournaments().map(t=>t.id===args.p_tournament?{...t,status:"registration"}:t)));
+        return {data:{status,entry_id:teamId,changed:true}};
+      }
       if(name==="competition_registration_write"){
         const roster=getRoster(args.p_tournament);
         const status=args.p_command==="register"?"registered":args.p_command==="check_in"?"checked_in":"withdrawn";
@@ -923,6 +939,11 @@ test("director creates a private event, configures a tournament and restores its
   `,
     })
   );
+}
+test("director creates a private event, configures a tournament and restores its route", async ({
+  page,
+}) => {
+  await mockCompetitionAuth(page);
   await page.goto("/");
   await page.locator('[data-action="entrylogin"]').click();
   await page.locator("[name=email]").fill("qa@example.invalid");
@@ -997,4 +1018,72 @@ test("director creates a private event, configures a tournament and restores its
   await row.getByRole("button", { name: "Withdraw", exact: true }).click();
   await expect(row.locator(".director-status")).toHaveText("Withdrawn");
   await expect(row.getByRole("button", { name: "Check In" })).toHaveCount(0);
+});
+
+test("director registers two teammates, checks in the team and withdraws it", async ({ page }) => {
+  const event = {
+    id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    organization_id: "12345678-1234-1234-1234-123456789abc",
+    name: "Fixed Doubles QA Event",
+    status: "scheduled",
+    time_zone: "America/New_York",
+  };
+  const tournament = {
+    id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    event_id: event.id,
+    name: "Fixed Doubles QA",
+    format: "fixed_doubles",
+    status: "draft",
+    entry_capacity: 10,
+  };
+  await page.addInitScript(
+    ({ event, tournament }) => {
+      if (!sessionStorage.getItem("competition-event")) {
+        sessionStorage.setItem("competition-event", JSON.stringify(event));
+        sessionStorage.setItem("competition-tournaments", JSON.stringify([tournament]));
+      }
+    },
+    { event, tournament }
+  );
+  await mockCompetitionAuth(page);
+  await page.goto("/");
+  await page.locator('[data-action="entrylogin"]').click();
+  await page.locator("[name=email]").fill("qa@example.invalid");
+  await page.locator("[name=password]").fill("not-real-password");
+  await page.locator("#uclAuthSubmit").click();
+  await expect(page.locator("#view h1")).toHaveText("Director Dashboard");
+  await page.getByRole("link", { name: "Manage Events", exact: false }).click();
+  await page.getByRole("link", { name: "Manage Event", exact: true }).click();
+  await page.getByRole("link", { name: "Manage Tournament", exact: true }).click();
+  await page.getByRole("link", { name: "View Participants" }).click();
+  await expect(page.getByRole("heading", { name: "Team Roster" })).toBeVisible();
+  await page.getByRole("link", { name: "Register Team" }).click();
+  await expect(page.getByRole("heading", { name: "Register a Team" })).toBeVisible();
+  const search = page.getByRole("searchbox", { name: "Player Name or Username" });
+  const searchButton = page.getByRole("button", { name: "Search", exact: true });
+  await search.fill("QA Player");
+  await searchButton.click();
+  await page.getByRole("button", { name: "Select Player", exact: true }).click();
+  await expect(page.locator(".comp-team-slot").first()).toContainText("QA Player");
+  await expect(page.getByRole("button", { name: "Register Team", exact: true })).toHaveCount(0);
+  await search.fill("QA Partner");
+  await searchButton.click();
+  await expect(page.locator(".comp-team-slot").first()).toContainText("QA Player");
+  await page.getByRole("button", { name: "Select Player", exact: true }).click();
+  await expect(page.locator(".comp-team-slot").nth(1)).toContainText("QA Partner");
+  await page.getByRole("button", { name: "Register Team", exact: true }).click();
+  const row = page.locator(".comp-team-row");
+  await expect(row).toHaveCount(1);
+  await expect(row).toContainText("QA Player");
+  await expect(row).toContainText("QA Partner");
+  await expect(row.locator(".director-status")).toHaveText("Registered");
+  await page.getByRole("button", { name: "Check In Team" }).click();
+  await expect(row.locator(".director-status")).toHaveText("Checked In");
+  await page.reload();
+  await expect(row.locator(".director-status")).toHaveText("Checked In");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "Withdraw Team" }).click();
+  await expect(row.locator(".director-status")).toHaveText("Withdrawn");
+  await expect(row.getByRole("button", { name: "Check In Team" })).toHaveCount(0);
 });
