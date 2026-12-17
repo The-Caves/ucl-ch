@@ -271,7 +271,7 @@ test("header controls do not overlap and appearance persists without an account"
  await page.locator("#appearanceSettings").click();
  await page.getByRole("radio",{name:/Light/}).check();
 });
-test("advanced stats uses dependent months, bounded search and date zoom; history filters work",async({page},info)=>{
+test("advanced stats independent filters, date progression and drill-through history work",async({page},info)=>{
  await page.locator('[data-action="entryspectate"]').click();
  await page.locator("#hubPlayerSearch").fill("Jordan");
  await page.locator('[data-action="playerdetail:1"]').click();
@@ -298,7 +298,7 @@ test("advanced stats uses dependent months, bounded search and date zoom; histor
  await expect(page.locator("#view h1")).toHaveText("Advanced Stats");
  await expect(page.locator("#statsOpponentSearch")).toHaveValue("Morgan");
  await expect(page.locator("#statsMonthlyFormat")).toHaveValue("singles");
- await page.locator("#statsPartnerTier").selectOption("local");
+ await page.locator("#statsPartnersTier").selectOption("local");
  await page.locator("#statsPartnerSearch").fill("");
  const partner=page.locator(".matchup-card").last();
  const name=await partner.locator(".dashboard-drill").innerText();
@@ -307,7 +307,7 @@ test("advanced stats uses dependent months, bounded search and date zoom; histor
  await expect(page.locator("#historyFormat")).toHaveValue("doubles");
  await expect(page.locator(".match-history-card").first()).toContainText(name);
  await page.locator('[data-action="statsback"]').click();
- await expect(page.locator("#statsPartnerTier")).toHaveValue("local");
+ await expect(page.locator("#statsPartnersTier")).toHaveValue("local");
  await partner.locator('[data-action^="statsprofile:"]').click();
  await expect(page.locator("#view h1")).toHaveText(name);
  await page.locator('[data-action="statsback"]').click();
