@@ -2311,3 +2311,93 @@ body.entry-screen.entry-player > .entry-settings-trigger {
     width: 100%;
   }
 }
+
+.comp-manual-seed {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.85rem;
+}
+.comp-manual-seed input {
+  width: 74px;
+  padding: 6px;
+  color: var(--admin-ink);
+  background: var(--admin-panel);
+  border: 1px solid var(--admin-edge);
+  border-radius: 6px;
+}
+.comp-bracket-zoom {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  margin: 12px 0;
+}
+.comp-bracket-viewport {
+  overflow: auto;
+  max-height: 72vh;
+  border: 1px solid var(--admin-edge);
+  background: var(--admin-bg);
+  border-radius: 8px;
+  min-height: 200px;
+}
+.comp-bracket-extent {
+  position: relative;
+  overflow: hidden;
+}
+.comp-bracket-map {
+  position: relative;
+  transform-origin: top left;
+}
+.comp-bracket-heading {
+  position: absolute;
+  left: 24px;
+  font-size: 1.05rem;
+  color: var(--admin-ink);
+}
+.comp-bracket-edges {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.comp-bracket-edges polyline {
+  fill: none;
+  stroke: var(--admin-muted);
+  stroke-width: 1.5;
+  stroke-opacity: 0.55;
+}
+.comp-bracket-edges .comp-loser-edge {
+  stroke: var(--admin-warn);
+  stroke-dasharray: 5 5;
+  stroke-opacity: 0.7;
+}
+.comp-bracket-node {
+  position: absolute;
+  box-sizing: border-box;
+  background: var(--admin-panel);
+  border: 1px solid var(--admin-edge);
+  border-radius: 7px;
+  color: var(--admin-ink);
+  overflow: hidden;
+  padding: 6px 8px;
+  display: grid;
+  grid-template-rows: 20px 1fr 1fr;
+  font-size: 12px;
+}
+.comp-bracket-node small {
+  color: var(--admin-muted);
+  font-size: 10px;
+  white-space: nowrap;
+}
+.comp-bracket-node div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  border-top: 1px solid var(--admin-edge);
+  min-width: 0;
+}
+.comp-bracket-node div span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
