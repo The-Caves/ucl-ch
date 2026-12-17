@@ -2369,6 +2369,7 @@ let realAccount = null,
   realDirectorDirectory = null,
   directorOperations = null,
   directorFilters = { status: "all", search: "", sort: "newest", offset: 0 },
+  teamRegistrationDraft = null,
   playerCompetition = null,
   directorRequestSeq = 0,
   realAdminOverview = null,
@@ -2442,6 +2443,11 @@ async function loadDirectorOperations(client) {
   const seq = ++directorRequestSeq,
     actor = realAccount?.user?.id,
     route = location.hash;
+  if (
+    teamRegistrationDraft &&
+    (teamRegistrationDraft.actor !== actor || teamRegistrationDraft.route !== route)
+  )
+    teamRegistrationDraft = null;
   directorOperations = { loading: true };
   if (entryMode === "account") render();
   try {
@@ -2497,6 +2503,7 @@ async function loadDirectorOperations(client) {
             route: competition,
             candidates,
             candidateError,
+            teamSelection: teamRegistrationDraft?.players || [],
           }
         : { ...response.data, route: competition };
   } catch {
@@ -3060,6 +3067,39 @@ async function submitCompetitionForm(e) {
     button.disabled = false;
   }
 }
+// Team selection is ephemeral, scoped to the signed-in director and current route.
+function updateTeamRegistrationSelection(id, remove = false) {
+  if (
+    entryBusy ||
+    entryMode !== "account" ||
+    !directorMode() ||
+    !realAccount ||
+    parseCompetitionRoute(location.hash)?.view !== "add_participant" ||
+    directorOperations?.record?.tournament?.format !== "fixed_doubles"
+  )
+    return;
+  const actor = realAccount.user.id,
+    route = location.hash;
+  if (
+    !teamRegistrationDraft ||
+    teamRegistrationDraft.actor !== actor ||
+    teamRegistrationDraft.route !== route
+  )
+    teamRegistrationDraft = { actor, route, players: [] };
+  const players = teamRegistrationDraft.players;
+  if (remove) teamRegistrationDraft.players = players.filter((p) => p.id !== id);
+  else {
+    const candidate = directorOperations.candidates?.find((p) => p.id === id);
+    if (!candidate || players.length >= 2 || players.some((p) => p.id === id)) return;
+    teamRegistrationDraft.players = [
+      ...players,
+      { id: candidate.id, display_name: candidate.display_name },
+    ];
+  }
+  directorOperations = { ...directorOperations, teamSelection: teamRegistrationDraft.players };
+  render();
+}
+
 // Roster writes use only the authenticated server transaction; never cache a speculative entry.
 async function submitRegistration(e) {
   e.preventDefault();
@@ -3072,11 +3112,18 @@ async function submitRegistration(e) {
     event: eventId,
     tournament: tournamentId,
     player,
+    playerA,
+    playerB,
+    entry,
+    team,
   } = form.dataset;
+  const isTeam = team === "true";
   if (
     command === "withdraw" &&
     !window.confirm(
-      "Withdraw this player from the tournament? Their event registration will remain."
+      isTeam
+        ? "Withdraw this team from the tournament? Both players remain registered for the event."
+        : "Withdraw this player from the tournament? Their event registration will remain."
     )
   )
     return;
@@ -3087,22 +3134,29 @@ async function submitRegistration(e) {
   status.textContent = "Saving…";
   try {
     const { client } = await getUclAuth();
-    const result = await client.rpc("competition_registration_write", {
-      p_event: eventId,
-      p_tournament: tournamentId,
-      p_command: command,
-      p_player: player,
-    });
+    const result = await client.rpc(
+      isTeam ? "competition_team_registration_write" : "competition_registration_write",
+      {
+        p_event: eventId,
+        p_tournament: tournamentId,
+        p_command: command,
+        ...(isTeam
+          ? { p_player_a: playerA || null, p_player_b: playerB || null, p_entry: entry || null }
+          : { p_player: player }),
+      }
+    );
     if (result.error || !result.data?.status)
       throw new Error(result.error?.message || "Unable to save registration.");
     if (realAccount?.user.id !== actor || location.hash !== route || entryMode !== "account")
       return;
+    const subject = isTeam ? "Team" : "Player";
     const message =
-      command === "register"
-        ? "Player registered."
+      subject +
+      (command === "register"
+        ? " registered."
         : command === "check_in"
-          ? "Player checked in."
-          : "Player withdrawn.";
+          ? " checked in."
+          : " withdrawn.");
     if (command === "register")
       navigateDirector(
         "#director/competition/" + eventId + "/tournaments/" + tournamentId + "/participants"
@@ -4003,6 +4057,20 @@ function render() {
     document
       .querySelectorAll("form[data-registration-command]")
       .forEach((form) => form.addEventListener("submit", submitRegistration));
+    document
+      .querySelectorAll("[data-team-select]")
+      .forEach((button) =>
+        button.addEventListener("click", () =>
+          updateTeamRegistrationSelection(button.dataset.teamSelect)
+        )
+      );
+    document
+      .querySelectorAll("[data-team-remove]")
+      .forEach((button) =>
+        button.addEventListener("click", () =>
+          updateTeamRegistrationSelection(button.dataset.teamRemove, true)
+        )
+      );
     $("#directorFilterForm")?.addEventListener("submit", (e) => {
       e.preventDefault();
       const values = new FormData(e.currentTarget);

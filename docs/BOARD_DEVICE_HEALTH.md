@@ -44,3 +44,7 @@ References: https://developer.mozilla.org/en-US/docs/Web/API/Navigator/getBatter
 The organization may classify hosted events as **local, regional, state championship, open, or national**, independently of scoring format, bracket size and device telemetry. This is a later event metadata/UI milestone.
 
 **Next blocker:** new UCL-owned Supabase staging organization/project, paired-device sessions, trusted heartbeats and a private director subscription.
+
+## Delivery priority (December 17, 2026)
+
+Passive board-device health is an important director selling point. Keep it in the same milestone as authenticated tablet pairing and board assignment rather than postponing it until after the private live-scoring demonstration. The current battery readout is local-only. The staging implementation must report nullable battery percentage/charging/support plus server-stamped last-seen time from a paired tablet, with private scoped read access for its authorized event director. Test supported Android browser, unsupported browser, network interruption, stale readings, reconnect, and scoring during heartbeat failure. Do not rely on a specific tablet OS/browser to always expose the Battery Status API.

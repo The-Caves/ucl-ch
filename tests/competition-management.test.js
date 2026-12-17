@@ -7,6 +7,7 @@ import {
   parseCompetitionRoute,
   competitionPage,
   singlesRegistrationAvailable,
+  registrationAvailable,
 } from "../src/competition-management.js";
 
 test("private setup respects director level and escapes organization fields", () => {
@@ -166,4 +167,71 @@ test("registration controls are limited to scheduled unrestricted singles", () =
     {}
   );
   assert.doesNotMatch(limited, /Register Player|data-registration-command/);
+});
+
+test("fixed doubles registration is pair-based and team roster actions do not split partners", () => {
+  const e = { id: "12345678-1234-1234-1234-123456789abc", status: "scheduled", name: "QA Event" };
+  const t = {
+    id: "23456789-1234-1234-1234-123456789abc",
+    status: "registration",
+    format: "fixed_doubles",
+    name: "Doubles",
+  };
+  const route = parseCompetitionRoute(
+    "#director/competition/" + e.id + "/tournaments/" + t.id + "/participants/add"
+  );
+  const members = [
+    { id: "p1", display_name: "<QA Player A>", has_profile: true },
+    { id: "p2", display_name: "QA Player B", has_profile: true },
+  ];
+  assert.equal(registrationAvailable(e, t), true);
+  assert.equal(registrationAvailable(e, { ...t, csr_min: 1200 }), false);
+  assert.equal(registrationAvailable(e, { ...t, format: "blind_draw_doubles" }), false);
+  const first = competitionPage(
+    route,
+    { record: { event: e, tournament: t }, candidates: members, teamSelection: [members[0]] },
+    {},
+    [],
+    [],
+    { search: "QA" }
+  );
+  assert.match(first, /Team Members/);
+  assert.match(first, /&lt;QA Player A&gt;/);
+  assert.match(first, /data-team-select="p1" disabled/);
+  assert.doesNotMatch(first, /data-registration-command="register"/);
+  const second = competitionPage(
+    route,
+    { record: { event: e, tournament: t }, candidates: members, teamSelection: members },
+    {},
+    [],
+    [],
+    { search: "QA" }
+  );
+  assert.match(second, /data-team="true"/);
+  assert.match(second, /data-player-a="p1" data-player-b="p2"/);
+  const roster = competitionPage(
+    { ...route, view: "roster" },
+    {
+      record: {
+        event: e,
+        tournament: t,
+        entry_count: 1,
+        team_roster_count: 2,
+        team_roster: [
+          { id: "team1", status: "registered", members },
+          { id: "team2", status: "withdrawn", members },
+        ],
+      },
+    },
+    {},
+    [],
+    [],
+    {}
+  );
+  assert.match(roster, /Team Roster/);
+  assert.match(roster, /Register Team/);
+  assert.equal((roster.match(/data-registration-command="check_in"/g) || []).length, 1);
+  assert.equal((roster.match(/data-registration-command="withdraw"/g) || []).length, 1);
+  assert.equal((roster.match(/class="admin-record comp-team-row"/g) || []).length, 2);
+  assert.doesNotMatch(roster, /<QA Player A>/);
 });

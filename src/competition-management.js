@@ -464,18 +464,21 @@ export function competitionPage(route, operations, workspace, states, roles, fil
       panel("Participants", routeLink("View Participants", tp + "/participants", "primary"))
     );
   const rosterPath = (tournamentId ? tp : path) + "/participants";
-  const registration = singlesRegistrationAvailable(e, t);
+  const fixedDoubles = t?.format === "fixed_doubles";
+  const registration = registrationAvailable(e, t);
   if (view === "add_participant" && registration) {
     const candidates = operations.candidates || [];
     const searched = (filters.search || "").length >= 2;
+    const selection = fixedDoubles ? operations.teamSelection || [] : [];
     return (
       back("Back to Participants", rosterPath) +
-      hero("Register a Player", t.name) +
+      hero(fixedDoubles ? "Register a Team" : "Register a Player", t.name) +
+      (fixedDoubles ? teamSelectionPanel(e, t, selection) : "") +
       panel(
-        "Find a Player",
+        fixedDoubles ? "Find Teammates" : "Find a Player",
         `<form id="directorFilterForm" class="comp-filter roster-filter"><label>Player Name or Username<input type="search" name="search" minlength="2" maxlength="80" value="${html(filters.search || "")}" placeholder="Start typing a name" required></label><button class="entry-button primary">Search</button></form>
-        <p class="competition-hint">Only confirmed players with visible profiles appear here. Ask a player to enable their public profile if they are not listed.</p>
-        ${operations.candidateError ? empty("Unable to search players. Registration may be locked; refresh the tournament.") : candidates.map((r) => `<article class="admin-record comp-roster-row"><div><strong>${html(r.display_name)}</strong><small>${html([r.username ? "@" + r.username : "", r.city, r.state].filter(Boolean).join(" · "))}</small></div>${registrationAction("register", "Register", e, t, r.id, "primary")}</article>`).join("") || (searched ? empty("No available players match your search.") : "")}
+        <p class="competition-hint">Search confirmed players by name or username. Public profile visibility does not affect director registration.</p>
+        ${operations.candidateError ? empty("Unable to search players. Registration may be locked; refresh the tournament.") : candidates.map((r) => `<article class="admin-record comp-roster-row"><div><strong>${html(r.display_name)}</strong><small>${html([r.username ? "@" + r.username : "", r.city, r.state].filter(Boolean).join(" · "))}</small></div>${fixedDoubles ? `<button type="button" class="entry-button ${selection.some((p) => p.id === r.id) ? "secondary" : "primary"}" data-team-select="${html(r.id)}" ${selection.length >= 2 || selection.some((p) => p.id === r.id) ? "disabled" : ""}>${selection.some((p) => p.id === r.id) ? "Selected" : "Select Player"}</button>` : registrationAction("register", "Register", e, t, r.id, "primary")}</article>`).join("") || (searched ? empty("No available players match your search.") : "")}
         ${candidates.length === 25 ? '<p class="competition-hint">Showing 25 results. Refine your search to find another player.</p>' : ""}`
       )
     );
@@ -506,15 +509,15 @@ export function competitionPage(route, operations, workspace, states, roles, fil
       hero("Participants", t?.name || e.name) +
       (t
         ? stats([
-            ["Active Entries", detail.entry_count, "red"],
-            ["Entry Capacity", t.entry_capacity, "blue"],
+            [fixedDoubles ? "Active Teams" : "Active Entries", detail.entry_count, "red"],
+            [fixedDoubles ? "Team Capacity" : "Entry Capacity", t.entry_capacity, "blue"],
           ])
         : "") +
       panel(
-        "Player Roster",
-        `${registration ? `<div class="competition-actions">${routeLink("Register Player", rosterPath + "/add", "primary")}</div>` : ""}
+        fixedDoubles ? "Team Roster" : "Player Roster",
+        `${registration ? `<div class="competition-actions">${routeLink(fixedDoubles ? "Register Team" : "Register Player", rosterPath + "/add", "primary")}</div>` : ""}
         <form id="directorFilterForm" class="comp-filter roster-filter"><label>Search Players<input name="search" maxlength="80" value="${html(filters.search || "")}" placeholder="Player or team name"></label><button class="entry-button primary">Search</button></form>
-  ${(detail.roster || []).map((r) => `<article class="admin-record comp-roster-row"><div><strong>${html(r.display_name)}</strong><small>${html([r.entry_name, r.city, r.state].filter(Boolean).join(" · "))}</small></div>${r.status ? pill(r.status) : ""}<div class="comp-roster-actions">${r.has_profile ? routeLink("View Profile", rosterPath + "/" + r.id) : "<span>Guest</span>"}${registration && r.status === "registered" ? registrationAction("check_in", "Check In", e, t, r.id, "primary") : ""}${registration && ["registered", "checked_in"].includes(r.status) ? registrationAction("withdraw", "Withdraw", e, t, r.id, "danger") : ""}</div></article>`).join("") || empty("No participants have registered.")}${pageNav(filters.offset || 0, detail.roster?.length || 0, detail.roster_count)}`
+  ${fixedDoubles ? teamRoster(detail, e, t, rosterPath, registration, filters) : ((detail.roster || []).map((r) => `<article class="admin-record comp-roster-row"><div><strong>${html(r.display_name)}</strong><small>${html([r.entry_name, r.city, r.state].filter(Boolean).join(" · "))}</small></div>${r.status ? pill(r.status) : ""}<div class="comp-roster-actions">${r.has_profile ? routeLink("View Profile", rosterPath + "/" + r.id) : "<span>Guest</span>"}${registration && r.status === "registered" ? registrationAction("check_in", "Check In", e, t, r.id, "primary") : ""}${registration && ["registered", "checked_in"].includes(r.status) ? registrationAction("withdraw", "Withdraw", e, t, r.id, "danger") : ""}</div></article>`).join("") || empty("No participants have registered.")) + pageNav(filters.offset || 0, detail.roster?.length || 0, detail.roster_count)}`
       )
     );
   return (
@@ -523,15 +526,52 @@ export function competitionPage(route, operations, workspace, states, roles, fil
   );
 }
 // Shared client-side visibility gate; Postgres is authoritative for permissions, dates and locks.
-export function singlesRegistrationAvailable(event, tournament) {
+export function registrationAvailable(event, tournament) {
   return Boolean(
     event?.status === "scheduled" &&
       ["draft", "registration"].includes(tournament?.status) &&
       !tournament.frozen &&
-      tournament.format === "singles" &&
+      ["singles", "fixed_doubles"].includes(tournament.format) &&
       [tournament.csr_min, tournament.csr_max, tournament.ppr_min, tournament.ppr_max].every(
         (v) => v == null
       )
+  );
+}
+export const singlesRegistrationAvailable = (event, tournament) =>
+  tournament?.format === "singles" && registrationAvailable(event, tournament);
+const teamAction = (
+  command,
+  label,
+  event,
+  tournament,
+  { players = [], entry = "" },
+  kind = "primary"
+) =>
+  `<form class="comp-registration-action" data-registration-command="${html(command)}" data-team="true" data-event="${html(event.id)}" data-tournament="${html(tournament.id)}" data-player-a="${html(players[0]?.id)}" data-player-b="${html(players[1]?.id)}" data-entry="${html(entry)}"><button type="submit" class="entry-button ${kind}">${label}</button><p role="status" class="registration-message"></p></form>`;
+
+function teamSelectionPanel(event, tournament, selection) {
+  return panel(
+    "Team Members",
+    `<div class="comp-team-selection">${[0, 1]
+      .map((i) => {
+        const player = selection[i];
+        return `<div class="comp-team-slot"><div><small>Player ${i + 1}</small><strong>${player ? html(player.display_name) : "Select a Player"}</strong></div>${player ? `<button class="entry-button secondary" type="button" data-team-remove="${html(player.id)}">Remove</button>` : ""}</div>`;
+      })
+      .join(
+        ""
+      )}</div>${selection.length === 2 ? teamAction("register", "Register Team", event, tournament, { players: selection }) : '<p class="competition-hint">Select two different confirmed players to register a team.</p>'}`
+  );
+}
+function teamRoster(detail, event, tournament, path, registration, filters) {
+  const teams = detail.team_roster || [];
+  return (
+    (teams
+      .map(
+        (team) =>
+          `<article class="admin-record comp-team-row"><div class="comp-team-members">${(team.members || []).map((member) => `<div class="comp-team-member"><strong>${html(member.display_name)}</strong><small>${html([member.city, member.state].filter(Boolean).join(", "))}</small>${member.has_profile ? routeLink("View Profile", path + "/" + member.id) : "<span>Guest</span>"}</div>`).join("") || `<strong>${html(team.display_name)}</strong>`}</div>${pill(team.status)}<div class="comp-roster-actions">${registration && team.status === "registered" ? teamAction("check_in", "Check In Team", event, tournament, { entry: team.id }) : ""}${registration && ["registered", "checked_in"].includes(team.status) ? teamAction("withdraw", "Withdraw Team", event, tournament, { entry: team.id }, "danger") : ""}</div></article>`
+      )
+      .join("") || empty("No teams have registered.")) +
+    pageNav(filters.offset || 0, teams.length, detail.team_roster_count)
   );
 }
 const registrationAction = (command, label, event, tournament, player, kind) =>
