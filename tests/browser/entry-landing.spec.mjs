@@ -899,6 +899,7 @@ async function mockCompetitionAuth(page) {
         const roster=getRoster(args.p_tournament);
         const teams=getTeams(args.p_tournament);
         if(tournament?.format==="fixed_doubles")return {data:{event:getEvent(),tournament,board_count:0,entry_count:teams.filter(t=>t.status!=="withdrawn").length,team_roster_count:teams.length,team_roster:teams,roster_count:0,roster:[]}};
+        if(["blind_draw_doubles","singles_swap","doubles_swap"].includes(tournament?.format))return{data:{event:getEvent(),tournament,board_count:0,entry_count:0,pool_registration_count:roster.filter(r=>r.status!=="withdrawn").length,pool_checked_in_count:roster.filter(r=>r.status==="checked_in").length,roster_count:roster.length,roster}};
         return{data:{event:getEvent(),tournament,board_count:0,entry_count:roster.filter(r=>r.status!=="withdrawn").length,roster_count:roster.length,roster}};
       }
       if(name==="competition_registration_candidates"){
@@ -1087,3 +1088,70 @@ test("director registers two teammates, checks in the team and withdraws it", as
   await expect(row.locator(".director-status")).toHaveText("Withdrawn");
   await expect(row.getByRole("button", { name: "Check In Team" })).toHaveCount(0);
 });
+
+for (const format of ["blind_draw_doubles", "singles_swap", "doubles_swap"]) {
+  test(
+    "director registers and checks in individual " + format + " players without generating teams",
+    async ({ page }) => {
+      const event = {
+        id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        organization_id: "12345678-1234-1234-1234-123456789abc",
+        name: "Pool QA Event",
+        status: "scheduled",
+        time_zone: "America/New_York",
+      };
+      const tournament = {
+        id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+        event_id: event.id,
+        name: "Player Pool QA",
+        format,
+        status: "draft",
+        entry_capacity: 10,
+      };
+      await page.addInitScript(
+        ({ event, tournament }) => {
+          if (!sessionStorage.getItem("competition-event")) {
+            sessionStorage.setItem("competition-event", JSON.stringify(event));
+            sessionStorage.setItem("competition-tournaments", JSON.stringify([tournament]));
+          }
+        },
+        { event, tournament }
+      );
+      await mockCompetitionAuth(page);
+      await page.goto("/");
+      await page.locator('[data-action="entrylogin"]').click();
+      await page.locator("[name=email]").fill("qa@example.invalid");
+      await page.locator("[name=password]").fill("not-real-password");
+      await page.locator("#uclAuthSubmit").click();
+      await expect(page.locator("#view h1")).toHaveText("Director Dashboard");
+      await page.getByRole("link", { name: "Manage Events", exact: false }).click();
+      await page.getByRole("link", { name: "Manage Event", exact: true }).click();
+      await page.getByRole("link", { name: "Manage Tournament", exact: true }).click();
+      await page.getByRole("link", { name: "View Participants" }).click();
+      await expect(page.getByRole("heading", { name: "Player Pool" })).toBeVisible();
+      await expect(page.getByText("Player Capacity", { exact: true })).toBeVisible();
+      await page.getByRole("link", { name: "Register Player" }).click();
+      await expect(page.getByRole("heading", { name: "Register a Player" })).toBeVisible();
+      await expect(
+        page.getByText("Register players individually.", { exact: false })
+      ).toBeVisible();
+      await page.getByRole("searchbox", { name: "Player Name or Username" }).fill("QA");
+      await page.getByRole("button", { name: "Search", exact: true }).click();
+      await expect(page.getByText("QA Player", { exact: true })).toBeVisible();
+      await page.getByRole("button", { name: "Register", exact: true }).click();
+      const row = page.locator(".comp-roster-row").filter({ hasText: "QA Player" });
+      await expect(row.locator(".director-status")).toHaveText("Registered");
+      await expect(page.getByRole("link", { name: "Register Team" })).toHaveCount(0);
+      await row.getByRole("button", { name: "Check In", exact: true }).click();
+      await expect(row.locator(".director-status")).toHaveText("Checked In");
+      await page.reload();
+      await expect(row.locator(".director-status")).toHaveText("Checked In");
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+        true
+      );
+      page.once("dialog", (dialog) => dialog.accept());
+      await row.getByRole("button", { name: "Withdraw", exact: true }).click();
+      await expect(row.locator(".director-status")).toHaveText("Withdrawn");
+    }
+  );
+}
