@@ -1,0 +1,9 @@
+node_modules/
+_site/
+qa-reports/
+playwright-report/
+test-results/
+dist/
+coverage/
+supabase/migrations/
+docs/archive/
