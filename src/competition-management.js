@@ -1,4 +1,4 @@
-import { renderBoardFloor, renderRounders } from "./live-competition.js";
+import { renderBoardFloor, renderRounders, renderTournamentControl } from "./live-competition.js";
 import { bracketLayout } from "./bracket-layout.js";
 // Private, server-authorized staging setup. Never read or mutate the demo simulator.
 const html = (value) =>
@@ -486,6 +486,16 @@ export function competitionPage(route, operations, workspace, states, roles, fil
             ? '<p class="competition-hint">Each player must satisfy every limit using official ratings in the relevant discipline, with at least 10 completed games. Unrated players cannot register for a restricted tournament.</p>'
             : '<p class="competition-hint">No rating restrictions. Unrated and provisional players may register.</p>')
       ) +
+      (["ready", "live"].includes(t.status)
+        ? panel(
+            "Tournament Control",
+            (t.frozen
+              ? '<p class="competition-hint">Tournament paused. Tablets and new assignments are blocked.</p>'
+              : "") +
+              renderTournamentControl(e.id, t) +
+              routeLink("Board Control", path + "/boards")
+          )
+        : "") +
       panel("Participants", routeLink("View Participants", tp + "/participants", "primary")) +
       (["singles_swap", "doubles_swap"].includes(t.format)
         ? panel(
@@ -646,19 +656,21 @@ function competitionBracketPage(path, graph) {
           : "Bye")
     );
   const label = (m) =>
-    m.resolution === "bye"
-      ? "Bye — Advanced"
-      : m.resolution === "empty"
-        ? "Empty — Skipped"
-        : m.resolution === "reset_not_needed"
-          ? "Reset Not Needed"
-          : m.conditionalReset && m.status === "pending"
-            ? "If Needed"
-            : m.status === "final"
-              ? "Final"
-              : m.status === "ready"
-                ? "Ready"
-                : "Pending";
+    m.forfeitWinner
+      ? "Final — Forfeit"
+      : m.resolution === "bye"
+        ? "Bye — Advanced"
+        : m.resolution === "empty"
+          ? "Empty — Skipped"
+          : m.resolution === "reset_not_needed"
+            ? "Reset Not Needed"
+            : m.conditionalReset && m.status === "pending"
+              ? "If Needed"
+              : m.status === "final"
+                ? "Final"
+                : m.status === "ready"
+                  ? "Ready"
+                  : "Pending";
   return (
     back("Tournament", path) +
     hero(graph.tournament_name, graph.event_name) +
@@ -675,7 +687,7 @@ function competitionBracketPage(path, graph) {
           .map((m) => {
             const pos = layout.positions.get(m.id);
             const scored = m.status === "final";
-            return `<article class="comp-bracket-node" style="left:${pos.x}px;top:${pos.y}px;width:${layout.cardW}px;height:${layout.cardH}px"><small>Match ${html(m.matchNumber)} · ${label(m)}</small><div><span>${name(m.a, m.sourceA)}</span>${scored ? `<b>${html(m.scoreA)}</b>` : ""}</div><div><span>${name(m.b, m.sourceB)}</span>${scored ? `<b>${html(m.scoreB)}</b>` : ""}</div></article>`;
+            return `<article class="comp-bracket-node" style="left:${pos.x}px;top:${pos.y}px;width:${layout.cardW}px;height:${layout.cardH}px"><small>Match ${html(m.matchNumber)} · ${label(m)}</small><div><span>${name(m.a, m.sourceA)}</span>${scored ? `<b>${html(m.forfeitWinner ? (m.forfeitWinner === "a" ? "W" : "F") : m.scoreA)}</b>` : ""}</div><div><span>${name(m.b, m.sourceB)}</span>${scored ? `<b>${html(m.forfeitWinner ? (m.forfeitWinner === "b" ? "W" : "F") : m.scoreB)}</b>` : ""}</div></article>`;
           })
           .join("")}</div></div></div>`
     )

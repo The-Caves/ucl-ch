@@ -2374,6 +2374,7 @@ let realAccount = null,
   teamRegistrationDraft = null,
   playerCompetition = null,
   playerStagingStats = null,
+  playerRatingCandidate = null,
   directorRequestSeq = 0,
   realAdminOverview = null,
   pendingConfirmationEmail = "",
@@ -2679,6 +2680,7 @@ async function refreshRealAccount({ autoRestore = false } = {}) {
     directorOperations = null;
     playerCompetition = null;
     playerStagingStats = null;
+    playerRatingCandidate = null;
     ++directorRequestSeq;
     realApplications = [];
     realDraftWorkspace = null;
@@ -2697,6 +2699,7 @@ async function refreshRealAccount({ autoRestore = false } = {}) {
   directorOperations = null;
   playerCompetition = null;
   playerStagingStats = null;
+  playerRatingCandidate = null;
   ++directorRequestSeq;
   const [roles, requests, admin] = await Promise.all([
     client.rpc("get_my_director_roles"),
@@ -2744,13 +2747,15 @@ async function refreshRealAccount({ autoRestore = false } = {}) {
   }
   if (!isPlatformAdmin() && !directorAwaitingAccess()) {
     try {
-      const [response, stats] = await Promise.all([
+      const [response, stats, rating] = await Promise.all([
         client.rpc("player_competition_summary"),
         client.rpc("my_staging_competition_stats"),
+        client.rpc("my_rating_candidate_history"),
       ]);
       if (seq === accountLoadSeq) {
         if (!response.error && Array.isArray(response.data)) playerCompetition = response.data;
         if (!stats.error && Array.isArray(stats.data)) playerStagingStats = stats.data;
+        if (!rating.error && rating.data?.status) playerRatingCandidate = rating.data;
       }
     } catch {
       /* The player workspace shows an unavailable state rather than demo data. */
@@ -3238,6 +3243,9 @@ async function submitLiveCommand(event) {
       "share",
       "share_revoke",
       "release",
+      "freeze_tournament",
+      "resume_tournament",
+      "forfeit",
     ].includes(command) &&
     !window.confirm(
       {
@@ -3248,6 +3256,10 @@ async function submitLiveCommand(event) {
         share: "Create a private 24-hour spectator code?",
         share_revoke: "Revoke spectator access?",
         release: "Release this board? Saved rounds remain on the match.",
+        freeze_tournament: "Pause all scoring and new match assignments for this tournament?",
+        resume_tournament: "Resume all tournament scoring and assignments?",
+        forfeit:
+          "Record this forfeit and advance the chosen winner? The original bag ledger remains unchanged.",
       }[command]
     )
   )
@@ -3275,6 +3287,16 @@ async function submitLiveCommand(event) {
       response = await client.rpc("competition_spectator_share", {
         p_event: eventId,
         p_revoke: command === "share_revoke",
+      });
+    else if (["freeze_tournament", "resume_tournament", "forfeit"].includes(command))
+      response = await client.rpc("competition_director_control", {
+        p_event: eventId,
+        p_tournament: fd.get("tournament"),
+        p_command: command,
+        p_match: match || null,
+        p_version: Number(version),
+        p_reason: fd.get("reason"),
+        p_winner: fd.get("winner") || null,
       });
     else {
       const assignment = String(fd.get("assignment") || "").split("|");
@@ -3673,6 +3695,7 @@ async function signOutReal() {
   directorOperations = null;
   playerCompetition = null;
   playerStagingStats = null;
+  playerRatingCandidate = null;
   ++directorRequestSeq;
   resetDirectorFilters();
   realApplications = [];
@@ -4320,6 +4343,7 @@ function render() {
             directorFilters,
             playerCompetition,
             playerStagingStats,
+            playerRatingCandidate,
             playerPage: playerRoute(),
             playerDirectory: {
               players: stagingPlayers,

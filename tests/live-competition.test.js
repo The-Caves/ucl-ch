@@ -103,3 +103,70 @@ test("spectator projection shows confirmed score, not token or scoring controls"
   assert.match(rendered, /12/);
   assert.doesNotMatch(rendered, /Save Round|a_thrower|session_key/);
 });
+
+test("tournament-wide controls, forfeits and candidate CSR history remain explicit", async () => {
+  const { renderTournamentControl, liveMatchDisplay, renderBoardFloor } = await import(
+    "../src/live-competition.js"
+  );
+  const { renderRatingCandidate } = await import("../src/entry-views.js");
+  const t = { id: "t", status: "live", revision: 3, frozen: false };
+  assert.match(renderTournamentControl("e", t), /Pause Tournament/);
+  assert.match(renderTournamentControl("e", { ...t, frozen: true }), /Resume Tournament/);
+  assert.equal(renderTournamentControl("e", { ...t, status: "completed" }), "");
+  const m = {
+    id: "m",
+    status: "ready",
+    version: 2,
+    match_number: 1,
+    tournament_id: "t",
+    a: "A",
+    b: "B",
+    score_a: 0,
+    score_b: 0,
+  };
+  assert.match(
+    renderBoardFloor("e", { event_name: "QA", boards: [], ready: [m], ready_count: 1 }),
+    /Confirm Forfeit/
+  );
+  assert.match(liveMatchDisplay({ ...m, status: "final", forfeit_winner: "b" }), /Final · Forfeit/);
+  assert.match(
+    liveMatchDisplay({ ...m, status: "final", forfeit_winner: "b" }),
+    /<strong>F<\/strong>.*<strong>W<\/strong>/
+  );
+  assert.match(
+    renderRatingCandidate({ status: "reconciliation_required" }),
+    /paused pending score reconciliation/
+  );
+  const html = renderRatingCandidate({
+    status: "candidate",
+    ratings: [{ discipline: "doubles", csr: 1508, games: 1, provisional: true }],
+    tournaments: [
+      {
+        job_id: 1,
+        discipline: "doubles",
+        tournament_name: "<test>",
+        before_csr: 1500,
+        after_csr: 1508,
+        team_delta: -4,
+        individual_delta: 12,
+      },
+    ],
+    matches: [
+      {
+        job_id: 1,
+        discipline: "doubles",
+        match_number: 1,
+        won: false,
+        ppr: 9,
+        opponent_ppr: 6,
+        team_delta: -4,
+        individual_delta: 12,
+      },
+    ],
+  });
+  assert.match(html, /Doubles CSR 1508/);
+  assert.match(html, /not official CSR/);
+  assert.match(html, /&lt;test&gt;/);
+  assert.match(html, /\+12\.00/);
+  assert.match(html, /-4\.00/);
+});
