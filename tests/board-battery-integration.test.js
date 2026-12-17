@@ -13,7 +13,7 @@ test("tablet opens a battery observer only while displaying a board", () => {
   assert.match(app, /if\s*\(e\.key\s*===\s*BOARD_BATTERY_KEY\)/);
 });
 test("GitHub Pages copies the optional device monitoring module", () => {
-  const flow = read(".github/workflows/pages.yml");
+  const flow = read("scripts/prepare-pages.mjs");
   assert.match(flow, /src\/board-battery\.js/);
   const index = read("index.html");
   assert.match(index, /src\/app\.js\?v=\d{8}[a-z]/);

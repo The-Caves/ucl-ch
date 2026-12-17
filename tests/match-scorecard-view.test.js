@@ -24,8 +24,9 @@ test("match rounds are collapsed by default and show raw points separately from 
   assert.match(html, /<dt>In<\/dt><dd>4<\/dd>/);
   assert.match(html, /<dt>Off<\/dt><dd>3<\/dd>/);
   assert.doesNotMatch(html, /round-award|Cancellation|No Points Awarded/);
-  assert.match(html, /<span>Round Points<\/span><span>Round<\/span><span>Match Score<\/span>/);
+  assert.match(html, /<span>Round<\/span><span>No.<\/span><span>Match Score<\/span>/);
   assert.match(html, /<strong class="match-score-value">11<\/strong>/);
+  assert.doesNotMatch(html, /<span>Points<\/span>|match-score-divider/);
   const refreshed = renderMatchScorecard({ match, rounds: singles, person, openRounds: [2] });
   assert.match(refreshed, /data-round-number="2" open/);
   assert.doesNotMatch(refreshed, /data-round-number="1" open/);
@@ -73,6 +74,19 @@ test("match score and statistics use symmetric order and separate counts and rat
   assert.match(html, /<td>62.5%<\/td><th scope="row">Bags In %<\/th><td>12.5%<\/td>/);
   assert.match(html, /<td>1<\/td><th scope="row">4 Baggers<\/th><td>0<\/td>/);
   assert.match(html, /<td>50.0%<\/td><th scope="row">4 Bagger %<\/th><td>0.0%<\/td>/);
+  assert.deepEqual(
+    [...html.matchAll(/<th scope="row">([^<]+)<\/th>/g)].map((match) => match[1]).slice(5),
+    [
+      "Bags In",
+      "Bags On",
+      "Bags Off",
+      "4 Baggers",
+      "Bags In %",
+      "Bags On %",
+      "Bags Off %",
+      "4 Bagger %",
+    ]
+  );
 });
 
 test("next match links follow both bracket routes, elimination and final championships", () => {

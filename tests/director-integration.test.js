@@ -19,7 +19,7 @@ test("both standalone and event board queues use the balanced scheduling policy"
   assert.match(board, /scheduleCandidates\(state\.matches,\s*childIds\)/);
 });
 test("GitHub Pages deploys all correction and scheduling modules", () => {
-  const flow = read(".github/workflows/pages.yml");
+  const flow = read("scripts/prepare-pages.mjs");
   for (const f of [
     "src/director-corrections.js",
     "src/director-correction-views.js",

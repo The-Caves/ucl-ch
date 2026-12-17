@@ -30,7 +30,7 @@ test("bracket has dedicated full viewport canvas and preserved scroll controls",
   assert.match(app, /id="bracketZoomSlider"/);
 });
 test("Pages workflow includes every new imported browser module", () => {
-  const flow = src(".github/workflows/pages.yml");
+  const flow = src("scripts/prepare-pages.mjs");
   for (const path of [
     "src/event-hierarchy.js",
     "src/hub-views.js",
