@@ -38,7 +38,7 @@ function roundThrowCard(row, competitor, side, person) {
     esc(thrower == null ? "Thrower Not Recorded" : person(thrower)) +
     '</div><div class="round-throw-points"><strong>' +
     points +
-    '</strong><span>Points</span></div><dl class="round-bag-breakdown">' +
+    '</strong></div><dl class="round-bag-breakdown">' +
     [
       ["In", holes],
       ["On", on],
@@ -80,7 +80,7 @@ export function renderMatchRoundHistory(match, history, person, openRounds = [])
     heading +
     '<div class="round-side-legend">' +
     sides +
-    '</div><div class="round-column-head" aria-hidden="true"><span>Round Points</span><span>Round</span><span>Match Score</span></div>' +
+    '</div><div class="round-column-head" aria-hidden="true"><span>Round</span><span>No.</span><span>Match Score</span></div>' +
     '<div class="match-rounds">' +
     history
       .map((row, i) => {
@@ -154,12 +154,12 @@ function playerMetrics(history, id) {
     ["DPR", avg(points - opposing)],
     ["Total Points", n ? points : "—"],
     ["Bags In", count(holes)],
-    ["Bags In %", pct(holes, n * 4)],
     ["Bags On", count(on)],
-    ["Bags On %", pct(on, n * 4)],
     ["Bags Off", count(off)],
-    ["Bags Off %", pct(off, n * 4)],
     ["4 Baggers", count(fours)],
+    ["Bags In %", pct(holes, n * 4)],
+    ["Bags On %", pct(on, n * 4)],
+    ["Bags Off %", pct(off, n * 4)],
     ["4 Bagger %", pct(fours, n)],
   ];
 }
@@ -212,9 +212,11 @@ export function renderMatchScorecard({ match, rounds, person, maxRounds = 0, ope
   const scoreSide = (side, competitor, score) =>
     '<div class="match-score-side team-' +
     side +
-    '"><span class="scorename">' +
-    esc(person(competitor)) +
-    '</span><strong class="match-score-value">' +
+    '"><div class="match-score-names">' +
+    team(competitor)
+      .map((id) => '<span class="match-competitor-name">' + esc(person(id)) + "</span>")
+      .join("") +
+    '</div><strong class="match-score-value">' +
     esc(score) +
     "</strong></div>";
   const meta = [
@@ -230,7 +232,6 @@ export function renderMatchScorecard({ match, rounds, person, maxRounds = 0, ope
     "</span></header>" +
     '<div class="match-scoreline">' +
     scoreSide("a", match.a, a) +
-    '<span class="match-score-divider" aria-hidden="true">–</span>' +
     scoreSide("b", match.b, b) +
     "</div>" +
     '<dl class="match-score-meta">' +

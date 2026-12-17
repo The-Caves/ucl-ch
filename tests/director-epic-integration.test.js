@@ -26,7 +26,7 @@ test("board holds and flexible reassignment have working UI entry points", () =>
   assert.match(view, /Flex Board/);
 });
 test("new browser modules and roadmap are included in deployment", () => {
-  const workflow = read(".github/workflows/pages.yml");
+  const workflow = read("scripts/prepare-pages.mjs");
   for (const name of [
     "src/director-operations.js",
     "src/tournament-formats.js",

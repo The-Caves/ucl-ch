@@ -225,7 +225,7 @@ test("spectator match scorecard has compact expandable rounds with real bag tota
   page,
 }) => {
   await page.addInitScript(() => localStorage.setItem("ucl-theme", "dark"));
-  await page.goto("/");
+  await page.goto("/_site/");
   await page.locator('[data-action="entryspectate"]').click();
   await page.locator("#hubPlayerSearch").fill("Jordan");
   await page.locator('[data-action="playerdetail:1"]').click();
@@ -269,8 +269,8 @@ test("spectator match scorecard has compact expandable rounds with real bag tota
   expect(sides[1].left).toBeGreaterThan(sides[0].left + sides[0].width);
   await expect(page.locator(".match-score-meta dt")).toHaveText(["Board", "Rounds"]);
   await expect(page.locator(".round-column-head > span")).toHaveText([
-    "Round Points",
     "Round",
+    "No.",
     "Match Score",
   ]);
   const rounds = page.locator(".match-round-section details");
@@ -307,12 +307,12 @@ test("spectator match scorecard has compact expandable rounds with real bag tota
     "DPR",
     "Total Points",
     "Bags In",
-    "Bags In %",
     "Bags On",
-    "Bags On %",
     "Bags Off",
-    "Bags Off %",
     "4 Baggers",
+    "Bags In %",
+    "Bags On %",
+    "Bags Off %",
     "4 Bagger %",
   ]);
   const next = page.locator(".match-next-section");
@@ -337,4 +337,130 @@ test("spectator match scorecard has compact expandable rounds with real bag tota
       })
     ).toBe(true);
   }
+});
+
+test("published live scorecard remains centered with two-digit scores and updates across demo tabs", async ({
+  page,
+  context,
+}) => {
+  await page.addInitScript(() => localStorage.setItem("ucl-theme", "dark"));
+  await page.goto("/_site/");
+  const paths = await page
+    .locator('link[rel="stylesheet"],script[type="module"]')
+    .evaluateAll((nodes) =>
+      nodes.map((node) => (node.src || node.href).match(/\/releases\/([a-f0-9]{20})\/src\//)?.[1])
+    );
+  expect(paths).toHaveLength(6);
+  expect(paths.every(Boolean)).toBe(true);
+  expect(new Set(paths).size).toBe(1);
+  await page.locator('[data-action="entryspectate"]').click();
+  await page.locator('[data-action="spectatortab:events"]').click();
+  await page.locator("#spectatorEventSearch").fill("Raleigh");
+  await page.locator('[data-action="spectatorfilter:live"]').click();
+  await page.locator('.public-event-card [data-action^="eventgroupscores:"]').first().click();
+  const liveId = await page.evaluate(
+    () =>
+      JSON.parse(localStorage.getItem("ch-v4")).matches.find(
+        (m) => m.eventId === "ucl-singles-live" && m.status === "In Progress"
+      ).id
+  );
+  await page
+    .locator('[data-action="match:' + liveId + '"]')
+    .first()
+    .click();
+  await expect(page.locator(".match-status")).toHaveText("Live");
+  const worker = await context.newPage();
+  await worker.goto("/_site/");
+  await expect(worker.locator('[data-action="entryspectate"]')).toBeVisible();
+  await worker.evaluate((id) => {
+    const state = JSON.parse(localStorage.getItem("ch-v4"));
+    const m = state.matches.find((match) => match.id === id);
+    const base = { matchId: id, a: m.a, b: m.b, aOn: 0, bOn: 0 };
+    state.scorecards = state.scorecards
+      .filter((r) => r.matchId !== id)
+      .concat([
+        { ...base, aIn: 4, bIn: 0 },
+        { ...base, aIn: 0, bIn: 4 },
+        ...Array.from({ length: 8 }, () => ({ ...base, aIn: 4, bIn: 4 })),
+      ]);
+    localStorage.setItem("ch-v4", JSON.stringify(state));
+  }, liveId);
+  await expect(page.locator(".match-round-section .match-section-heading > span")).toHaveText(
+    "10 Rounds"
+  );
+  await expect(page.locator(".match-score-value")).toHaveText(["12", "12"]);
+  await expect(page.locator(".match-score-meta dd").last()).toHaveText("10");
+  const row = page.locator('[data-round-number="10"]');
+  await row.locator("summary").click();
+  await expect(row).toHaveAttribute("open", "");
+  await expect(row.locator(".round-throw-points")).toHaveText(["12", "12"]);
+  for (const width of [320, 390, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    const layout = await page.evaluate(() => {
+      const center = (el) => {
+        const r = el.getBoundingClientRect();
+        return r.left + r.width / 2;
+      };
+      const same = (a, b) => Math.abs(a - b) < 2;
+      const fits = (el) => el.scrollWidth <= el.clientWidth + 1;
+      const sides = [...document.querySelectorAll(".match-score-side")];
+      const rects = sides.map((el) => el.getBoundingClientRect());
+      const meta = [...document.querySelectorAll(".match-score-meta > div")];
+      const labels = [...document.querySelectorAll(".round-column-head > span")];
+      const cols = [...document.querySelectorAll('[data-round-number="10"] > summary > span')];
+      const round = cols[1].querySelector("strong");
+      const chevron = cols[1].querySelector(".round-chevron");
+      return {
+        equalPanels: same(rects[0].width, rects[1].width) && same(rects[0].top, rects[1].top),
+        centeredNames: sides.every(
+          (el) =>
+            same(center(el), center(el.querySelector(".match-score-names"))) &&
+            same(center(el), center(el.querySelector(".match-score-value"))) &&
+            getComputedStyle(el.querySelector(".match-competitor-name")).fontWeight >= 700
+        ),
+        alignedScores: same(
+          sides[0].querySelector(".match-score-value").getBoundingClientRect().top,
+          sides[1].querySelector(".match-score-value").getBoundingClientRect().top
+        ),
+        metadata:
+          same(meta[0].getBoundingClientRect().width, meta[1].getBoundingClientRect().width) &&
+          meta.every((el) => same(center(el), center(el.querySelector("dd")))),
+        roundColumns:
+          labels.every((el, i) => same(center(el), center(cols[i]))) &&
+          same(center(round), center(rowSummary())) &&
+          same(center(chevron), center(round)),
+        chevron: chevron.getBoundingClientRect().width > 0,
+        fits: [
+          ...document.querySelectorAll(
+            ".match-scorecard,.match-round-section,.match-score-pair,.match-round-throw"
+          ),
+        ].every(fits),
+      };
+      function rowSummary() {
+        return document.querySelector('[data-round-number="10"] > summary');
+      }
+    });
+    expect(layout).toEqual({
+      equalPanels: true,
+      centeredNames: true,
+      alignedScores: true,
+      metadata: true,
+      roundColumns: true,
+      chevron: true,
+      fits: true,
+    });
+  }
+  await worker.evaluate((id) => {
+    const state = JSON.parse(localStorage.getItem("ch-v4"));
+    const m = state.matches.find((match) => match.id === id);
+    state.scorecards.push({ matchId: id, a: m.a, b: m.b, aIn: 1, aOn: 0, bIn: 0, bOn: 0 });
+    localStorage.setItem("ch-v4", JSON.stringify(state));
+  }, liveId);
+  await expect(page.locator(".match-round-section .match-section-heading > span")).toHaveText(
+    "11 Rounds"
+  );
+  await expect(page.locator(".match-score-meta dd").last()).toHaveText("11");
+  await expect(page.locator(".match-score-value")).toHaveText(["15", "12"]);
+  await expect(row).toHaveAttribute("open", "");
+  await worker.close();
 });

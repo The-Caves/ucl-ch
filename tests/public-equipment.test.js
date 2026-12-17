@@ -102,7 +102,7 @@ test("brand pages include product photo, both example speed sides, materials and
   assert.match(renderCompany("invalid-company"), /<h1>Bags<\/h1>/);
 });
 test("Pages publishes the authenticated event service, public modules and optimized concept images", () => {
-  const workflow = readFileSync(new URL("../.github/workflows/pages.yml", import.meta.url), "utf8");
+  const workflow = readFileSync(new URL("../scripts/prepare-pages.mjs", import.meta.url), "utf8");
   for (const f of [
     "src/league-event-service.js",
     "src/spectator-views.js",
