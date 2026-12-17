@@ -908,7 +908,11 @@ test("director creates a private event, configures a tournament and restores its
       }
       if(name==="competition_write"){
         if(args.p_command==="create_event")sessionStorage.setItem("competition-event",JSON.stringify({...args.p_fields,id:args.p_event,status:"draft",revision:0,starts_at:args.p_fields.starts_local+":00-05:00"}));
-        if(args.p_command==="create_tournament")sessionStorage.setItem("competition-tournaments",JSON.stringify([...getTournaments(),{...args.p_fields,id:args.p_tournament,status:"draft",revision:0}]));
+        if(args.p_command==="create_tournament"){
+          const record={...args.p_fields,id:args.p_tournament,status:"draft",revision:0};
+          for(const field of ["csr_min","csr_max","ppr_min","ppr_max","entry_capacity"])record[field]=record[field]?Number(record[field]):null;
+          sessionStorage.setItem("competition-tournaments",JSON.stringify([...getTournaments(),record]));
+        }
         if(args.p_command==="schedule_event")sessionStorage.setItem("competition-event",JSON.stringify({...getEvent(),status:"scheduled",revision:1}));
         return{data:args.p_tournament||args.p_event};
       }
