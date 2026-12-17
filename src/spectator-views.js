@@ -224,17 +224,21 @@ export function spectatorEvents(
     "</section>"
   );
 }
-export function publicHeaderNav(page, { includeHome = true, mobile = false, member = false } = {}) {
+export function publicHeaderNav(
+  page,
+  { includeHome = true, mobile = false, member = false, memberHome = false } = {}
+) {
   const links = includeHome
     ? [
-        ["spectatorhome", "Home"],
+        ["spectatorhome", memberHome ? "Dashboard" : "Home"],
         ["leaderboard", "Leaderboard"],
       ]
     : [];
   if (member) links.push(["favorites", "Favorites"]);
   const active = (id) =>
     id === "spectatorhome"
-      ? [
+      ? !memberHome &&
+        [
           "spectatorhome",
           "events",
           "players",
