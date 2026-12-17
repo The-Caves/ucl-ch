@@ -2225,3 +2225,40 @@ body.entry-screen.entry-player > .entry-settings-trigger {
 .comp-record > p {
   text-align: center;
 }
+
+/* Keep roster actions compact, readable, and wrapped on phones. */
+.comp-roster-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px;
+}
+.comp-registration-action {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.registration-message {
+  color: var(--admin-muted);
+  font-size: 0.85rem;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.registration-message:empty {
+  display: none;
+}
+.director-status.checked_in {
+  color: var(--admin-positive);
+  border: 1px solid currentColor;
+}
+.director-status.withdrawn {
+  color: var(--admin-muted);
+}
+@media (max-width: 600px) {
+  .comp-roster-actions {
+    width: 100%;
+  }
+  .comp-roster-actions > * {
+    flex: 1 1 100px;
+  }
+}

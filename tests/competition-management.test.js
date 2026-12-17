@@ -6,6 +6,7 @@ import {
   eventCreateForm,
   parseCompetitionRoute,
   competitionPage,
+  singlesRegistrationAvailable,
 } from "../src/competition-management.js";
 
 test("private setup respects director level and escapes organization fields", () => {
@@ -90,4 +91,79 @@ test("competition routes are strict and restore dedicated pages", () => {
     parseCompetitionRoute("#director/competition/" + e + "/tournaments/not-a-uuid"),
     null
   );
+});
+
+test("registration controls are limited to scheduled unrestricted singles", () => {
+  const e = { id: "12345678-1234-1234-1234-123456789abc", status: "scheduled", name: "QA" };
+  const t = {
+    id: "23456789-1234-1234-1234-123456789abc",
+    name: "Singles",
+    status: "draft",
+    format: "singles",
+  };
+  const route = parseCompetitionRoute(
+    "#director/competition/" + e.id + "/tournaments/" + t.id + "/participants/add"
+  );
+  assert.equal(route.view, "add_participant");
+  assert.equal(singlesRegistrationAvailable(e, t), true);
+  for (const modified of [
+    { csr_min: 1400 },
+    { ppr_max: 7 },
+    { format: "fixed_doubles" },
+    { status: "ready" },
+    { frozen: true },
+  ]) {
+    assert.equal(singlesRegistrationAvailable(e, { ...t, ...modified }), false);
+  }
+  assert.equal(singlesRegistrationAvailable({ ...e, status: "draft" }, t), false);
+  const candidates = [
+    {
+      id: "p",
+      display_name: "<script>Player</script>",
+      username: "player",
+      city: "Raleigh",
+      state: "NC",
+    },
+  ];
+  const page = competitionPage(
+    route,
+    { record: { event: e, tournament: t }, candidates },
+    {},
+    [],
+    [],
+    { search: "Pl" }
+  );
+  assert.match(page, /data-registration-command="register"/);
+  assert.match(page, /&lt;script&gt;Player/);
+  assert.doesNotMatch(page, /<script>/);
+  const roster = competitionPage(
+    { ...route, view: "roster" },
+    {
+      record: {
+        event: e,
+        tournament: t,
+        roster: [
+          { id: "registered", display_name: "Player A", status: "registered", has_profile: true },
+          { id: "checked", display_name: "Player B", status: "checked_in", has_profile: true },
+          { id: "withdrawn", display_name: "Player C", status: "withdrawn", has_profile: true },
+        ],
+      },
+    },
+    {},
+    [],
+    [],
+    {}
+  );
+  assert.match(roster, /Register Player/);
+  assert.equal((roster.match(/data-registration-command="check_in"/g) || []).length, 1);
+  assert.equal((roster.match(/data-registration-command="withdraw"/g) || []).length, 2);
+  const limited = competitionPage(
+    { ...route, view: "roster" },
+    { record: { event: e, tournament: { ...t, csr_min: 1400 }, roster: [] } },
+    {},
+    [],
+    [],
+    {}
+  );
+  assert.doesNotMatch(limited, /Register Player|data-registration-command/);
 });

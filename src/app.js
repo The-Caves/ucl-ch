@@ -2478,9 +2478,26 @@ async function loadDirectorOperations(client) {
               });
     if (response.error || !(eventId ? response.data?.event : response.data?.counts))
       throw Error("Workspace unavailable");
+    let candidates = [],
+      candidateError = false;
+    if (competition?.view === "add_participant" && directorFilters.search.length >= 2) {
+      const lookup = await connection.rpc("competition_registration_candidates", {
+        p_event: eventId,
+        p_tournament: competition.tournamentId,
+        p_search: directorFilters.search,
+      });
+      candidateError = Boolean(lookup.error || !Array.isArray(lookup.data));
+      if (!candidateError) candidates = lookup.data;
+    }
     if (seq === directorRequestSeq && actor === realAccount?.user?.id && route === location.hash)
       directorOperations = eventId
-        ? { [record ? "record" : "eventDetail"]: response.data, counts: {}, route: competition }
+        ? {
+            [record ? "record" : "eventDetail"]: response.data,
+            counts: {},
+            route: competition,
+            candidates,
+            candidateError,
+          }
         : { ...response.data, route: competition };
   } catch {
     if (seq === directorRequestSeq && actor === realAccount?.user?.id && route === location.hash)
@@ -3043,6 +3060,64 @@ async function submitCompetitionForm(e) {
     button.disabled = false;
   }
 }
+// Roster writes use only the authenticated server transaction; never cache a speculative entry.
+async function submitRegistration(e) {
+  e.preventDefault();
+  if (entryBusy || entryMode !== "account" || !directorMode() || !realAccount) return;
+  const form = e.currentTarget,
+    actor = realAccount.user.id,
+    route = location.hash;
+  const {
+    registrationCommand: command,
+    event: eventId,
+    tournament: tournamentId,
+    player,
+  } = form.dataset;
+  if (
+    command === "withdraw" &&
+    !window.confirm(
+      "Withdraw this player from the tournament? Their event registration will remain."
+    )
+  )
+    return;
+  const status = form.querySelector(".registration-message"),
+    button = form.querySelector("button");
+  entryBusy = true;
+  button.disabled = true;
+  status.textContent = "Saving…";
+  try {
+    const { client } = await getUclAuth();
+    const result = await client.rpc("competition_registration_write", {
+      p_event: eventId,
+      p_tournament: tournamentId,
+      p_command: command,
+      p_player: player,
+    });
+    if (result.error || !result.data?.status)
+      throw new Error(result.error?.message || "Unable to save registration.");
+    if (realAccount?.user.id !== actor || location.hash !== route || entryMode !== "account")
+      return;
+    const message =
+      command === "register"
+        ? "Player registered."
+        : command === "check_in"
+          ? "Player checked in."
+          : "Player withdrawn.";
+    if (command === "register")
+      navigateDirector(
+        "#director/competition/" + eventId + "/tournaments/" + tournamentId + "/participants"
+      );
+    else void loadDirectorOperations(client);
+    entryMessage = message;
+  } catch (error) {
+    if (realAccount?.user.id === actor && location.hash === route && form.isConnected)
+      status.textContent = error.message || "Unable to save registration.";
+  } finally {
+    entryBusy = false;
+    button.disabled = false;
+  }
+}
+
 // Each bounded server batch returns only newly created synthetic account credentials.
 async function provisionStagingQA() {
   if (
@@ -3925,6 +4000,9 @@ function render() {
       form.addEventListener("change", () => syncCompetitionForm(form));
       form.addEventListener("submit", submitCompetitionForm);
     });
+    document
+      .querySelectorAll("form[data-registration-command]")
+      .forEach((form) => form.addEventListener("submit", submitRegistration));
     $("#directorFilterForm")?.addEventListener("submit", (e) => {
       e.preventDefault();
       const values = new FormData(e.currentTarget);
