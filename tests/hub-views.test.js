@@ -1,17 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {renderPlayersHome,renderPublicPlayerSearch,renderDeepPlayer,renderPlayerHistory,filterPlayerHistory,renderEventDirectory,renderEventOverview,renderEventScores} from "../src/hub-views.js";
-test("player dashboard can search follow and view profiles",()=>{
+test("player dashboard can search and view profiles without favorite controls",()=>{
  const p={id:1,name:"Jordan Matthews",city:"Charlotte",state:"NC",games:22,activeEvents:2,ppr:7.5,singles:{qualified:true,csr:1750},doubles:{qualified:false}};
  const h=renderPlayersHome({players:[p],query:"Jordan",tab:"discover",following:[]});
- assert.match(h,/Players/);assert.match(h,/hubPlayerSearch/);assert.match(h,/playerdetail:1/);assert.match(h,/toggleplayerfollow:1/);
- const followed=renderPlayersHome({players:[p],query:"",tab:"following",following:["1"]});
- assert.match(followed,/Following ✓/);
+ assert.match(h,/Players/);assert.match(h,/hubPlayerSearch/);assert.match(h,/playerdetail:1/);assert.doesNotMatch(h,/savefavorite:|toggleplayerfollow:/);
+
 });
-test("expanded profile exposes stats, all three event statuses, and follow action",()=>{
+test("expanded profile exposes stats, all three event statuses, and favorite action",()=>{
  const s={parent:{id:"e",name:"Sample Event",venue:"Hall",city:"Raleigh"},tournaments:[{id:"b"}],status:"Active"};
  const h=renderDeepPlayer({player:{id:1,name:"Jordan Matthews",city:"Charlotte",state:"NC"},followed:false,singles:{qualified:true,csr:1700},doubles:{qualified:true,csr:1600},metrics:{ppr:8,wins:20,losses:3,games:23,fourBagPct:14},singlesRank:1,stateRank:1,events:[s],history:[]});
- for(const word of ["Active Events","Upcoming Events","Completed Events","Match record","4-Bagger","toggleplayerfollow:1","eventgroup:e"])assert.match(h,new RegExp(word));
+ for(const word of ["Active Events","Upcoming Events","Completed Events","Match record","4-Bagger","savefavorite:player:1","eventgroup:e"])assert.match(h,new RegExp(word));
 });
 test("event overview includes multiple independent child tournaments",()=>{
  const e={id:"parent",name:"Venue Event",venue:"Hall",city:"Raleigh"};

@@ -674,3 +674,17 @@ html[data-theme=dark] .dashboard-bag i.bag-on,html[data-theme=dark] .analytics-d
 html[data-theme=dark] .dashboard-panel>header,html[data-theme=dark] .history-heading,html[data-theme=dark] .discovery-heading,html[data-theme=dark] .equipment-heading{background:#173a5d;color:#fff}
 html[data-theme=dark] #view input::placeholder{color:#adc0d1}
 html[data-theme=dark] .dashboard-chart-top strong{color:#f08399}
+/* Shared league brand tokens also apply to dark appearance. */
+html[data-theme=dark] .dashboard-chart svg .chart-grid{stroke:var(--ucl-chart-grid)}
+html[data-theme=dark] .dashboard-chart svg .chart-crosshair{stroke:var(--ucl-chart-guide);stroke-dasharray:none}
+html[data-theme=dark] .dashboard-chart svg .chart-dot.primary{fill:var(--ucl-chart-primary)}
+html[data-theme=dark] .dashboard-chart svg .chart-dot.secondary{fill:var(--ucl-chart-secondary)}
+html[data-theme=dark] .dashboard-chart svg .chart-dot.tertiary{fill:var(--ucl-chart-tertiary)}
+html[data-theme=dark] .dashboard-chart svg .chart-series.primary{stroke:var(--ucl-chart-primary)}
+html[data-theme=dark] .dashboard-chart svg .chart-series.secondary{stroke:var(--ucl-chart-secondary)}
+html[data-theme=dark] .dashboard-chart svg .chart-series.tertiary{stroke:var(--ucl-chart-tertiary)}
+html[data-theme=dark] .dashboard-chart-top strong{color:var(--ucl-chart-primary)}
+html[data-theme=dark] .dashboard-panel>header{background:var(--ucl-brand-panel)}
+
+html[data-theme=dark] .dashboard-month-track>span{background:var(--ucl-chart-primary)}
+html[data-theme=dark] .dashboard-month-track>span.negative{background:var(--ucl-chart-secondary)}

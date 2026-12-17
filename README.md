@@ -83,3 +83,9 @@ Spectator browsing currently reads clearly labeled fictional demo tournament/pla
 ## Authorized staging event drafts (2026-12-16)
 
 Approved directors with active organization management membership can now create private, local-tier event drafts within their authorized state(s) through a dedicated SQL command and authenticated account workspace. Drafts cannot be published or scored. The real hosted database passed 28 governance, 20 event authorization and 39 existing foundation checks; fake SQL test fixtures were rolled back. Dedicated Auth test accounts and genuine multi-session scoring remain outstanding. See [Authorized League Event Drafts](docs/AUTHORIZED_LEAGUE_EVENT_DRAFTS.md).
+
+
+### Preview branding and Favorites
+- Update the shared UCL identity in `src/brand.css` (core color tokens, including chart colors) and `src/brand.js` (logo path, short name, header logo option). Equipment manufacturer accents and sport status colors are independent.
+- Favorites for fictional preview players, events and tournaments are scoped to the authenticated account on this browser/device. The anonymous spectator can browse but must sign in or create a player account to save. No Supabase tables or fictional records are written. Connect favorite records to real IDs and account-owned database rows when the public competition data is connected.
+- Advanced Stats separates monthly averages from round-weighted, career-to-date progression; recorded competition days are scrub-selectable and CSR remains reconstructed from results.
