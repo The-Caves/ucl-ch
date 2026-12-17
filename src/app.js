@@ -3100,6 +3100,46 @@ function updateTeamRegistrationSelection(id, remove = false) {
   render();
 }
 
+// Seed preview and confirmation use a server-owned plan, never browser-generated assignments.
+async function submitSeedPlan(e) {
+  e.preventDefault();
+  if (entryBusy || entryMode !== "account" || !directorMode() || !realAccount) return;
+  const form = e.currentTarget,
+    actor = realAccount.user.id,
+    route = location.hash;
+  const { seedCommand: command, event: eventId, tournament: tournamentId, plan } = form.dataset;
+  if (
+    command === "lock" &&
+    !window.confirm("Lock this seed preview and close registration? This will not create matches.")
+  )
+    return;
+  const status = form.querySelector(".registration-message"),
+    button = form.querySelector("button");
+  entryBusy = true;
+  button.disabled = true;
+  status.textContent = "Saving…";
+  try {
+    const { client } = await getUclAuth();
+    const result = await client.rpc("competition_seed_write", {
+      p_event: eventId,
+      p_tournament: tournamentId,
+      p_command: command,
+      p_plan: plan || null,
+    });
+    if (result.error || !result.data?.status)
+      throw new Error(result.error?.message || "Unable to prepare seeds.");
+    if (realAccount?.user.id !== actor || location.hash !== route || entryMode !== "account")
+      return;
+    entryMessage = command === "lock" ? "Seeds locked." : "Seed preview prepared.";
+    void loadDirectorOperations(client);
+  } catch (error) {
+    if (realAccount?.user.id === actor && location.hash === route && form.isConnected)
+      status.textContent = error.message || "Unable to prepare seeds. Refresh and try again.";
+  } finally {
+    entryBusy = false;
+    button.disabled = false;
+  }
+}
 // Roster writes use only the authenticated server transaction; never cache a speculative entry.
 async function submitRegistration(e) {
   e.preventDefault();
@@ -4054,6 +4094,9 @@ function render() {
       form.addEventListener("change", () => syncCompetitionForm(form));
       form.addEventListener("submit", submitCompetitionForm);
     });
+    document
+      .querySelectorAll("form[data-seed-command]")
+      .forEach((form) => form.addEventListener("submit", submitSeedPlan));
     document
       .querySelectorAll("form[data-registration-command]")
       .forEach((form) => form.addEventListener("submit", submitRegistration));
