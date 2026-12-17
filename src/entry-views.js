@@ -150,18 +150,18 @@ export function entryView(mode = "landing", notice = "", directorIntent = false)
     : "";
   if (mode === "landing")
     return center(
-      '<div class="entry-hero"><div class="entry-eyebrow">' +
+      '<div class="entry-hero"><div class="entry-intro"><div class="entry-eyebrow">' +
         mark +
-        ' <span>THE HOME OF CORNHOLE</span></div><h1>United Cornhole <em>League</em></h1><p class="entry-lead">Discover Tournaments, Follow Competitors and Bring the Game Together. Wherever Bags Are Flying.</p><div class="entry-options"><div class="entry-option"><span class="entry-option-kicker">YOUR PLAYER HUB</span><h2>Player Hub</h2><p>Access your profile, tournaments and performance.</p>' +
+        ' <span>THE HOME OF CORNHOLE</span></div><h1>United Cornhole <em>League</em></h1><p class="entry-lead">Discover Tournaments and Follow Competitors.</p></div><div class="entry-options"><div class="entry-option"><span class="entry-option-kicker">YOUR PLAYER HUB</span><h2>Player Hub</h2><p>Access your profile, tournaments and performance.</p>' +
         action("Sign In", "entrylogin") +
         action("Create Account", "entryregister", "secondary") +
         '</div><div class="entry-option visitor"><span class="entry-option-kicker">NO ACCOUNT NEEDED</span><h2>Spectator Access</h2><p>Browse tournaments, brackets, scores and player profiles.</p>' +
         action("Continue as Spectator", "entryspectate", "ghost-light") +
-        '</div></div><div class="entry-lower"><span>Running an event?</span> ' +
+        '</div></div><div class="entry-footer"><div class="entry-lower"><span>Running an event?</span> ' +
         action("Director Access and Applications", "entrydirector", "link") +
         '</div><p class="entry-disclaimer">UCL demonstration website · Event and player records shown are fictional. ' +
         action("Explore Interactive Demo", "entrydemo", "link") +
-        '</p></div><div class="entry-aside"><div class="entry-pitch-card"><span class="entry-card-kicker">BUILT FOR EVERY LEVEL</span><div class="entry-pitch-line"><strong>LOCAL</strong><span>Community Play</span></div><div class="entry-pitch-line"><strong>STATE</strong><span>Regional Competition</span></div><div class="entry-pitch-line"><strong>NATIONAL</strong><span>The Big Stage</span></div><div class="entry-pitch-foot">One place for players, directors and spectators.</div></div></div>'
+        '</p></div></div><div class="entry-aside"><div class="entry-pitch-card"><span class="entry-card-kicker">BUILT FOR EVERY LEVEL</span><div class="entry-pitch-line"><strong>LOCAL</strong><span>Community Play</span></div><div class="entry-pitch-line"><strong>STATE</strong><span>Regional Competition</span></div><div class="entry-pitch-line"><strong>NATIONAL</strong><span>The Big Stage</span></div><div class="entry-pitch-foot">One place for players, directors and spectators.</div></div></div>'
     );
   const director = mode === "director",
     register = mode === "register",

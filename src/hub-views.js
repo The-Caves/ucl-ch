@@ -712,22 +712,25 @@ export function renderPlayerHistory({
       : "";
   const filterHtml =
     '<div class="discovery-filter-panel history-filter-panel">' +
-    (drillText
-      ? '<div class="history-drill-chip">' +
-        esc(drillText) +
-        (filters.tier && filters.tier !== "all"
-          ? " · " + esc(filters.tier.charAt(0).toUpperCase() + filters.tier.slice(1))
-          : "") +
-        "</div>"
-      : "") +
     '<div class="history-filter-heading"><h2>Find ' +
     (kind === "events" ? "Events" : "Matches") +
     "</h2>" +
     btn("Reset Filters", "historyreset", "public-link text") +
-    '</div><label class="public-search">Search ' +
+    "</div>" +
+    (drillText
+      ? '<div class="history-drill-chip"><span>' +
+        esc(drillText) +
+        (filters.tier && filters.tier !== "all"
+          ? " · " + esc(filters.tier.charAt(0).toUpperCase() + filters.tier.slice(1))
+          : "") +
+        "</span>" +
+        btn("Clear", "historyclearscope", "public-link text") +
+        "</div>"
+      : "") +
+    '<label class="public-search">Search ' +
     (kind === "events" ? "Events" : "Matches") +
     '<input id="playerHistorySearch" type="search" placeholder="' +
-    (kind === "events" ? "Event or Tournament" : "Opponent, Event or Tournament") +
+    (kind === "events" || drillText ? "Event or Tournament" : "Opponent, Event or Tournament") +
     '" value="' +
     esc(query) +
     '"></label><div class="history-filter-grid"><label>From<input id="historyFrom" type="date" value="' +
