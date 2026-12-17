@@ -1,5 +1,5 @@
 import {BRAND} from "./brand.js";
-import {readFavorites,isFavorite,toggleFavorite,favoriteButton,renderFavorites} from "./favorites.js";
+import {readFavorites,isFavorite,toggleFavorite,favoriteButton,renderFavorites,createAccountFavorites} from "./favorites.js";
 import {playerAnalytics,renderAnalytics,progressionWindow,monthShift} from "./public-player-analytics.js";
 import {formatLeagueDate} from "./public-discovery-utils.js";
 import {bracketLayout} from "./bracket-layout.js";
@@ -44,7 +44,8 @@ if(state.scenarioVersion!==scenarioVersion){
 }
 state.playerFollows??={};const eventMigrated=initializeEventHierarchy(state);const boardMigrated=initializeBoardFloor(state);if(eventMigrated||boardMigrated)localStorage.setItem(key,JSON.stringify(state));
 let leaderboardQuery="",leaderboardState="all",leaderboardCity="all",leaderboardFormat="singles",playerDetailId=null,playersHubTab="discover",playersHubQuery="",eventGroupId=null,eventGroupTab="overview",eventScoresSearch="",floorEventId=null,stationId=null,correctionTournamentId=null,correctionMatchId=null,correctionKind="result",correctionRound=1,correctionNotice="",studioParentId=null,studioTournamentId=null,studioDoorDate=null,flexStationId=null;let batteryReporterStop=null,batteryReporterStation=null,batteryViewTimer=null;
-let favoriteTab="all",pendingFavorite=null,favoriteToastTimer=null;
+let favoriteTab="all",pendingFavorite=null,favoriteToastTimer=null,pendingRemoval=null;
+let favoriteStore={owner:null,rows:[],ready:false,error:null,service:null},favoriteBusy=false;
 let publicMenuOpen=false,spectatorStatus="all",spectatorQuery="",equipmentQuery="",equipmentCompanyId=null;
 let spectatorPlayerPage=1,spectatorEventPage=1,leaderboardLimit=25,statsOpponentQuery="",matchFromPlayerHistory=false,spectatorTab="players",spectatorOrigin="",spectatorRadius="all",publicPlayerState="all",publicPlayerCity="all",leaderboardMetric="csr",playerHistoryKind="stats",playerHistoryQuery="",playerHistoryPage=1,equipmentSlow="all",equipmentFast="all",equipmentMaterial="all";
 let dashboardCards={},statsPartnerQuery="",statsReturnStack=[],settingsOrigin=null, dashboardGroup="venue",dashboardGroupMetric="ppr",dashboardGroupSort="metric",dashboardGroupPage=1,dashboardTrendMetric="ppr",dashboardProgressionRange={},dashboardData=null,playerHistoryFilters={from:"",to:"",location:"",format:"all",result:"all"};
@@ -287,7 +288,7 @@ async function refreshRealAccount({autoRestore=false}={}){
  const {client,accounts:service}=await getUclAuth();
  const result=await service.loadMyAccount();
  if(seq!==accountLoadSeq)return;
- if(!result){realAccount=null;realDirectorRoles=[];realApplications=[];realDraftWorkspace=null;if(!autoRestore)showEntry("login","Please sign in.");return}
+ if(!result){realAccount=null;clearAccountFavorites();realDirectorRoles=[];realApplications=[];realDraftWorkspace=null;if(!autoRestore)showEntry("login","Please sign in.");return}
  realAccount=result;realDirectorRoles=[];realApplications=[];realDraftWorkspace=null;
  const [roles,requests]=await Promise.all([
    client.rpc("get_my_director_roles"),
@@ -304,6 +305,8 @@ async function refreshRealAccount({autoRestore=false}={}){
  realDirectorRoles=nextRoles;
  realApplications=requests.error?[]:(requests.data||[]).map(x=>({...x,mine:x.applicant_user_id===result.user.id}));
  realDraftWorkspace=workspace;
+ if(!directorAwaitingAccess())await loadAccountFavorites(client,result.user.id);
+ if(seq!==accountLoadSeq)return;
  if(directorAwaitingAccess())showEntry("pending");
  else if(!autoRestore||entryMode==="landing"){if(pendingFavorite&&!entryDirectorIntent){resumeFavorite();return;}showEntry(entryDirectorIntent&&!nextRoles.length?"apply":"account");}
 }
@@ -424,7 +427,7 @@ async function signOutReal(){
  pendingFavorite=null;
  try{const {accounts}=await getUclAuth();await accounts.signOut()}
  catch(error){showEntry("account",error?.message||"Sign-out failed.");return}
- ++accountLoadSeq;realAccount=null;realDirectorRoles=[];realApplications=[];realDraftWorkspace=null;entryDirectorIntent=false;
+ ++accountLoadSeq;realAccount=null;clearAccountFavorites();realDirectorRoles=[];realApplications=[];realDraftWorkspace=null;entryDirectorIntent=false;
  showEntry("landing");
 }
 
@@ -442,11 +445,35 @@ function favoriteTarget(kind,id){
  if(kind==="tournament"){const t=event(id);return t&&groups?.some(g=>childTournaments(state,g.id).some(x=>String(x.id)===id))?{kind,id,name:t.name,detail:[t.format,t.city].filter(Boolean).join(" · "),route:"event:"+id}:null}
  return null;
 }
-const hasFavorite=(kind,id)=>isFavorite(readFavorites(localStorage,favoriteOwner()),kind,id);
+function clearAccountFavorites(){
+ favoriteStore={owner:null,rows:[],ready:false,error:null,service:null};favoriteBusy=false;pendingRemoval=null;
+ const dialog=$("#favoriteRemoveDialog");if(dialog?.open)dialog.close();
+}
+async function loadAccountFavorites(client,owner){
+ if(favoriteStore.owner===owner&&favoriteStore.ready)return;
+ const store={owner,rows:[],ready:false,error:null,service:createAccountFavorites(client)};
+ favoriteStore=store;
+ try{store.rows=await store.service.load(owner);store.ready=true;}
+ catch(error){store.error=error.message;}
+}
+function favoriteRows(){
+ const owner=favoriteOwner();if(!owner)return [];
+ if(owner.startsWith("demo:"))return readFavorites(localStorage,owner);
+ return favoriteStore.owner===realAccount?.user?.id&&favoriteStore.ready?favoriteStore.rows:[];
+}
+const hasFavorite=(kind,id)=>isFavorite(favoriteRows(),kind,id);
 function favoritesPage(){
  const owner=favoriteOwner();if(!owner)return '<div class="spectator-shell"><h1>Favorites</h1><p>Sign in to save players, events and tournaments.</p>'+btn("Sign In","entryaccount","primary")+'</div>';
- const rows=readFavorites(localStorage,owner).map(r=>favoriteTarget(r.kind,r.id)).filter(Boolean);
+ if(owner.startsWith("member:")&&!favoriteStore.ready)return '<div class="spectator-shell favorites-page"><header class="discovery-heading"><h1>Favorites</h1></header><div class="public-empty"><p>'+safe(favoriteStore.error||"Loading your Favorites…")+'</p>'+btn("Try Again","favoriteretry","primary")+'</div></div>';
+ const rows=favoriteRows().map(r=>favoriteTarget(r.kind,r.id)).filter(Boolean);
  return renderFavorites(rows,favoriteTab);
+}
+async function retryFavorites(){
+ const actor=realAccount?.user?.id;if(!actor||favoriteBusy)return;
+ favoriteBusy=true;
+ try{const {client}=await getUclAuth();await loadAccountFavorites(client,actor);if(realAccount?.user?.id===actor){render();if(favoriteStore.error)favoriteToast(favoriteStore.error);}}
+ catch{favoriteToast("Unable to load your Favorites. Please try again.");}
+ finally{favoriteBusy=false;}
 }
 function favoriteToast(message){
  const status=$("#favoriteStatus");status.textContent=message;status.classList.add("visible");clearTimeout(favoriteToastTimer);favoriteToastTimer=setTimeout(()=>status.classList.remove("visible"),2000);
@@ -456,12 +483,38 @@ function updateFavoriteButtons(kind,id,saved){
  for(const button of document.querySelectorAll(".favorite-heart"))if(button.dataset.action===action){button.classList.toggle("is-saved",saved);button.setAttribute("aria-pressed",String(saved));button.setAttribute("aria-label",(saved?"Remove ":"Save ")+button.dataset.favoriteName+(saved?" from Favorites":" to Favorites"));if(saved){button.classList.remove("heart-pop");void button.offsetWidth;button.classList.add("heart-pop");}}
 }
 function savePreviewFavorite(kind,id){
- if(!favoriteTarget(kind,id))return;
+ const target=favoriteTarget(kind,id);if(!target)return;
  const owner=favoriteOwner();
  if(!owner){pendingFavorite={kind,id};$("#favoriteAuthDialog").showModal();return;}
- try{const result=toggleFavorite(localStorage,owner,kind,id);if(page==="favorites")render();else updateFavoriteButtons(kind,id,result.saved);favoriteToast(result.saved?"Saved to Favorites":"Removed from Favorites");}
- catch(error){favoriteToast(error?.message||"Unable to save favorite.")}
+ if(favoriteBusy)return;
+ if(owner.startsWith("member:")&&!favoriteStore.ready){favoriteToast("Unable to load your Favorites. Open Favorites to retry.");return;}
+ if(hasFavorite(kind,id)){
+  pendingRemoval={kind,id,owner};$("#favoriteRemoveMessage").textContent="Remove "+target.name+" from your Favorites?";
+  $("#favoriteRemoveDialog").showModal();return;
+ }
+ void applyFavorite(kind,id,true,owner);
 }
+async function applyFavorite(kind,id,saved,owner){
+ if(favoriteOwner()!==owner||favoriteBusy)return;
+ const store=favoriteStore;
+ favoriteBusy=true;
+ try{
+  if(owner.startsWith("demo:")){
+   if(hasFavorite(kind,id)!==saved)toggleFavorite(localStorage,owner,kind,id);
+  }else{
+   if(!store.ready||store.owner!==realAccount?.user?.id)throw Error("Unable to load your Favorites. Please try again.");
+   await store.service.save(store.owner,kind,id,saved);
+   store.rows=saved?[{kind,id:String(id)},...store.rows.filter(r=>!isFavorite([r],kind,id))]:store.rows.filter(r=>!isFavorite([r],kind,id));
+  }
+  if(favoriteOwner()===owner){if(page==="favorites")render();else updateFavoriteButtons(kind,id,saved);favoriteToast(saved?"Saved to Favorites":"Removed from Favorites");}
+ }catch(error){if(favoriteOwner()===owner)favoriteToast(error?.message||"Unable to update Favorites.")}
+ finally{if(favoriteStore===store)favoriteBusy=false;}
+}
+function cancelFavoriteRemoval(){pendingRemoval=null;const dialog=$("#favoriteRemoveDialog");if(dialog.open)dialog.close();}
+$("#favoriteRemoveCancel").addEventListener("click",cancelFavoriteRemoval);
+$("#favoriteRemoveDialog").addEventListener("cancel",e=>{e.preventDefault();cancelFavoriteRemoval()});
+$("#favoriteRemoveDialog").addEventListener("click",e=>{if(e.target===e.currentTarget)cancelFavoriteRemoval()});
+$("#favoriteRemoveConfirm").addEventListener("click",()=>{const target=pendingRemoval;cancelFavoriteRemoval();if(target)void applyFavorite(target.kind,target.id,false,target.owner)});
 function resumeFavorite(){
  const target=pendingFavorite;pendingFavorite=null;entryMode="browse";browserAudience="member";accountId=null;
  if(!target||!favoriteTarget(target.kind,target.id)){page="spectatorhome";render();return;}
@@ -602,6 +655,7 @@ document.addEventListener("keydown",e=>{if(e.key==="Escape"){for(const menu of d
 document.addEventListener("click",e=>{const t=e.target.closest("[data-action]");if(!t)return;e.stopPropagation();const raw=t.dataset.action;const [action,...rest]=raw.split(":");const value=rest.join(":");
  if(action==="favoriteauth"&&pendingFavorite&&["login","register"].includes(value)){if($("#favoriteAuthDialog").open)$("#favoriteAuthDialog").close();entryDirectorIntent=false;if(realAccount&&!directorAwaitingAccess()){resumeFavorite();return;}showEntry(value==="register"?"register":"login");return;}
  if(action==="savefavorite"&&(entryMode==="browse"||entryMode==="demo")){const [kind,...parts]=rest;savePreviewFavorite(kind,parts.join(":"));return;}
+ if(action==="favoriteretry"&&page==="favorites"&&favoriteOwner()){void retryFavorites();return;}
  if(action==="favoritefilter"&&page==="favorites"&&favoriteOwner()&&["all","player","event","tournament"].includes(value)){favoriteTab=value;render();return;}
  if(action==="settings"){if(!settingsOrigin){settingsOrigin={scroll:window.scrollY};history.pushState({uclSettings:true},"",location.href);render();window.scrollTo({top:0,behavior:"instant"});}return;}
  if(action==="settingsback"&&settingsOrigin){if(history.state?.uclSettings)history.back();else returnFromSettings();return;}
@@ -673,7 +727,7 @@ try{render()}catch(error){showStartupError(error)}
 getUclAuth().then(({client})=>{
  client.auth.onAuthStateChange((event)=>{
    if(event==="PASSWORD_RECOVERY")showEntry("updatepassword");
-   if(event==="SIGNED_OUT"&&realAccount){++accountLoadSeq;realAccount=null;realDirectorRoles=[];realApplications=[];realDraftWorkspace=null;if(entryMode==="account"||entryMode==="apply"||entryMode==="pending")showEntry("landing");}
+   if(event==="SIGNED_OUT"&&realAccount){++accountLoadSeq;realAccount=null;clearAccountFavorites();realDirectorRoles=[];realApplications=[];realDraftWorkspace=null;if(entryMode==="account"||entryMode==="apply"||entryMode==="pending")showEntry("landing");else if(entryMode==="browse"){browserAudience="spectator";render();}}
  });
  return client.auth.getSession();
 }).then(({data,error})=>{

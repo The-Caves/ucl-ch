@@ -1,5 +1,4 @@
-// Preview-only favorites. The authenticated account (or explicit demo account) scopes the store.
-// Fictional fixture IDs are never written to the production database.
+// The explicit local demo has a browser-only store. Signed-in accounts use the isolated staging preview store.
 const KINDS=["player","event","tournament"];
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const valid=(kind,id)=>KINDS.includes(kind)&&typeof id==="string"&&id.length>0&&id.length<=160;
@@ -29,4 +28,24 @@ export function renderFavorites(rows,tab="all"){
  const tabs=[["all","All"],["player","Players"],["event","Events"],["tournament","Tournaments"]];
  const filtered=tab==="all"?rows:rows.filter(r=>r.kind===tab);
  return '<div class="spectator-shell favorites-page"><header class="discovery-heading favorites-heading"><h1>Favorites</h1></header><div class="favorite-tabs" role="group" aria-label="Favorite Types">'+tabs.map(([k,l])=>'<button type="button" data-action="favoritefilter:'+k+'" aria-pressed="'+(k===tab)+'">'+l+'</button>').join("")+'</div><div class="favorites-list">'+(filtered.length?filtered.map(r=>'<article class="favorite-card">'+(r.kind==="player"?renderPlayerAvatar(r):'<span class="favorite-category-icon" aria-hidden="true">'+(r.kind==="event"?"Event":"Tournament")+'</span>')+'<div class="favorite-card-title"><h2>'+esc(r.name)+'</h2>'+(r.detail?'<p>'+esc(r.detail)+'</p>':"")+'</div><button type="button" class="public-link primary" data-action="'+esc(r.route)+'">View</button>'+favoriteButton(r.kind,r.id,r.name,true)+'</article>').join(""):'<div class="public-empty favorite-empty"><h2>No Favorites Yet</h2><p>Tap the heart on a player profile, event or tournament to save it here.</p><button class="public-link primary" data-action="page:players">Find Players</button> <button class="public-link" data-action="page:events">Find Events</button></div>')+'</div></div>';
+}
+
+// Real accounts use the staging Data API. Preview targets never become real player IDs.
+export function createAccountFavorites(client){
+ return {
+  async load(userId){
+   if(!userId)throw Error("Sign in to save favorites.");
+   const {data,error}=await client.from("preview_favorites").select("kind,target_key").eq("user_id",userId).order("created_at",{ascending:false}).limit(1000);
+   if(error)throw Error("Unable to load your Favorites. Please try again.");
+   return (data||[]).map(r=>({kind:r.kind,id:r.target_key})).filter(r=>valid(r.kind,r.id));
+  },
+  async save(userId,kind,id,saved){
+   id=String(id);
+   if(!userId||!valid(kind,id))throw Error("Sign in to save favorites.");
+   const table=client.from("preview_favorites");
+   const result=saved?await table.insert({user_id:userId,kind,target_key:id}):await table.delete().eq("user_id",userId).eq("kind",kind).eq("target_key",id);
+   // A duplicate save from another device is idempotent.
+   if(result.error&&!(saved&&result.error.code==="23505"))throw Error("Unable to update your Favorites. Please try again.");
+  }
+ };
 }

@@ -87,5 +87,5 @@ Approved directors with active organization management membership can now create
 
 ### Preview branding and Favorites
 - Update the shared UCL identity in `src/brand.css` (core color tokens, including chart colors) and `src/brand.js` (logo path, short name, header logo option). Equipment manufacturer accents and sport status colors are independent.
-- Favorites for fictional preview players, events and tournaments are scoped to the authenticated account on this browser/device. The anonymous spectator can browse but must sign in or create a player account to save. No Supabase tables or fictional records are written. Connect favorite records to real IDs and account-owned database rows when the public competition data is connected.
+- Favorites for fictional preview players, events and tournaments are persisted per authenticated account in UCL staging. Anonymous spectators can browse but must sign in or create a player account to save. The explicit Interactive Demo retains device-local Favorites. Preview records are isolated from official competition IDs. See [Staging Favorites and Query Budget](docs/STAGING_FAVORITES_AND_QUERY_BUDGET.md).
 - Advanced Stats separates monthly averages from round-weighted, career-to-date progression; recorded competition days are scrub-selectable and CSR remains reconstructed from results.
