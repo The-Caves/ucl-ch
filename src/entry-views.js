@@ -362,6 +362,7 @@ export function accountView({
   draftWorkspace = null,
   adminOverview = null,
   isAdmin = false,
+  qaSetup = null,
 } = {}) {
   const name = escapeHtml(profile?.display_name || "UCL Member");
   const allRoles = roles
@@ -423,7 +424,13 @@ export function accountView({
       "</section>"
     : "";
   if (isAdmin)
-    return adminWorkspaceView({ profile, overview: adminOverview, queue: approvalQueue, message });
+    return adminWorkspaceView({
+      profile,
+      overview: adminOverview,
+      queue: approvalQueue,
+      message,
+      qaSetup,
+    });
   return (
     '<div class="entry-workspace"><div class="entry-workspace-head"><span class="entry-option-kicker">YOUR ACCOUNT</span><h1>Welcome, ' +
     name +
@@ -588,7 +595,13 @@ export function directorPendingView({ applications = [], message = "" } = {}) {
 }
 
 /** Records are supplied only by the authorized staging API, never by the demo simulator. */
-export function adminWorkspaceView({ profile, overview, queue = "", message = "" } = {}) {
+export function adminWorkspaceView({
+  profile,
+  overview,
+  queue = "",
+  message = "",
+  qaSetup = null,
+} = {}) {
   const counts = overview?.counts;
   const metrics = [
     ["accounts", "Accounts", "Registered Identities"],
@@ -621,6 +634,12 @@ export function adminWorkspaceView({ profile, overview, queue = "", message = ""
       : "—";
   const attention = (label, value, description) =>
     `<article class="admin-attention-card"><span>${label}</span><strong>${escapeHtml(value ?? "—")}</strong><p>${description}</p></article>`;
+  const qa = qaSetup
+    ? `<p role="status" class="admin-panel-description">${escapeHtml(qaSetup.processed ?? 0)} of 41 Processed · ${escapeHtml(qaSetup.created ?? 0)} Created · ${escapeHtml(qaSetup.failed ?? 0)} Not Created</p>
+      ${qaSetup.error ? `<p role="alert" class="entry-message">${escapeHtml(qaSetup.error)}</p>` : ""}
+      ${qaSetup.busy ? '<progress max="41" value="' + Number(qaSetup.processed || 0) + '" aria-label="QA account creation progress"></progress>' : ""}
+      ${qaSetup.hasCredentials && !qaSetup.busy ? `<p class="admin-panel-description">Download the newly generated credentials, import them into a password manager and delete the local CSV. They are not saved by UCL; do not refresh or sign out until saved.</p><div class="admin-actions">${action("Download QA Credentials", "entryqadownload", "primary")}${action("Clear From This Tab", "entryqaclear", "secondary")}</div>` : ""}`
+    : "";
   return `<div class="admin-surface"><main class="entry-workspace admin-workspace">
     <header class="admin-command-header">
       <div class="admin-header-title"><span class="admin-brand">UCL Administration</span><h1>Operations Center</h1></div>
@@ -713,6 +732,8 @@ export function adminWorkspaceView({ profile, overview, queue = "", message = ""
             <div class="admin-system-row"><strong>Authorization</strong><span>Server-verified administrator access</span></div>
             <div class="admin-system-row"><strong>Audit Trail</strong><span>Privileged role changes are recorded</span></div>
             <div class="admin-system-row"><strong>QA Utilities</strong><span>Isolated competition preview</span>${action("Open QA Preview", "entrypreview", "secondary")}</div>
+            <div class="admin-system-row"><strong>Staging Test Accounts</strong><span>41 private synthetic identities. No existing accounts will be modified.</span>${qaSetup?.busy || qaSetup?.hasCredentials ? "" : action("Initialize QA Accounts", "entryqaprovision", "secondary")}</div>
+            ${qa}
           </section>
         </div>
       </div>

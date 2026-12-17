@@ -6,8 +6,8 @@
     "test": "node --test tests/*.test.js",
     "qa:simulate": "node scripts/qa-simulate.mjs",
     "qa:browser": "playwright test --config=playwright.config.mjs",
-    "format": "prettier --write \"src/**/*.{js,css}\" \"scripts/*.mjs\" \"tests/**/*.{js,mjs}\" \"index.html\" \"playwright.config.mjs\"",
-    "format:check": "prettier --check \"src/**/*.{js,css}\" \"scripts/*.mjs\" \"tests/**/*.{js,mjs}\" \"index.html\" \"playwright.config.mjs\"",
+    "format": "prettier --write \"src/**/*.{js,css}\" \"scripts/*.mjs\" \"tests/**/*.{js,mjs}\" \"supabase/functions/**/*.{mjs,ts}\" \"index.html\" \"playwright.config.mjs\"",
+    "format:check": "prettier --check \"src/**/*.{js,css}\" \"scripts/*.mjs\" \"tests/**/*.{js,mjs}\" \"supabase/functions/**/*.{mjs,ts}\" \"index.html\" \"playwright.config.mjs\"",
     "security:check": "node scripts/check-public-secrets.mjs"
   },
   "version": "0.1.0",

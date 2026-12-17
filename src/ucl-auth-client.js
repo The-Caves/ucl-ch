@@ -12,14 +12,9 @@ export async function getUclAuth() {
     const { createClient } = await import("https://esm.sh/@supabase/supabase-js@2.120.1?bundle");
     if (typeof createClient !== "function")
       throw Error("UCL authentication library could not be initialized");
-    const client = createClient(
-      UCL_SUPABASE_URL,
-      UCL_SUPABASE_PUBLISHABLE_KEY,
-      UCL_AUTH_REDIRECT_URL,
-      {
-        auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
-      }
-    );
+    const client = createClient(UCL_SUPABASE_URL, UCL_SUPABASE_PUBLISHABLE_KEY, {
+      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
+    });
     return {
       client,
       accounts: createProductionAccountService(client, {

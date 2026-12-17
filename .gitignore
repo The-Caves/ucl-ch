@@ -17,3 +17,6 @@ test-results/
 
 
 _site/
+
+# Locally downloaded synthetic QA credentials (never commit)
+ucl-staging-qa-credentials.csv
