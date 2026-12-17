@@ -698,8 +698,23 @@ test("confirmed administrator sees bounded database overview and no fixture name
   await page.locator("[name=email]").fill("qa@example.invalid");
   await page.locator("[name=password]").fill("not-real-password");
   await page.locator("#uclAuthSubmit").click();
-  await expect(page.locator("#view h1")).toHaveText("Administration");
-  await expect(page.locator(".admin-metric")).toHaveCount(8);
+  await expect(page.locator("#view h1")).toHaveText("Operations Center");
+  await expect(page.locator(".admin-metric")).toHaveCount(5);
+  await expect(page.getByText("Platform Administrator", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Account Support", exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Competition Operations", exact: true })
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "My Statistics", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Apply to Direct", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "QA Preview Favorites", exact: true })).toHaveCount(
+    0
+  );
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+    true
+  );
+  await page.getByRole("link", { name: "Account Support", exact: true }).click();
+  await expect(page.locator("#admin-accounts")).toBeInViewport();
   await expect(page.getByText("Jordan Matthews", { exact: true })).toHaveCount(0);
   await page.locator('[data-action="entrysignout"]').click();
   await expect(page.locator("#view h1")).toContainText("United Cornhole League");
