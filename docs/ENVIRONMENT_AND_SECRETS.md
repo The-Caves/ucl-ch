@@ -1,6 +1,6 @@
 # Environment Variables and Secret Handling — UCL
 
-Updated 2026-11-17. **No credentials, tokens or passwords are stored in this repository.**
+Updated 2026-12-17. **Privileged credentials and passwords must never be stored in this repository.**
 
 ## Separate project
 UCL must use a **new Supabase project**, not the existing unrelated Supabase project. Each project has its own Postgres database, Auth tenants, API keys, security policies, functions and logs. Initially create a UCL **staging** project; create a separate production project when a real launch is approved. The existing account/organization may host both projects, but confirm the owning organization and any project costs before provisioning.
@@ -9,7 +9,7 @@ UCL must use a **new Supabase project**, not the existing unrelated Supabase pro
 - `.gitignore` excludes `.env`, `.env.*`, installed packages and Supabase temporary CLI state; it allows the example template.
 - `.env.example` has **blank, browser-safe** URL/publishable-key placeholders only. It contains no credentials and may be committed.
 - **No real `.env` is committed or created**. Copy `.env.example` to your own local `.env` only if local tooling requires it, and fill values directly on your device, never in a chat.
-- The current GitHub Pages application is plain static JavaScript with no frontend build step; adding `.env` does **not** currently connect the application to Supabase. We must add a bundler/config-loading step or a safely generated public runtime configuration before browser use. Never expose server-side variables to the browser.
+- The current GitHub Pages application is plain static JavaScript with no frontend build step; adding `.env` does **not** currently connect the application to Supabase. The staging browser integration intentionally contains only its public URL and publishable key in `src/ucl-public-config.js`. Supabase Auth and RLS govern access; never expose server-side variables to the browser.
 
 ## Credentials by responsibility
 
@@ -45,3 +45,8 @@ The staging workflow uses project-ref pinning and **read-only** Auth/RLS smoke c
 - If a secret is ever accidentally committed, **rotate it** and treat Git history/cache as potentially exposed; adding `.gitignore` later cannot undo that exposure.
 
 Source guidance: https://supabase.com/docs/guides/getting-started/api-keys and https://supabase.com/docs/guides/local-development/managing-config
+
+
+## Automated safeguards
+
+The CI and Pages workflows run `npm run security:check` before approving or publishing code. The check reports only file names and detected secret types, not credential values. It is a pattern-based check of the current source tree, not a guarantee that Git history, arbitrary credentials, or external services contain no secrets. Enable GitHub secret scanning/push protection where available; rotate anything suspected of being exposed.

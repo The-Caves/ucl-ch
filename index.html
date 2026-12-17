@@ -1,1 +1,160 @@
-<!doctype html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate"><meta name="theme-color" content="#111b2a"><script>try{const preference=localStorage.getItem("ucl-theme")||"light";document.documentElement.dataset.theme=preference==="dark"||(preference==="system"&&matchMedia("(prefers-color-scheme: dark)").matches)?"dark":"light"}catch{}</script><link rel="manifest" href="manifest.webmanifest"><link rel="stylesheet" href="src/brand.css?v=20261217d"><link rel="stylesheet" href="src/styles.css?v=20261217d"><link rel="stylesheet" href="src/entry.css?v=20261217d"><link rel="stylesheet" href="src/public-catalog.css?v=20261217d"><link rel="stylesheet" href="src/theme.css?v=20261217d"><title>UCL | United Cornhole League</title><meta name="description" content="United Cornhole League — discover events, players, brackets and live competition."></head><body><header class="top"><div class="topin"><button type="button" class="brand" data-action="entrywelcome" aria-label="UCL — return to welcome page" title="UCL Home"><span class="brandword">UCL</span><span class="brandname">CORNHOLE HUB</span></button><nav class="tabs" id="nav" aria-label="Main navigation"></nav><div class="header-actions"><button class="homeicon" data-action="entrywelcome" aria-label="Return to welcome page" title="UCL Home"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><path d="M9 21v-8h6v8"/></svg></button><button class="account" data-action="entryaccount"><span class="avatar" hidden></span><span class="accountlabel">Profile</span></button><button type="button" id="appearanceSettings" class="appearance-settings" data-action="settings" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="9.05,4.89 10.26,4.50 9.74,2.26 14.26,2.26 13.74,4.50 14.95,4.89 14.95,4.89 16.07,5.47 17.29,3.51 20.49,6.71 18.53,7.93 19.11,9.05 19.11,9.05 19.50,10.26 21.74,9.74 21.74,14.26 19.50,13.74 19.11,14.95 19.11,14.95 18.53,16.07 20.49,17.29 17.29,20.49 16.07,18.53 14.95,19.11 14.95,19.11 13.74,19.50 14.26,21.74 9.74,21.74 10.26,19.50 9.05,19.11 9.05,19.11 7.93,18.53 6.71,20.49 3.51,17.29 5.47,16.07 4.89,14.95 4.89,14.95 4.50,13.74 2.26,14.26 2.26,9.74 4.50,10.26 4.89,9.05 4.89,9.05 5.47,7.93 3.51,6.71 6.71,3.51 7.93,5.47 9.05,4.89"/><circle cx="12" cy="12" r="3.3"/></svg></button><button type="button" id="publicMenuToggle" class="public-menu-toggle" hidden data-action="publicmenu" aria-controls="mobileNavDrawer" aria-label="Navigation Menu" aria-expanded="false"><svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button></div><dialog id="mobileNavDrawer" aria-labelledby="drawerTitle"><div class="drawer-inner"><div class="drawer-heading"><strong id="drawerTitle">UCL Navigation</strong><button type="button" id="drawerClose" aria-label="Close Navigation">×</button></div></div></dialog></div></header><main class="wrap"><div id="view"></div></main><dialog id="favoriteAuthDialog" class="favorite-auth-dialog" aria-labelledby="favoriteAuthTitle"><button type="button" id="favoriteAuthClose" aria-label="Close" class="favorite-dialog-close">×</button><h2 id="favoriteAuthTitle">Save to Favorites</h2><p>Sign in or create a player account to save players, events and tournaments.</p><div class="favorite-auth-actions"><button type="button" class="public-link primary" data-action="favoriteauth:login">Sign In</button><button type="button" class="public-link" data-action="favoriteauth:register">Create Player Account</button></div></dialog><dialog id="favoriteRemoveDialog" class="favorite-auth-dialog" aria-labelledby="favoriteRemoveTitle"><h2 id="favoriteRemoveTitle">Remove from Favorites?</h2><p id="favoriteRemoveMessage"></p><div class="favorite-auth-actions"><button type="button" id="favoriteRemoveCancel" class="public-link">Cancel</button><button type="button" id="favoriteRemoveConfirm" class="public-link primary">Remove</button></div></dialog><div id="favoriteStatus" class="favorite-toast" role="status" aria-live="polite"></div><script type="module" src="src/app.js?v=20261217d"></script></body></html>
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+    <meta name="theme-color" content="#111b2a" />
+    <script>
+      try {
+        const preference = localStorage.getItem("ucl-theme") || "light";
+        document.documentElement.dataset.theme =
+          preference === "dark" ||
+          (preference === "system" && matchMedia("(prefers-color-scheme: dark)").matches)
+            ? "dark"
+            : "light";
+      } catch {}
+    </script>
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="stylesheet" href="src/brand.css?v=20261217e" />
+    <link rel="stylesheet" href="src/styles.css?v=20261217e" />
+    <link rel="stylesheet" href="src/entry.css?v=20261217e" />
+    <link rel="stylesheet" href="src/public-catalog.css?v=20261217e" />
+    <link rel="stylesheet" href="src/theme.css?v=20261217e" />
+    <title>UCL | United Cornhole League</title>
+    <meta
+      name="description"
+      content="United Cornhole League — discover events, players, brackets and live competition."
+    />
+  </head>
+  <body>
+    <header class="top">
+      <div class="topin">
+        <button
+          type="button"
+          class="brand"
+          data-action="entrywelcome"
+          aria-label="UCL — return to welcome page"
+          title="UCL Home"
+        >
+          <span class="brandword">UCL</span><span class="brandname">CORNHOLE HUB</span>
+        </button>
+        <nav class="tabs" id="nav" aria-label="Main navigation"></nav>
+        <div class="header-actions">
+          <button
+            class="homeicon"
+            data-action="entrywelcome"
+            aria-label="Return to welcome page"
+            title="UCL Home"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              width="22"
+              height="22"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z" />
+              <path d="M9 21v-8h6v8" />
+            </svg></button
+          ><button class="account" data-action="entryaccount">
+            <span class="avatar" hidden></span><span class="accountlabel">Profile</span></button
+          ><button
+            type="button"
+            id="appearanceSettings"
+            class="appearance-settings"
+            data-action="settings"
+            aria-label="Settings"
+            title="Settings"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              width="23"
+              height="23"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.6"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <polygon
+                points="9.05,4.89 10.26,4.50 9.74,2.26 14.26,2.26 13.74,4.50 14.95,4.89 14.95,4.89 16.07,5.47 17.29,3.51 20.49,6.71 18.53,7.93 19.11,9.05 19.11,9.05 19.50,10.26 21.74,9.74 21.74,14.26 19.50,13.74 19.11,14.95 19.11,14.95 18.53,16.07 20.49,17.29 17.29,20.49 16.07,18.53 14.95,19.11 14.95,19.11 13.74,19.50 14.26,21.74 9.74,21.74 10.26,19.50 9.05,19.11 9.05,19.11 7.93,18.53 6.71,20.49 3.51,17.29 5.47,16.07 4.89,14.95 4.89,14.95 4.50,13.74 2.26,14.26 2.26,9.74 4.50,10.26 4.89,9.05 4.89,9.05 5.47,7.93 3.51,6.71 6.71,3.51 7.93,5.47 9.05,4.89"
+              />
+              <circle cx="12" cy="12" r="3.3" />
+            </svg></button
+          ><button
+            type="button"
+            id="publicMenuToggle"
+            class="public-menu-toggle"
+            hidden
+            data-action="publicmenu"
+            aria-controls="mobileNavDrawer"
+            aria-label="Navigation Menu"
+            aria-expanded="false"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              width="23"
+              height="23"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              aria-hidden="true"
+            >
+              <path d="M4 6h16M4 12h16M4 18h16" />
+            </svg>
+          </button>
+        </div>
+        <dialog id="mobileNavDrawer" aria-labelledby="drawerTitle">
+          <div class="drawer-inner">
+            <div class="drawer-heading">
+              <strong id="drawerTitle">UCL Navigation</strong
+              ><button type="button" id="drawerClose" aria-label="Close Navigation">×</button>
+            </div>
+          </div>
+        </dialog>
+      </div>
+    </header>
+    <main class="wrap"><div id="view"></div></main>
+    <dialog
+      id="favoriteAuthDialog"
+      class="favorite-auth-dialog"
+      aria-labelledby="favoriteAuthTitle"
+    >
+      <button type="button" id="favoriteAuthClose" aria-label="Close" class="favorite-dialog-close">
+        ×
+      </button>
+      <h2 id="favoriteAuthTitle">Save to Favorites</h2>
+      <p>Sign in or create a player account to save players, events and tournaments.</p>
+      <div class="favorite-auth-actions">
+        <button type="button" class="public-link primary" data-action="favoriteauth:login">
+          Sign In</button
+        ><button type="button" class="public-link" data-action="favoriteauth:register">
+          Create Player Account
+        </button>
+      </div>
+    </dialog>
+    <dialog
+      id="favoriteRemoveDialog"
+      class="favorite-auth-dialog"
+      aria-labelledby="favoriteRemoveTitle"
+    >
+      <h2 id="favoriteRemoveTitle">Remove from Favorites?</h2>
+      <p id="favoriteRemoveMessage"></p>
+      <div class="favorite-auth-actions">
+        <button type="button" id="favoriteRemoveCancel" class="public-link">Cancel</button
+        ><button type="button" id="favoriteRemoveConfirm" class="public-link primary">
+          Remove
+        </button>
+      </div>
+    </dialog>
+    <div id="favoriteStatus" class="favorite-toast" role="status" aria-live="polite"></div>
+    <script type="module" src="src/app.js?v=20261217e"></script>
+  </body>
+</html>

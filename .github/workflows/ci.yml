@@ -15,5 +15,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Install pinned development tools
+        run: npm ci --ignore-scripts
+      - name: Check source formatting
+        run: npm run format:check
+      - name: Scan public source for secret material
+        run: npm run security:check
       - name: Run unit tests
         run: npm test
+

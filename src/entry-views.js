@@ -1,95 +1,553 @@
-import {BRAND} from "./brand.js";
+import { BRAND } from "./brand.js";
 // UCL entry and authenticated workspace UI. All data interpolated into HTML is escaped.
 // Browser-local tournament data is a separate preview; no official scores or roles are implied.
-const escapeHtml=value=>String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const action=(label,id,kind="primary")=>'<button type="button" class="entry-button '+kind+'" data-action="'+id+'">'+escapeHtml(label)+'</button>';
-export const UCL_LOGO_PATH=BRAND.logoPath;
-const mark='<img src="'+UCL_LOGO_PATH+'" alt="" class="entry-mark" width="60" height="60">';
-const strongBrand='<span class="entry-brand-word">UNITED <span>CORNHOLE</span> LEAGUE</span>';
-export const STATES=Object.freeze([
- ["AL","Alabama"],["AK","Alaska"],["AZ","Arizona"],["AR","Arkansas"],["CA","California"],["CO","Colorado"],["CT","Connecticut"],["DE","Delaware"],["DC","District of Columbia"],["FL","Florida"],["GA","Georgia"],["HI","Hawaii"],["ID","Idaho"],["IL","Illinois"],["IN","Indiana"],["IA","Iowa"],["KS","Kansas"],["KY","Kentucky"],["LA","Louisiana"],["ME","Maine"],["MD","Maryland"],["MA","Massachusetts"],["MI","Michigan"],["MN","Minnesota"],["MS","Mississippi"],["MO","Missouri"],["MT","Montana"],["NE","Nebraska"],["NV","Nevada"],["NH","New Hampshire"],["NJ","New Jersey"],["NM","New Mexico"],["NY","New York"],["NC","North Carolina"],["ND","North Dakota"],["OH","Ohio"],["OK","Oklahoma"],["OR","Oregon"],["PA","Pennsylvania"],["RI","Rhode Island"],["SC","South Carolina"],["SD","South Dakota"],["TN","Tennessee"],["TX","Texas"],["UT","Utah"],["VT","Vermont"],["VA","Virginia"],["WA","Washington"],["WV","West Virginia"],["WI","Wisconsin"],["WY","Wyoming"]
+const escapeHtml = (value) =>
+  String(value ?? "").replace(
+    /[&<>"']/g,
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]
+  );
+const action = (label, id, kind = "primary") =>
+  '<button type="button" class="entry-button ' +
+  kind +
+  '" data-action="' +
+  id +
+  '">' +
+  escapeHtml(label) +
+  "</button>";
+export const UCL_LOGO_PATH = BRAND.logoPath;
+const mark = '<img src="' + UCL_LOGO_PATH + '" alt="" class="entry-mark" width="60" height="60">';
+const strongBrand = '<span class="entry-brand-word">UNITED <span>CORNHOLE</span> LEAGUE</span>';
+export const STATES = Object.freeze([
+  ["AL", "Alabama"],
+  ["AK", "Alaska"],
+  ["AZ", "Arizona"],
+  ["AR", "Arkansas"],
+  ["CA", "California"],
+  ["CO", "Colorado"],
+  ["CT", "Connecticut"],
+  ["DE", "Delaware"],
+  ["DC", "District of Columbia"],
+  ["FL", "Florida"],
+  ["GA", "Georgia"],
+  ["HI", "Hawaii"],
+  ["ID", "Idaho"],
+  ["IL", "Illinois"],
+  ["IN", "Indiana"],
+  ["IA", "Iowa"],
+  ["KS", "Kansas"],
+  ["KY", "Kentucky"],
+  ["LA", "Louisiana"],
+  ["ME", "Maine"],
+  ["MD", "Maryland"],
+  ["MA", "Massachusetts"],
+  ["MI", "Michigan"],
+  ["MN", "Minnesota"],
+  ["MS", "Mississippi"],
+  ["MO", "Missouri"],
+  ["MT", "Montana"],
+  ["NE", "Nebraska"],
+  ["NV", "Nevada"],
+  ["NH", "New Hampshire"],
+  ["NJ", "New Jersey"],
+  ["NM", "New Mexico"],
+  ["NY", "New York"],
+  ["NC", "North Carolina"],
+  ["ND", "North Dakota"],
+  ["OH", "Ohio"],
+  ["OK", "Oklahoma"],
+  ["OR", "Oregon"],
+  ["PA", "Pennsylvania"],
+  ["RI", "Rhode Island"],
+  ["SC", "South Carolina"],
+  ["SD", "South Dakota"],
+  ["TN", "Tennessee"],
+  ["TX", "Texas"],
+  ["UT", "Utah"],
+  ["VT", "Vermont"],
+  ["VA", "Virginia"],
+  ["WA", "Washington"],
+  ["WV", "West Virginia"],
+  ["WI", "Wisconsin"],
+  ["WY", "Wyoming"],
 ]);
-const options=STATES.map(([code,name])=>'<option value="'+code+'">'+name+'</option>').join("");
-function center(content){
- return '<div class="entry-root"><div class="entry-ambient one"></div><div class="entry-ambient two"></div>'+content+'</div>'
+const options = STATES.map(
+  ([code, name]) => '<option value="' + code + '">' + name + "</option>"
+).join("");
+function center(content) {
+  return (
+    '<div class="entry-root"><div class="entry-ambient one"></div><div class="entry-ambient two"></div>' +
+    content +
+    "</div>"
+  );
 }
-function compactHeader(label){
- return '<div class="entry-auth-brand">'+mark+'<div>'+strongBrand+'<span class="entry-overline">'+escapeHtml(label)+'</span></div></div>'
+function compactHeader(label) {
+  return (
+    '<div class="entry-auth-brand">' +
+    mark +
+    "<div>" +
+    strongBrand +
+    '<span class="entry-overline">' +
+    escapeHtml(label) +
+    "</span></div></div>"
+  );
 }
 // The logo path above is the replacement point for the final league logo.
-const eyeIcon='<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/></svg>';
-function passwordField({name="password",label="Password",newPassword=false,requirements=false}={}){
- const id="ucl-"+name;
- return '<div class="entry-password-field"><label for="'+id+'">'+label+'</label><div class="entry-password-wrap"><input id="'+id+'" name="'+name+'" type="password" required minlength="'+(newPassword?12:1)+'" maxlength="256" autocomplete="'+(newPassword?"new-password":"current-password")+'" placeholder="'+(newPassword?"At least 12 characters":"Enter your password")+'"'+(requirements?' aria-describedby="ucl-password-help"':"")+'><button type="button" class="entry-password-toggle" data-password-toggle="'+id+'" aria-label="Show '+label.toLowerCase()+'" aria-pressed="false">'+eyeIcon+'</button></div>'+(requirements?'<p id="ucl-password-help" class="entry-password-help">Use 12–256 characters. Choose a unique password or passphrase.</p>':"")+'</div>';
+const eyeIcon =
+  '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/></svg>';
+function passwordField({
+  name = "password",
+  label = "Password",
+  newPassword = false,
+  requirements = false,
+} = {}) {
+  const id = "ucl-" + name;
+  return (
+    '<div class="entry-password-field"><label for="' +
+    id +
+    '">' +
+    label +
+    '</label><div class="entry-password-wrap"><input id="' +
+    id +
+    '" name="' +
+    name +
+    '" type="password" required minlength="' +
+    (newPassword ? 12 : 1) +
+    '" maxlength="256" autocomplete="' +
+    (newPassword ? "new-password" : "current-password") +
+    '" placeholder="' +
+    (newPassword ? "At least 12 characters" : "Enter your password") +
+    '"' +
+    (requirements ? ' aria-describedby="ucl-password-help"' : "") +
+    '><button type="button" class="entry-password-toggle" data-password-toggle="' +
+    id +
+    '" aria-label="Show ' +
+    label.toLowerCase() +
+    '" aria-pressed="false">' +
+    eyeIcon +
+    "</button></div>" +
+    (requirements
+      ? '<p id="ucl-password-help" class="entry-password-help">Use 12–256 characters. Choose a unique password or passphrase.</p>'
+      : "") +
+    "</div>"
+  );
 }
-export function bindPasswordToggles(root){
- for(const button of root.querySelectorAll("[data-password-toggle]")){
-   button.addEventListener("click",()=>{
-     const input=root.querySelector("#"+button.dataset.passwordToggle);
-     if(!input)return;
-     const show=input.type==="password";
-     input.type=show?"text":"password";
-     button.setAttribute("aria-pressed",String(show));
-     const label=button.getAttribute("aria-label").replace(/^(Show|Hide) /,"");
-     button.setAttribute("aria-label",(show?"Hide ":"Show ")+label);
-   });
- }
+export function bindPasswordToggles(root) {
+  for (const button of root.querySelectorAll("[data-password-toggle]")) {
+    button.addEventListener("click", () => {
+      const input = root.querySelector("#" + button.dataset.passwordToggle);
+      if (!input) return;
+      const show = input.type === "password";
+      input.type = show ? "text" : "password";
+      button.setAttribute("aria-pressed", String(show));
+      const label = button.getAttribute("aria-label").replace(/^(Show|Hide) /, "");
+      button.setAttribute("aria-label", (show ? "Hide " : "Show ") + label);
+    });
+  }
 }
-export function entryView(mode="landing",notice="",directorIntent=false){
- const message=notice?'<div class="entry-message" role="status">'+escapeHtml(notice)+'</div>':"";
- if(mode==="landing")return center('<div class="entry-hero"><div class="entry-eyebrow">'+mark+' <span>THE HOME OF CORNHOLE</span></div><h1>United Cornhole <em>League</em></h1><p class="entry-lead">Discover Tournaments, Follow Competitors and Bring the Game Together. Wherever Bags Are Flying.</p><div class="entry-options"><div class="entry-option"><span class="entry-option-kicker">YOUR PLAYER HUB</span><h2>Player Hub</h2><p>Access your profile, tournaments and performance.</p>'+action("Sign In","entrylogin")+action("Create Account","entryregister","secondary")+'</div><div class="entry-option visitor"><span class="entry-option-kicker">NO ACCOUNT NEEDED</span><h2>Spectator Access</h2><p>Browse tournaments, brackets, scores and player profiles.</p>'+action("Continue as Spectator","entryspectate","ghost-light")+'</div></div><div class="entry-lower"><span>Running an event?</span> '+action("Director Access and Applications","entrydirector","link")+'</div><p class="entry-disclaimer">UCL demonstration website · Event and player records shown are fictional. '+action("Explore Interactive Demo","entrydemo","link")+'</p></div><div class="entry-aside"><div class="entry-pitch-card"><span class="entry-card-kicker">BUILT FOR EVERY LEVEL</span><div class="entry-pitch-line"><strong>LOCAL</strong><span>Community Play</span></div><div class="entry-pitch-line"><strong>STATE</strong><span>Regional Competition</span></div><div class="entry-pitch-line"><strong>NATIONAL</strong><span>The Big Stage</span></div><div class="entry-pitch-foot">One place for players, directors and spectators.</div></div></div>');
- const director=mode==="director",register=mode==="register",forgot=mode==="forgot",recover=mode==="updatepassword";
- const directorForm=directorIntent&&!director&&!recover;
- const heading=director?"Director Access":register?(directorForm?"Create a Director Account":"Create a Player Account"):forgot?"Reset Your Password":recover?"Choose a New Password":directorForm?"Director Sign In":"Sign In to UCL";
- const overline=director?"DIRECTOR ACCESS":register?(directorForm?"DIRECTOR REGISTRATION":"PLAYER REGISTRATION"):forgot?"ACCOUNT RECOVERY":recover?"NEW PASSWORD":directorForm?"DIRECTOR ACCESS":"WELCOME BACK";
- const copy=director?"Apply for a local or state director role.":register?(directorForm?"Create your account and submit your director application.":"Create an account to build your player profile and track your performance."):forgot?"Enter your email address to receive a password reset link.":recover?"Choose a new password for your UCL account.":"";
- const nameFields='<div class="entry-name-grid"><label>First Name<input type="text" name="firstName" required maxlength="39" autocomplete="given-name" placeholder="First Name"></label><label>Last Name<input type="text" name="lastName" required maxlength="40" autocomplete="family-name" placeholder="Last Name"></label></div><div class="entry-name-grid"><label>State<select name="state" required autocomplete="address-level1"><option value="">Select State</option>'+options+'</select></label><label>City<input name="city" required maxlength="100" autocomplete="address-level2" placeholder="City"></label></div>';
- const directorFields=directorForm&&register?'<label>Requested Director Role<select name="requestedRole" required><option value="">Choose Role</option><option value="local">Local Director</option><option value="state">State Director</option></select></label><label>Tournament Experience<textarea name="directorStatement" required minlength="15" maxlength="1200" rows="3" placeholder="Describe Your Experience and Plans"></textarea></label><p class="entry-password-help">Your selected state is the state you are applying to direct. National appointments are managed by league administration.</p>':"";
- const email='<label>Email Address<input type="email" name="email" required maxlength="254" autocomplete="email" placeholder="you@example.com"></label>';
- const loginAction=directorForm?"entrydirectorlogin":"entrylogin", registerAction=directorForm?"entrydirectorregister":"entryregister";
- const guidance=register&&directorForm?'<section class="entry-director-guidance"><h2>After Creating Your Account</h2><ol><li>Confirm your email to submit your application.</li><li>Local roles are reviewed by state directors; state roles by national directors.</li><li>Receive approval before directing league events.</li></ol></section>':"";
- const body=director?'<div class="entry-director-actions">'+action("Sign In","entrydirectorlogin")+action("Create Account to Apply","entrydirectorregister","secondary")+'</div>':
- recover?'<form id="uclUpdatePasswordForm" class="entry-form">'+passwordField({label:"New Password",newPassword:true,requirements:true})+passwordField({name:"confirmPassword",label:"Confirm New Password",newPassword:true})+'<button class="entry-button primary" type="submit">Update Password</button></form>':
- forgot?'<form id="uclResetForm" class="entry-form">'+email+'<button class="entry-button primary" type="submit">Send Reset Link</button></form>':
- '<form id="uclAuthForm" class="entry-form" data-mode="'+(register?"register":"login")+'" data-audience="'+(directorForm?"director":"player")+'">'+(register?nameFields:"")+directorFields+email+passwordField({newPassword:register,requirements:register})+(register?passwordField({name:"confirmPassword",label:"Confirm Password",newPassword:true}):"")+'<button class="entry-button primary" type="submit" id="uclAuthSubmit">'+(register?"Create Account":"Sign In")+'</button></form>';
- const links=director||recover?"":register?action("Already Have an Account? Sign In",loginAction,"link"):forgot?action("Back to Sign In",loginAction,"link"):action("Create an Account",registerAction,"link")+action("Forgot Password?","entryforgot","link");
- return center('<div class="entry-auth-layout"><div class="entry-auth-box">'+compactHeader(overline)+'<h1>'+escapeHtml(heading)+'</h1>'+(copy?'<p class="entry-auth-copy">'+escapeHtml(copy)+'</p>':"")+message+body+guidance+(links?'<div class="entry-auth-links">'+links+'</div>':"")+'<div class="entry-auth-back">'+(directorForm?action("← Back to Director Access","entrydirector","link"):"")+action("← Back to UCL Home","entrywelcome","link")+'</div></div></div>');
+export function entryView(mode = "landing", notice = "", directorIntent = false) {
+  const message = notice
+    ? '<div class="entry-message" role="status">' + escapeHtml(notice) + "</div>"
+    : "";
+  if (mode === "landing")
+    return center(
+      '<div class="entry-hero"><div class="entry-eyebrow">' +
+        mark +
+        ' <span>THE HOME OF CORNHOLE</span></div><h1>United Cornhole <em>League</em></h1><p class="entry-lead">Discover Tournaments, Follow Competitors and Bring the Game Together. Wherever Bags Are Flying.</p><div class="entry-options"><div class="entry-option"><span class="entry-option-kicker">YOUR PLAYER HUB</span><h2>Player Hub</h2><p>Access your profile, tournaments and performance.</p>' +
+        action("Sign In", "entrylogin") +
+        action("Create Account", "entryregister", "secondary") +
+        '</div><div class="entry-option visitor"><span class="entry-option-kicker">NO ACCOUNT NEEDED</span><h2>Spectator Access</h2><p>Browse tournaments, brackets, scores and player profiles.</p>' +
+        action("Continue as Spectator", "entryspectate", "ghost-light") +
+        '</div></div><div class="entry-lower"><span>Running an event?</span> ' +
+        action("Director Access and Applications", "entrydirector", "link") +
+        '</div><p class="entry-disclaimer">UCL demonstration website · Event and player records shown are fictional. ' +
+        action("Explore Interactive Demo", "entrydemo", "link") +
+        '</p></div><div class="entry-aside"><div class="entry-pitch-card"><span class="entry-card-kicker">BUILT FOR EVERY LEVEL</span><div class="entry-pitch-line"><strong>LOCAL</strong><span>Community Play</span></div><div class="entry-pitch-line"><strong>STATE</strong><span>Regional Competition</span></div><div class="entry-pitch-line"><strong>NATIONAL</strong><span>The Big Stage</span></div><div class="entry-pitch-foot">One place for players, directors and spectators.</div></div></div>'
+    );
+  const director = mode === "director",
+    register = mode === "register",
+    forgot = mode === "forgot",
+    recover = mode === "updatepassword";
+  const directorForm = directorIntent && !director && !recover;
+  const heading = director
+    ? "Director Access"
+    : register
+      ? directorForm
+        ? "Create a Director Account"
+        : "Create a Player Account"
+      : forgot
+        ? "Reset Your Password"
+        : recover
+          ? "Choose a New Password"
+          : directorForm
+            ? "Director Sign In"
+            : "Sign In to UCL";
+  const overline = director
+    ? "DIRECTOR ACCESS"
+    : register
+      ? directorForm
+        ? "DIRECTOR REGISTRATION"
+        : "PLAYER REGISTRATION"
+      : forgot
+        ? "ACCOUNT RECOVERY"
+        : recover
+          ? "NEW PASSWORD"
+          : directorForm
+            ? "DIRECTOR ACCESS"
+            : "WELCOME BACK";
+  const copy = director
+    ? "Apply for a local or state director role."
+    : register
+      ? directorForm
+        ? "Create your account and submit your director application."
+        : "Create an account to build your player profile and track your performance."
+      : forgot
+        ? "Enter your email address to receive a password reset link."
+        : recover
+          ? "Choose a new password for your UCL account."
+          : "";
+  const nameFields =
+    '<div class="entry-name-grid"><label>First Name<input type="text" name="firstName" required maxlength="39" autocomplete="given-name" placeholder="First Name"></label><label>Last Name<input type="text" name="lastName" required maxlength="40" autocomplete="family-name" placeholder="Last Name"></label></div><div class="entry-name-grid"><label>State<select name="state" required autocomplete="address-level1"><option value="">Select State</option>' +
+    options +
+    '</select></label><label>City<input name="city" required maxlength="100" autocomplete="address-level2" placeholder="City"></label></div>';
+  const directorFields =
+    directorForm && register
+      ? '<label>Requested Director Role<select name="requestedRole" required><option value="">Choose Role</option><option value="local">Local Director</option><option value="state">State Director</option></select></label><label>Tournament Experience<textarea name="directorStatement" required minlength="15" maxlength="1200" rows="3" placeholder="Describe Your Experience and Plans"></textarea></label><p class="entry-password-help">Your selected state is the state you are applying to direct. National appointments are managed by league administration.</p>'
+      : "";
+  const email =
+    '<label>Email Address<input type="email" name="email" required maxlength="254" autocomplete="email" placeholder="you@example.com"></label>';
+  const loginAction = directorForm ? "entrydirectorlogin" : "entrylogin",
+    registerAction = directorForm ? "entrydirectorregister" : "entryregister";
+  const guidance =
+    register && directorForm
+      ? '<section class="entry-director-guidance"><h2>After Creating Your Account</h2><ol><li>Confirm your email to submit your application.</li><li>Local roles are reviewed by state directors; state roles by national directors.</li><li>Receive approval before directing league events.</li></ol></section>'
+      : "";
+  const body = director
+    ? '<div class="entry-director-actions">' +
+      action("Sign In", "entrydirectorlogin") +
+      action("Create Account to Apply", "entrydirectorregister", "secondary") +
+      "</div>"
+    : recover
+      ? '<form id="uclUpdatePasswordForm" class="entry-form">' +
+        passwordField({ label: "New Password", newPassword: true, requirements: true }) +
+        passwordField({
+          name: "confirmPassword",
+          label: "Confirm New Password",
+          newPassword: true,
+        }) +
+        '<button class="entry-button primary" type="submit">Update Password</button></form>'
+      : forgot
+        ? '<form id="uclResetForm" class="entry-form">' +
+          email +
+          '<button class="entry-button primary" type="submit">Send Reset Link</button></form>'
+        : '<form id="uclAuthForm" class="entry-form" data-mode="' +
+          (register ? "register" : "login") +
+          '" data-audience="' +
+          (directorForm ? "director" : "player") +
+          '">' +
+          (register ? nameFields : "") +
+          directorFields +
+          email +
+          passwordField({ newPassword: register, requirements: register }) +
+          (register
+            ? passwordField({
+                name: "confirmPassword",
+                label: "Confirm Password",
+                newPassword: true,
+              })
+            : "") +
+          '<button class="entry-button primary" type="submit" id="uclAuthSubmit">' +
+          (register ? "Create Account" : "Sign In") +
+          "</button></form>";
+  const links =
+    director || recover
+      ? ""
+      : register
+        ? action("Already Have an Account? Sign In", loginAction, "link")
+        : forgot
+          ? action("Back to Sign In", loginAction, "link")
+          : action("Create an Account", registerAction, "link") +
+            action("Forgot Password?", "entryforgot", "link");
+  return center(
+    '<div class="entry-auth-layout"><div class="entry-auth-box">' +
+      compactHeader(overline) +
+      "<h1>" +
+      escapeHtml(heading) +
+      "</h1>" +
+      (copy ? '<p class="entry-auth-copy">' + escapeHtml(copy) + "</p>" : "") +
+      message +
+      body +
+      guidance +
+      (links ? '<div class="entry-auth-links">' + links + "</div>" : "") +
+      '<div class="entry-auth-back">' +
+      (directorForm ? action("← Back to Director Access", "entrydirector", "link") : "") +
+      action("← Back to UCL Home", "entrywelcome", "link") +
+      "</div></div></div>"
+  );
 }
-export function leagueEventDraftView(workspace){
- if(!workspace)return "";
- const {organizations=[],stateCodes=[],drafts=[],error=""}=workspace;
- const heading='<section class="panel entry-account-panel entry-league-drafts"><h2>Manage League Events</h2><p>Save private event drafts in UCL staging. Drafts are not published and do not yet support registration, brackets or live scoring.</p>';
- if(error)return heading+'<p role="alert" class="entry-message">'+escapeHtml(error)+'</p>'+action("Refresh Account","entryrefresh","secondary")+'</section>';
- if(!organizations.length||!stateCodes.length)return heading+'<p class="entry-empty">An active organization owner or director membership and a valid league appointment are both required to create events. Contact UCL administration to finish access setup.</p>'+action("Refresh Account","entryrefresh","secondary")+'</section>';
- const orgOptions=organizations.map(o=>'<option value="'+escapeHtml(o.id)+'">'+escapeHtml(o.name)+'</option>').join("");
- const stateOptions=STATES.filter(([code])=>stateCodes.includes(code)).map(([code,label])=>'<option value="'+code+'">'+label+'</option>').join("");
- const rows=drafts.map(d=>'<article class="entry-application-item"><div><strong>'+escapeHtml(d.name)+'</strong><small>'+escapeHtml([d.venue,d.city,d.state].filter(Boolean).join(" · "))+'</small><small>'+escapeHtml(new Date(d.starts_at).toLocaleString())+'</small></div><span class="entry-pill">Draft</span></article>').join("");
- return heading+'<div class="entry-workspace-grid"><div><h3>Create an Event Draft</h3><form id="uclEventDraftForm" class="entry-form"><label>Organization<select name="organizationId" required><option value="">Choose organization</option>'+orgOptions+'</select></label><label>Event name<input name="name" required minlength="2" maxlength="120" placeholder="Saturday Cornhole"></label><label>Venue<input name="venue" required maxlength="160"></label><label>City<input name="city" required maxlength="100"></label><label>State<select name="stateCode" required><option value="">Choose state</option>'+stateOptions+'</select></label><label>Start date and time (device local time)<input type="datetime-local" name="startsAt" required></label><p id="uclEventDraftStatus" role="status" class="entry-empty"></p><button type="submit" class="entry-button primary">Save Event Draft</button></form></div><div><h3>Saved Drafts</h3>'+(rows||'<p class="entry-empty">No drafts in your authorized organizations and states yet.</p>')+action("Refresh Account","entryrefresh","secondary")+'</div></div></section>';
+export function leagueEventDraftView(workspace) {
+  if (!workspace) return "";
+  const { organizations = [], stateCodes = [], drafts = [], error = "" } = workspace;
+  const heading =
+    '<section class="panel entry-account-panel entry-league-drafts"><h2>Manage League Events</h2><p>Save private event drafts in UCL staging. Drafts are not published and do not yet support registration, brackets or live scoring.</p>';
+  if (error)
+    return (
+      heading +
+      '<p role="alert" class="entry-message">' +
+      escapeHtml(error) +
+      "</p>" +
+      action("Refresh Account", "entryrefresh", "secondary") +
+      "</section>"
+    );
+  if (!organizations.length || !stateCodes.length)
+    return (
+      heading +
+      '<p class="entry-empty">An active organization owner or director membership and a valid league appointment are both required to create events. Contact UCL administration to finish access setup.</p>' +
+      action("Refresh Account", "entryrefresh", "secondary") +
+      "</section>"
+    );
+  const orgOptions = organizations
+    .map((o) => '<option value="' + escapeHtml(o.id) + '">' + escapeHtml(o.name) + "</option>")
+    .join("");
+  const stateOptions = STATES.filter(([code]) => stateCodes.includes(code))
+    .map(([code, label]) => '<option value="' + code + '">' + label + "</option>")
+    .join("");
+  const rows = drafts
+    .map(
+      (d) =>
+        '<article class="entry-application-item"><div><strong>' +
+        escapeHtml(d.name) +
+        "</strong><small>" +
+        escapeHtml([d.venue, d.city, d.state].filter(Boolean).join(" · ")) +
+        "</small><small>" +
+        escapeHtml(new Date(d.starts_at).toLocaleString()) +
+        '</small></div><span class="entry-pill">Draft</span></article>'
+    )
+    .join("");
+  return (
+    heading +
+    '<div class="entry-workspace-grid"><div><h3>Create an Event Draft</h3><form id="uclEventDraftForm" class="entry-form"><label>Organization<select name="organizationId" required><option value="">Choose organization</option>' +
+    orgOptions +
+    '</select></label><label>Event name<input name="name" required minlength="2" maxlength="120" placeholder="Saturday Cornhole"></label><label>Venue<input name="venue" required maxlength="160"></label><label>City<input name="city" required maxlength="100"></label><label>State<select name="stateCode" required><option value="">Choose state</option>' +
+    stateOptions +
+    '</select></label><label>Start date and time (device local time)<input type="datetime-local" name="startsAt" required></label><p id="uclEventDraftStatus" role="status" class="entry-empty"></p><button type="submit" class="entry-button primary">Save Event Draft</button></form></div><div><h3>Saved Drafts</h3>' +
+    (rows ||
+      '<p class="entry-empty">No drafts in your authorized organizations and states yet.</p>') +
+    action("Refresh Account", "entryrefresh", "secondary") +
+    "</div></div></section>"
+  );
 }
-export function accountView({profile,roles=[],applications=[],message="",loading=false,draftWorkspace=null}={}){
- const name=escapeHtml(profile?.display_name||"UCL Member");
- const allRoles=roles.map(x=>'<span class="entry-role-chip">'+escapeHtml(x.role)+(x.state_code?" · "+escapeHtml(x.state_code):"")+'</span>').join("");
- const myApps=applications.filter(x=>x.mine).slice(0,15);
- const queue=applications.filter(x=>!x.mine&&x.status==="pending").slice(0,35);
- const appLine=x=>'<article class="entry-application-item"><div><strong>'+escapeHtml(x.requested_role==="state"?"State Director":"Local Director")+' · '+escapeHtml(x.state_code)+'</strong><small>Submitted '+escapeHtml(new Date(x.created_at).toLocaleDateString())+'</small></div><span class="entry-pill">'+escapeHtml(x.status)+'</span></article>';
- return '<div class="entry-workspace"><div class="entry-workspace-head"><span class="entry-option-kicker">YOUR ACCOUNT</span><h1>Welcome, '+name+'.</h1><p>This is your authenticated staging account. Tournament previews are fictional and are not linked to your real game statistics yet.</p>'+(message?'<div role="status" class="entry-message">'+escapeHtml(message)+'</div>':"")+'</div><div class="entry-workspace-grid"><section class="panel entry-account-panel"><h2>Account status</h2><p>Account connected to UCL staging.</p><div class="entry-account-role">'+(allRoles||'<span class="entry-role-chip">Player · No director privileges</span>')+'</div>'+action("Favorites","page:favorites","secondary")+action("My Statistics","entrymystats")+action("Browse Tournaments","page:events","secondary")+action("Find Players","page:players","secondary")+action("Equipment","page:equipmentbags","secondary")+action("Apply to Direct","entryapply","secondary")+action("Sign Out","entrysignout","link")+action("UCL Home","entrywelcome","link")+'</section><section class="panel entry-account-panel"><h2>My Director Applications</h2><p>Applications do not grant tournament-management privileges until approved.</p>'+(myApps.length?myApps.map(appLine).join(""):'<p class="entry-empty">You have no director applications yet.</p>')+'</section></div>'+leagueEventDraftView(draftWorkspace)+(queue.length?'<section class="panel entry-account-panel"><h2>Director Approval Queue</h2><p>Only authorized state or national directors can approve applications for their jurisdiction.</p>'+queue.map(x=>'<div class="entry-application-item"><div><strong>'+escapeHtml(x.requested_role==="state"?"State Director":"Local Director")+' · '+escapeHtml(x.state_code)+'</strong><small>'+escapeHtml(x.statement)+'</small><small>Application ID: '+escapeHtml(x.id)+'</small>'+([x.business_name,x.venue_address,x.venue_city,x.venue_postal_code].some(Boolean)?'<small>'+escapeHtml([x.business_name,x.venue_address,x.venue_city,x.venue_postal_code].filter(Boolean).join(" · "))+'</small>':"")+'</div><div class="entry-inline-actions">'+action("Approve","entryreview:'+x.id+':approved","secondary")+action("Reject","entryreview:'+x.id+':rejected","secondary")+'</div></div>').join("")+'</section>':"")+ (loading?'<p>Refreshing account…</p>':"")+'</div>';
+export function accountView({
+  profile,
+  roles = [],
+  applications = [],
+  message = "",
+  loading = false,
+  draftWorkspace = null,
+} = {}) {
+  const name = escapeHtml(profile?.display_name || "UCL Member");
+  const allRoles = roles
+    .map(
+      (x) =>
+        '<span class="entry-role-chip">' +
+        escapeHtml(x.role) +
+        (x.state_code ? " · " + escapeHtml(x.state_code) : "") +
+        "</span>"
+    )
+    .join("");
+  const myApps = applications.filter((x) => x.mine).slice(0, 15);
+  const queue = applications.filter((x) => !x.mine && x.status === "pending").slice(0, 35);
+  const appLine = (x) =>
+    '<article class="entry-application-item"><div><strong>' +
+    escapeHtml(x.requested_role === "state" ? "State Director" : "Local Director") +
+    " · " +
+    escapeHtml(x.state_code) +
+    "</strong><small>Submitted " +
+    escapeHtml(new Date(x.created_at).toLocaleDateString()) +
+    '</small></div><span class="entry-pill">' +
+    escapeHtml(x.status) +
+    "</span></article>";
+  return (
+    '<div class="entry-workspace"><div class="entry-workspace-head"><span class="entry-option-kicker">YOUR ACCOUNT</span><h1>Welcome, ' +
+    name +
+    ".</h1><p>This is your authenticated staging account. Tournament previews are fictional and are not linked to your real game statistics yet.</p>" +
+    (message ? '<div role="status" class="entry-message">' + escapeHtml(message) + "</div>" : "") +
+    '</div><div class="entry-workspace-grid"><section class="panel entry-account-panel"><h2>Account status</h2><p>Account connected to UCL staging.</p><div class="entry-account-role">' +
+    (allRoles || '<span class="entry-role-chip">Player · No director privileges</span>') +
+    "</div>" +
+    action("Favorites", "page:favorites", "secondary") +
+    action("My Statistics", "entrymystats") +
+    action("Browse Tournaments", "page:events", "secondary") +
+    action("Find Players", "page:players", "secondary") +
+    action("Equipment", "page:equipmentbags", "secondary") +
+    action("Apply to Direct", "entryapply", "secondary") +
+    action("Sign Out", "entrysignout", "link") +
+    action("UCL Home", "entrywelcome", "link") +
+    '</section><section class="panel entry-account-panel"><h2>My Director Applications</h2><p>Applications do not grant tournament-management privileges until approved.</p>' +
+    (myApps.length
+      ? myApps.map(appLine).join("")
+      : '<p class="entry-empty">You have no director applications yet.</p>') +
+    "</section></div>" +
+    leagueEventDraftView(draftWorkspace) +
+    (queue.length
+      ? '<section class="panel entry-account-panel"><h2>Director Approval Queue</h2><p>Only authorized state or national directors can approve applications for their jurisdiction.</p>' +
+        queue
+          .map(
+            (x) =>
+              '<div class="entry-application-item"><div><strong>' +
+              escapeHtml(x.requested_role === "state" ? "State Director" : "Local Director") +
+              " · " +
+              escapeHtml(x.state_code) +
+              "</strong><small>" +
+              escapeHtml(x.statement) +
+              "</small><small>Application ID: " +
+              escapeHtml(x.id) +
+              "</small>" +
+              ([x.business_name, x.venue_address, x.venue_city, x.venue_postal_code].some(Boolean)
+                ? "<small>" +
+                  escapeHtml(
+                    [x.business_name, x.venue_address, x.venue_city, x.venue_postal_code]
+                      .filter(Boolean)
+                      .join(" · ")
+                  ) +
+                  "</small>"
+                : "") +
+              '</div><div class="entry-inline-actions">' +
+              action("Approve", "entryreview:'+x.id+':approved", "secondary") +
+              action("Reject", "entryreview:'+x.id+':rejected", "secondary") +
+              "</div></div>"
+          )
+          .join("") +
+        "</section>"
+      : "") +
+    (loading ? "<p>Refreshing account…</p>" : "") +
+    "</div>"
+  );
 }
-export function directorApplicationView(message="",roles=[]){
- const rolesLabel=roles.length?'<p class="entry-message">Current roles: '+escapeHtml(roles.map(x=>x.role+(x.state_code?" ("+x.state_code+")":"")).join(", "))+'</p>':"";
- return '<section class="entry-apply-page panel"><span class="entry-option-kicker">DIRECTOR APPLICATION</span><h1>Apply to lead.</h1><p>Local director applications go to the state director for approval. State director applications go to national directors. National director appointments are made by trusted league administration.</p>'+rolesLabel+(message?'<p class="entry-message" role="status">'+escapeHtml(message)+'</p>':"")+'<form id="uclDirectorApplyForm" class="entry-form"><label>Requested position<select name="requestedRole" required><option value="local">Local Director</option><option value="state">State Director</option></select></label><label>State<select name="stateCode" required><option value="">Choose a state</option>'+options+'</select></label><h2>Business or Venue Details</h2><p class="small">Optional if you do not yet have a venue. These details are visible only to you and authorized application reviewers. Use a business or venue address, not a home address.</p><label>Business or Venue Name<input name="businessName" maxlength="160" autocomplete="organization"></label><label>Venue Street Address<input name="venueAddress" maxlength="200" autocomplete="street-address"></label><div class="entry-name-grid"><label>Venue City<input name="venueCity" maxlength="100" autocomplete="address-level2"></label><label>ZIP Code<input name="venuePostal" maxlength="20" autocomplete="postal-code"></label></div><label>Tell us about your tournament experience<textarea name="statement" rows="5" required minlength="15" maxlength="1200" placeholder="Where you would like to host events, your experience and why you want to direct."></textarea></label><p class="small">Your application remains pending until an authorized director reviews it. This is not automatic authorization.</p><button class="entry-button primary" type="submit">Submit Application</button></form><div class="entry-auth-back">'+action("← Return to Account","page:account","link")+'</div></section>';
+export function directorApplicationView(message = "", roles = []) {
+  const rolesLabel = roles.length
+    ? '<p class="entry-message">Current roles: ' +
+      escapeHtml(
+        roles.map((x) => x.role + (x.state_code ? " (" + x.state_code + ")" : "")).join(", ")
+      ) +
+      "</p>"
+    : "";
+  return (
+    '<section class="entry-apply-page panel"><span class="entry-option-kicker">DIRECTOR APPLICATION</span><h1>Apply to lead.</h1><p>Local director applications go to the state director for approval. State director applications go to national directors. National director appointments are made by trusted league administration.</p>' +
+    rolesLabel +
+    (message ? '<p class="entry-message" role="status">' + escapeHtml(message) + "</p>" : "") +
+    '<form id="uclDirectorApplyForm" class="entry-form"><label>Requested position<select name="requestedRole" required><option value="local">Local Director</option><option value="state">State Director</option></select></label><label>State<select name="stateCode" required><option value="">Choose a state</option>' +
+    options +
+    '</select></label><h2>Business or Venue Details</h2><p class="small">Optional if you do not yet have a venue. These details are visible only to you and authorized application reviewers. Use a business or venue address, not a home address.</p><label>Business or Venue Name<input name="businessName" maxlength="160" autocomplete="organization"></label><label>Venue Street Address<input name="venueAddress" maxlength="200" autocomplete="street-address"></label><div class="entry-name-grid"><label>Venue City<input name="venueCity" maxlength="100" autocomplete="address-level2"></label><label>ZIP Code<input name="venuePostal" maxlength="20" autocomplete="postal-code"></label></div><label>Tell us about your tournament experience<textarea name="statement" rows="5" required minlength="15" maxlength="1200" placeholder="Where you would like to host events, your experience and why you want to direct."></textarea></label><p class="small">Your application remains pending until an authorized director reviews it. This is not automatic authorization.</p><button class="entry-button primary" type="submit">Submit Application</button></form><div class="entry-auth-back">' +
+    action("← Return to Account", "page:account", "link") +
+    "</div></section>"
+  );
 }
-export function publicNotice(authenticated=false){
- return '<footer class="public-preview-note public-demo-footer" role="note">Demonstration Data · Event and Player Records Are Fictional.</footer>';
+export function publicNotice(authenticated = false) {
+  return '<footer class="public-preview-note public-demo-footer" role="note">Demonstration Data · Event and Player Records Are Fictional.</footer>';
 }
-export const PUBLIC_PAGES=new Set(["spectatorhome","events","eventgroup","event","players","publicplayer","publicplayerhistory","leaderboard","match","equipmentbags","equipmentboards","favorites"]);
-export const PUBLIC_ACTIONS=new Set(["entryaccount","page","eventgroup","eventgroupscores","spectatorfilter","spectatortab","spectatorplayerpage","spectatoreventpage","leaderboardmore","statsformat","statschoose","statszoom","historyreset","statsreset","statsgrouppage","statsopponent","statsdrill","statsprofile","statsback","savefavorite","favoritefilter","favoriteretry","playerhistory","playerhistorypage","leaderboardmetric","equipmentcompany","eventgrouptab","playerstab","playerdetail","leaderboardformat","leaderboardclear","directorypage","directorystatus","directoryadvanced","directoryclear","sort","event","follow","zoom","scorefilter","tournamenttab","match","player","path","bracket","clear"]);
+export const PUBLIC_PAGES = new Set([
+  "spectatorhome",
+  "events",
+  "eventgroup",
+  "event",
+  "players",
+  "publicplayer",
+  "publicplayerhistory",
+  "leaderboard",
+  "match",
+  "equipmentbags",
+  "equipmentboards",
+  "favorites",
+]);
+export const PUBLIC_ACTIONS = new Set([
+  "entryaccount",
+  "page",
+  "eventgroup",
+  "eventgroupscores",
+  "spectatorfilter",
+  "spectatortab",
+  "spectatorplayerpage",
+  "spectatoreventpage",
+  "leaderboardmore",
+  "statsformat",
+  "statschoose",
+  "statszoom",
+  "historyreset",
+  "statsreset",
+  "statsgrouppage",
+  "statsopponent",
+  "statsdrill",
+  "statsprofile",
+  "statsback",
+  "savefavorite",
+  "favoritefilter",
+  "favoriteretry",
+  "playerhistory",
+  "playerhistorypage",
+  "leaderboardmetric",
+  "equipmentcompany",
+  "eventgrouptab",
+  "playerstab",
+  "playerdetail",
+  "leaderboardformat",
+  "leaderboardclear",
+  "directorypage",
+  "directorystatus",
+  "directoryadvanced",
+  "directoryclear",
+  "sort",
+  "event",
+  "follow",
+  "zoom",
+  "scorefilter",
+  "tournamenttab",
+  "match",
+  "player",
+  "path",
+  "bracket",
+  "clear",
+]);
 
-
-
-export function directorPendingView({applications=[],message=""}={}){
- const mine=applications.filter(x=>x.mine),request=mine[0],status=request?.status||"pending";
- const heading=status==="rejected"?"Director Application Not Approved":status==="approved"?"Director Access Unavailable":"Director Approval Pending";
- const explanation=status==="rejected"?"Your application was not approved. Contact league administration if you have questions.":status==="approved"?"Your appointment is not currently active. Contact league administration for assistance.":"Your director access is awaiting review. You will be able to manage events once an authorized director approves your application.";
- const details=request?'<dl class="pending-details"><div><dt>Requested Role</dt><dd>'+escapeHtml(request.requested_role==="state"?"State Director":"Local Director")+'</dd></div><div><dt>State</dt><dd>'+escapeHtml(request.state_code)+'</dd></div><div><dt>Status</dt><dd>'+escapeHtml(status[0].toUpperCase()+status.slice(1))+'</dd></div><div><dt>Application Reference</dt><dd class="application-reference">'+escapeHtml(request.id)+'</dd></div></dl>':'<p class="entry-message">No application reference is available yet. Confirm your email, then refresh this page.</p>';
- return center('<div class="entry-auth-layout"><div class="entry-auth-box director-pending">'+compactHeader("DIRECTOR ACCESS")+'<h1>'+heading+'</h1><p class="entry-auth-copy">'+explanation+'</p>'+details+(message?'<p class="entry-message" role="status">'+escapeHtml(message)+'</p>':"")+'<p class="entry-password-help">Use your application reference when contacting UCL administration.</p><div class="entry-director-actions">'+action("Refresh Status","entryrefresh","primary")+action("Sign Out","entrysignout","secondary")+'</div></div></div>');
+export function directorPendingView({ applications = [], message = "" } = {}) {
+  const mine = applications.filter((x) => x.mine),
+    request = mine[0],
+    status = request?.status || "pending";
+  const heading =
+    status === "rejected"
+      ? "Director Application Not Approved"
+      : status === "approved"
+        ? "Director Access Unavailable"
+        : "Director Approval Pending";
+  const explanation =
+    status === "rejected"
+      ? "Your application was not approved. Contact league administration if you have questions."
+      : status === "approved"
+        ? "Your appointment is not currently active. Contact league administration for assistance."
+        : "Your director access is awaiting review. You will be able to manage events once an authorized director approves your application.";
+  const details = request
+    ? '<dl class="pending-details"><div><dt>Requested Role</dt><dd>' +
+      escapeHtml(request.requested_role === "state" ? "State Director" : "Local Director") +
+      "</dd></div><div><dt>State</dt><dd>" +
+      escapeHtml(request.state_code) +
+      "</dd></div><div><dt>Status</dt><dd>" +
+      escapeHtml(status[0].toUpperCase() + status.slice(1)) +
+      '</dd></div><div><dt>Application Reference</dt><dd class="application-reference">' +
+      escapeHtml(request.id) +
+      "</dd></div></dl>"
+    : '<p class="entry-message">No application reference is available yet. Confirm your email, then refresh this page.</p>';
+  return center(
+    '<div class="entry-auth-layout"><div class="entry-auth-box director-pending">' +
+      compactHeader("DIRECTOR ACCESS") +
+      "<h1>" +
+      heading +
+      '</h1><p class="entry-auth-copy">' +
+      explanation +
+      "</p>" +
+      details +
+      (message ? '<p class="entry-message" role="status">' + escapeHtml(message) + "</p>" : "") +
+      '<p class="entry-password-help">Use your application reference when contacting UCL administration.</p><div class="entry-director-actions">' +
+      action("Refresh Status", "entryrefresh", "primary") +
+      action("Sign Out", "entrysignout", "secondary") +
+      "</div></div></div>"
+  );
 }

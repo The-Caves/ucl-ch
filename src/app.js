@@ -1,748 +1,5285 @@
-import {BRAND} from "./brand.js";
-import {readFavorites,isFavorite,toggleFavorite,favoriteButton,renderFavorites,createAccountFavorites} from "./favorites.js";
-import {playerAnalytics,renderAnalytics,progressionWindow,monthShift} from "./public-player-analytics.js";
-import {formatLeagueDate} from "./public-discovery-utils.js";
-import {bracketLayout} from "./bracket-layout.js";
-import {entryView,accountView,directorApplicationView,directorPendingView,publicNotice,bindPasswordToggles,PUBLIC_PAGES,PUBLIC_ACTIONS} from "./entry-views.js";
-import {getUclAuth} from "./ucl-auth-client.js";
-import {spectatorHome,spectatorEvents,publicHeaderNav,equipmentMenu} from "./spectator-views.js";
-import {renderBags,renderCompany,renderBoards,equipmentCompanies} from "./equipment-catalog.js";
-import {loadLeagueEventDrafts,createLeagueEventDraft} from "./league-event-service.js";
-import {seedDemoSeason,DEMO_VERSION} from "./demo.js";
-import {scorecard,addScorecardRound} from "./scorecard.js";
-import {addRound,summarizeRounds,exportRoundsCSV} from "./scoring.js";
-import {makeBracket,makeDoubleElimination,recordResult,rating,nextMatch,winner,loser,numberedMatches,schedulingQueue,assignNextBoard} from "./engine.js";
-import {seedTournamentHistory,DEMO_HISTORY_TIERS} from "./season-history.js";
-import {matchesTournamentSearch} from "./tournament-search.js";
-import {BASE_PLAYERS,searchableRoster,buildLeaderboard,leaderboardLocations,leaderboardCities,filterLeaderboard,rankLeaderboardMetric} from "./leaderboard.js";
-import {renderLeaderboardTeaser,renderLeaderboardDirectory,renderPublicPlayer} from "./leaderboard-view.js";
-import {initializeEventHierarchy,childTournaments,parentForTournament,matchesForParent,eventStatus,playerEventSummaries,createDirectorEvent,addDirectorTournament} from "./event-hierarchy.js";
-import {renderPlayersHome,renderPublicPlayerSearch,renderDeepPlayer,renderPlayerHistory,renderEventDirectory,renderEventOverview,renderEventScores} from "./hub-views.js";
-import {initializeBoardFloor,boardStations,boardMatch,assignNextMatch,addStation,releaseBoard,submitStationRound} from "./board-control.js";
-import {renderBoardCommand,renderBoardTablet} from "./board-views.js";
-import {BOARD_BATTERY_KEY,readBoardBattery,startBoardBatteryReporter} from "./board-battery.js";
-import {directorCorrectMatch} from "./director-corrections.js";
-import {renderDirectorCorrectionPage} from "./director-correction-views.js";
-import {toggleTournamentHold,toggleMatchHold,flexBoard} from "./director-operations.js";
-import {createConfiguredTournament,setEventDoorFee,markDoorPaid,addSignup,setEntryPaid,addFixedTeam,setPlayerSeedMetrics,launchTournament,advanceSwapToBracket,rounderStandings,SOLO_PARTNER_ID} from "./tournament-formats.js";
-import {renderTournamentStudio,renderBoardFlex} from "./director-epic-views.js";
-import {includesPlayer,sameTeam,teamKey,participated,playerStats,doublesRatings} from "./player-statistics.js";
-let tournamentDirectoryPage=0,tournamentDirectoryQuery="",tournamentDirectoryStatus="all",tournamentDirectorySort="featured",tournamentDirectoryAdvanced=false,tournamentDirectoryDate="",tournamentDirectoryCity="",tournamentDirectoryLimit=10,practiceDialog=null;let myTournamentFilter="active",myTournamentSearch="",matchHistorySearch="",tournamentSort="ppr",tournamentSortDir="desc",statsFormat="singles",practice=null,practiceEntry=null,practiceFilter="active",practiceStatsFormat="all",practicePage=0,practiceDetailId=null,practiceHistory=JSON.parse(localStorage.getItem("ucl-practice-v1")||"[]");const players=BASE_PLAYERS.map(p=>({...p}));
-const defaults=[{id:"queen",name:"Queen City Open",venue:"The Toss House",city:"Charlotte, NC",status:"Live",format:"Double elimination",ids:[1,8,4,5,2,3,6,7]},{id:"classic",name:"Carolina Fall Classic",venue:"Triangle Bag Co.",city:"Raleigh, NC",status:"Upcoming",format:"Double elimination",ids:[1,2,3,4,5,6,7,8]}];
-const key="ch-v4";let cached;try{cached=JSON.parse(localStorage.getItem(key))}catch{}let state=cached?.events&&cached?.matches?cached:{events:defaults,matches:defaults.flatMap(e=>makeDoubleElimination(e.ids,e.id)),favorites:["queen"],director:false,logs:[]};state.scorecards??=[];state.rounds??=[];if(state.demoVersion!==DEMO_VERSION){const demo=seedDemoSeason();state.events=state.events.filter(e=>!e.id.startsWith("demo-")).concat(demo.events);state.matches=state.matches.filter(m=>!m.eventId.startsWith("demo-")).concat(demo.matches);state.scorecards=state.scorecards.filter(r=>!r.matchId.startsWith("demo-")).concat(demo.scorecards);state.favorites=[...new Set([...state.favorites,...demo.events.map(e=>e.id)])];state.demoVersion=DEMO_VERSION;localStorage.setItem(key,JSON.stringify(state));}state.logs??=[];state.events.forEach(e=>{if(e.status==="Upcoming"&&!e.registeredIds)e.registeredIds=e.fictional?e.ids.filter(id=>id!==1):[...e.ids]});/* Stable fictional scheduled match for dashboard and spectator testing. */if(!state.events.some(e=>e.id==="demo-live-preview")){state.events.push({id:"demo-live-preview",name:"UCL Test Tournament",venue:"Practice Tournament Board",city:"Raleigh, NC",status:"Live",format:"Singles",ids:[1,2],fictional:true});}if(!state.matches.some(m=>m.id==="demo-live-preview-W1-0")){state.matches.push({id:"demo-live-preview-W1-0",eventId:"demo-live-preview",side:"W",round:1,slot:0,matchNumber:1,a:1,b:2,status:"Scheduled",scoreA:0,scoreB:0,court:3});}if(!state.favorites.includes("demo-live-preview"))state.favorites.push("demo-live-preview");localStorage.setItem(key,JSON.stringify(state));const scenarioVersion=6;
-if(state.scenarioVersion!==scenarioVersion){
- const old=new Set(state.events.filter(e=>e.fictional||e.id.startsWith("demo-")||["queen","classic"].includes(e.id)).map(e=>e.id));
- state.events=state.events.filter(e=>!old.has(e.id));state.matches=state.matches.filter(m=>!old.has(m.eventId));state.scorecards=state.scorecards.filter(x=>!old.has(x.matchId));
- const singles={id:"ucl-singles-live",name:"UCL Singles Showcase",venue:"Triangle Bag Co.",city:"Raleigh, NC",status:"Active",format:"Singles",ids:[1,2,3,4],fictional:true};
- const doubles={id:"ucl-doubles-live",name:"UCL Doubles Showcase",venue:"The Toss House",city:"Charlotte, NC",status:"Active",format:"Doubles",ids:[[1,3],[2,4],[5,6],[7,8]],fictional:true};
- const upcoming={id:"ucl-winter-upcoming",name:"UCL Winter Open",venue:"Carolina Cornhole Hall",city:"Raleigh, NC",date:"2026-12-12",status:"Upcoming",format:"Singles",ids:[1,2,3,4,5,6,7,8],registeredIds:[2,3,4],fictional:true};
- const sm=makeDoubleElimination(singles.ids,singles.id),dm=makeDoubleElimination(doubles.ids,doubles.id);
- const a=sm[0],b=dm[0];a.status="In Progress";a.court=2;b.status="In Progress";b.court=5;
- const rounds=[[2,1,1,2],[1,2,2,0],[2,0,1,1]];
- for(const [m,values] of [[a,rounds],[b,[[1,2,2,0],[2,1,1,2],[1,1,1,0]]]])values.forEach(([aIn,aOn,bIn,bOn],i)=>state.scorecards.push({id:m.id+"-r"+i,matchId:m.id,a:m.a,b:m.b,aIn,aOn,bIn,bOn}));
- state.events.push(singles,doubles,upcoming);state.matches.push(...sm,...dm);state.favorites=[...new Set([...(state.favorites||[]).filter(id=>!old.has(id)),singles.id,doubles.id,upcoming.id])];const history=seedTournamentHistory();state.events.push(...history.events);state.matches.push(...history.matches);state.scorecards.push(...history.scorecards);state.scenarioVersion=scenarioVersion;localStorage.setItem(key,JSON.stringify(state));
+import { CSR_LABEL, OPPR_LABEL } from "./metric-labels.js";
+import { BRAND } from "./brand.js";
+import {
+  readFavorites,
+  isFavorite,
+  toggleFavorite,
+  favoriteButton,
+  renderFavorites,
+  createAccountFavorites,
+} from "./favorites.js";
+import {
+  playerAnalytics,
+  renderAnalytics,
+  progressionWindow,
+  monthShift,
+} from "./public-player-analytics.js";
+import { formatLeagueDate } from "./public-discovery-utils.js";
+import { bracketLayout } from "./bracket-layout.js";
+import {
+  entryView,
+  accountView,
+  directorApplicationView,
+  directorPendingView,
+  publicNotice,
+  bindPasswordToggles,
+  PUBLIC_PAGES,
+  PUBLIC_ACTIONS,
+} from "./entry-views.js";
+import { getUclAuth } from "./ucl-auth-client.js";
+import {
+  spectatorHome,
+  spectatorEvents,
+  publicHeaderNav,
+  equipmentMenu,
+} from "./spectator-views.js";
+import {
+  renderBags,
+  renderCompany,
+  renderBoards,
+  equipmentCompanies,
+} from "./equipment-catalog.js";
+import { loadLeagueEventDrafts, createLeagueEventDraft } from "./league-event-service.js";
+import { seedDemoSeason, DEMO_VERSION } from "./demo.js";
+import { scorecard, addScorecardRound } from "./scorecard.js";
+import { addRound, summarizeRounds, exportRoundsCSV } from "./scoring.js";
+import {
+  makeBracket,
+  makeDoubleElimination,
+  recordResult,
+  rating,
+  nextMatch,
+  winner,
+  loser,
+  numberedMatches,
+  schedulingQueue,
+  assignNextBoard,
+} from "./engine.js";
+import { seedTournamentHistory, DEMO_HISTORY_TIERS } from "./season-history.js";
+import { matchesTournamentSearch } from "./tournament-search.js";
+import {
+  BASE_PLAYERS,
+  searchableRoster,
+  buildLeaderboard,
+  leaderboardLocations,
+  leaderboardCities,
+  filterLeaderboard,
+  rankLeaderboardMetric,
+} from "./leaderboard.js";
+import {
+  renderLeaderboardTeaser,
+  renderLeaderboardDirectory,
+  renderPublicPlayer,
+} from "./leaderboard-view.js";
+import {
+  initializeEventHierarchy,
+  childTournaments,
+  parentForTournament,
+  matchesForParent,
+  eventStatus,
+  playerEventSummaries,
+  createDirectorEvent,
+  addDirectorTournament,
+} from "./event-hierarchy.js";
+import {
+  renderPlayersHome,
+  renderPublicPlayerSearch,
+  renderDeepPlayer,
+  renderPlayerHistory,
+  renderEventDirectory,
+  renderEventOverview,
+  renderEventScores,
+} from "./hub-views.js";
+import {
+  initializeBoardFloor,
+  boardStations,
+  boardMatch,
+  assignNextMatch,
+  addStation,
+  releaseBoard,
+  submitStationRound,
+} from "./board-control.js";
+import { renderBoardCommand, renderBoardTablet } from "./board-views.js";
+import { BOARD_BATTERY_KEY, readBoardBattery, startBoardBatteryReporter } from "./board-battery.js";
+import { directorCorrectMatch } from "./director-corrections.js";
+import { renderDirectorCorrectionPage } from "./director-correction-views.js";
+import { toggleTournamentHold, toggleMatchHold, flexBoard } from "./director-operations.js";
+import {
+  createConfiguredTournament,
+  setEventDoorFee,
+  markDoorPaid,
+  addSignup,
+  setEntryPaid,
+  addFixedTeam,
+  setPlayerSeedMetrics,
+  launchTournament,
+  advanceSwapToBracket,
+  rounderStandings,
+  SOLO_PARTNER_ID,
+} from "./tournament-formats.js";
+import { renderTournamentStudio, renderBoardFlex } from "./director-epic-views.js";
+import {
+  includesPlayer,
+  sameTeam,
+  teamKey,
+  participated,
+  playerStats,
+  doublesRatings,
+} from "./player-statistics.js";
+let tournamentDirectoryPage = 0,
+  tournamentDirectoryQuery = "",
+  tournamentDirectoryStatus = "all",
+  tournamentDirectorySort = "featured",
+  tournamentDirectoryAdvanced = false,
+  tournamentDirectoryDate = "",
+  tournamentDirectoryCity = "",
+  tournamentDirectoryLimit = 10,
+  practiceDialog = null;
+let myTournamentFilter = "active",
+  myTournamentSearch = "",
+  matchHistorySearch = "",
+  tournamentSort = "ppr",
+  tournamentSortDir = "desc",
+  statsFormat = "singles",
+  practice = null,
+  practiceEntry = null,
+  practiceFilter = "active",
+  practiceStatsFormat = "all",
+  practicePage = 0,
+  practiceDetailId = null,
+  practiceHistory = JSON.parse(localStorage.getItem("ucl-practice-v1") || "[]");
+const players = BASE_PLAYERS.map((p) => ({ ...p }));
+const defaults = [
+  {
+    id: "queen",
+    name: "Queen City Open",
+    venue: "The Toss House",
+    city: "Charlotte, NC",
+    status: "Live",
+    format: "Double elimination",
+    ids: [1, 8, 4, 5, 2, 3, 6, 7],
+  },
+  {
+    id: "classic",
+    name: "Carolina Fall Classic",
+    venue: "Triangle Bag Co.",
+    city: "Raleigh, NC",
+    status: "Upcoming",
+    format: "Double elimination",
+    ids: [1, 2, 3, 4, 5, 6, 7, 8],
+  },
+];
+const key = "ch-v4";
+let cached;
+try {
+  cached = JSON.parse(localStorage.getItem(key));
+} catch {}
+let state =
+  cached?.events && cached?.matches
+    ? cached
+    : {
+        events: defaults,
+        matches: defaults.flatMap((e) => makeDoubleElimination(e.ids, e.id)),
+        favorites: ["queen"],
+        director: false,
+        logs: [],
+      };
+state.scorecards ??= [];
+state.rounds ??= [];
+if (state.demoVersion !== DEMO_VERSION) {
+  const demo = seedDemoSeason();
+  state.events = state.events.filter((e) => !e.id.startsWith("demo-")).concat(demo.events);
+  state.matches = state.matches.filter((m) => !m.eventId.startsWith("demo-")).concat(demo.matches);
+  state.scorecards = state.scorecards
+    .filter((r) => !r.matchId.startsWith("demo-"))
+    .concat(demo.scorecards);
+  state.favorites = [...new Set([...state.favorites, ...demo.events.map((e) => e.id)])];
+  state.demoVersion = DEMO_VERSION;
+  localStorage.setItem(key, JSON.stringify(state));
 }
-state.playerFollows??={};const eventMigrated=initializeEventHierarchy(state);const boardMigrated=initializeBoardFloor(state);if(eventMigrated||boardMigrated)localStorage.setItem(key,JSON.stringify(state));
-let leaderboardQuery="",leaderboardState="all",leaderboardCity="all",leaderboardFormat="singles",playerDetailId=null,playersHubTab="discover",playersHubQuery="",eventGroupId=null,eventGroupTab="overview",eventScoresSearch="",floorEventId=null,stationId=null,correctionTournamentId=null,correctionMatchId=null,correctionKind="result",correctionRound=1,correctionNotice="",studioParentId=null,studioTournamentId=null,studioDoorDate=null,flexStationId=null;let batteryReporterStop=null,batteryReporterStation=null,batteryViewTimer=null;
-let favoriteTab="all",pendingFavorite=null,favoriteToastTimer=null,pendingRemoval=null;
-let favoriteStore={owner:null,rows:[],ready:false,error:null,service:null},favoriteBusy=false;
-let publicMenuOpen=false,spectatorStatus="all",spectatorQuery="",equipmentQuery="",equipmentCompanyId=null;
-let spectatorPlayerPage=1,spectatorEventPage=1,leaderboardLimit=25,statsOpponentQuery="",matchFromPlayerHistory=false,spectatorTab="players",spectatorOrigin="",spectatorRadius="all",publicPlayerState="all",publicPlayerCity="all",leaderboardMetric="csr",playerHistoryKind="stats",playerHistoryQuery="",playerHistoryPage=1,equipmentSlow="all",equipmentFast="all",equipmentMaterial="all";
-let hiddenBagSeries=[],dashboardCards={},statsPartnerQuery="",statsReturnStack=[],settingsOrigin=null, dashboardGroup="venue",dashboardGroupMetric="ppr",dashboardGroupSort="metric",dashboardGroupPage=1,dashboardTrendMetric="ppr",dashboardProgressionRange={},dashboardData=null,playerHistoryFilters={from:"",to:"",location:"",format:"all",result:"all"};
-const resetDashboard=()=>{hiddenBagSeries=[];dashboardCards={};statsPartnerQuery="";statsOpponentQuery="";dashboardGroup="venue";dashboardGroupMetric="ppr";dashboardGroupSort="metric";dashboardGroupPage=1;dashboardTrendMetric="ppr";dashboardProgressionRange={};dashboardData=null};
-const themeMedia=window.matchMedia("(prefers-color-scheme: dark)");
-let themePreference="light";try{const stored=localStorage.getItem("ucl-theme");if(["light","dark","system"].includes(stored))themePreference=stored}catch{}
-function applyTheme(){const dark=themePreference==="dark"||themePreference==="system"&&themeMedia.matches;document.documentElement.dataset.theme=dark?"dark":"light";document.querySelectorAll('input[name="uclTheme"]').forEach(input=>input.checked=input.value===themePreference);}
-document.addEventListener("change",e=>{const input=e.target;if(!input.matches('input[name="uclTheme"]')||!input.checked)return;themePreference=input.value;try{localStorage.setItem("ucl-theme",themePreference)}catch{}applyTheme();});
-themeMedia.addEventListener?.("change",applyTheme);applyTheme();
-const equipmentFilters=()=>({query:equipmentQuery,slow:equipmentSlow,fast:equipmentFast,material:equipmentMaterial});
-let page="home",eventId="demo-1",matchId=null,filter="",playerId=1,bracketTab="overview",highlight=null,bracketSearch="",tournamentTab="bracket",scoreFilter="active",scoreSearch="",statsSearch="",followedPlayer=null,bracketZoom=1;
-const $=s=>document.querySelector(s);const safe=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));const person=id=>Array.isArray(id)?id.map(person).join(" & "):Number(id)===SOLO_PARTNER_ID?"Solo Slot":players.find(p=>p.id===Number(id))?.name||state.localPlayerNames?.[String(id)]||"TBD";const event=id=>state.events.find(e=>e.id===id);const registered=e=>e.registeredIds||e.ids||[];const isRegistered=e=>registered(e).some(id=>includesPlayer(id,1));const save=()=>localStorage.setItem(key,JSON.stringify(state));const btn=(t,a,c="")=>'<button class="action '+c+'" data-action="'+a+'">'+t+'</button>';const ratings=()=>rating(players,state.matches);const current=()=>ratings().find(r=>r.id===playerId)||{rating:1500,games:0,wins:0,provisional:true};const qualified=()=>current().games>=10;
-const ppr=()=>{const s=playerStats(state.matches,state.scorecards,playerId);return s.rounds?s.ppr.toFixed(2):null};
-const headerBrandWord=$(".brandword");
-if(headerBrandWord){headerBrandWord.textContent=BRAND.shortName;if(BRAND.showLogoInHeader){const img=document.createElement("img");img.className="ucl-header-logo";img.src=BRAND.logoPath;img.alt=BRAND.shortName;headerBrandWord.replaceWith(img);}}
-function match(m){const win=m.status==="Final"?(m.scoreA>m.scoreB?m.a:m.b):null;const rows=state.scorecards.filter(r=>r.matchId===m.id),sc=rows.length&&m.a&&m.b?scorecard(rows,m.a,m.b,{maxRounds:Number(event(m.eventId)?.roundLimit||0)}):null;return '<article class="game '+(followedPlayer&&(m.a===followedPlayer||m.b===followedPlayer)?"tracked ":"")+(highlight===m.id?"selected":"")+'" id="game-'+safe(m.id)+'" data-action="match:'+safe(m.id)+'"><div class="meta"><span>Match '+(m.matchNumber??m.slot+1)+' · Round '+m.round+'</span><span>'+(m.court?'Board '+m.court+' · ':'')+(m.status==='In Progress'?'● LIVE':m.status)+'</span></div>'+[["a","scoreA"],["b","scoreB"]].map(([p,score])=>'<div class="person '+(win===m[p]?"winner":win&&m[p]?"loser":"")+'"><span>'+safe(person(m[p]))+'</span><strong>'+(sc?(p==='a'?sc.scoreA:sc.scoreB):m.status==='Final'?m[score]:'—')+'</strong></div>').join("")+'</article>'}
-
-function eventCard(e){return '<div class="panel flat"><div class="sectionhead"><span class="pill '+(e.status==="Live"?"red":"")+'">'+safe(e.status)+'</span><span class="muted small">'+e.ids.length+' players</span></div><h2>'+safe(e.name)+'</h2><p>'+safe(e.venue)+' · '+safe(e.city)+'</p><div class="actions">'+btn("View event","event:"+e.id,"primary")+'</div></div>'}
-
-function tournamentStatus(e){const category=["Active","Live"].includes(e.status)?"active":e.status==="Upcoming"?"upcoming":"completed";return '<span class="tournament-status status-'+category+'">'+(category==="active"?'<span class="status-dot" aria-hidden="true"></span> Active':category==="upcoming"?"Upcoming":"Completed")+'</span>'}
-function tournamentRow(e){return '<div class="listitem tournament-dashboard-row tournament-row"><div class="tournament-dashboard-info"><div class="tournament-row-heading"><strong>'+safe(e.name)+'</strong>'+tournamentStatus(e)+'</div><p class="small">'+safe(e.format)+' <span aria-hidden="true">·</span> '+safe(e.venue)+' <span aria-hidden="true">·</span> '+safe(e.city)+(e.date?' <span aria-hidden="true">·</span> '+safe(e.date):'')+'</p></div>'+btn("View tournament","event:"+e.id,"tournament-view")+'</div>'}
-function myTournamentRows(){const mine=state.events.filter(e=>isRegistered(e)||state.favorites.includes(e.id));const filtered=mine.filter(e=>myTournamentFilter==="active"?["Active","Live","Upcoming"].includes(e.status):e.status==="Completed");const ordered=filtered.sort((a,b)=>myTournamentFilter==="active"?(["Active","Live"].includes(a.status)?0:1)-(["Active","Live"].includes(b.status)?0:1):String(b.date||"").localeCompare(String(a.date||"")));return '<section class="panel mytournaments competition-section"><div class="competition-section-heading"><div><span class="section-kicker">YOUR COMPETITIONS</span><h2>My Tournaments</h2></div><span class="competition-count">'+filtered.length+' events</span></div><div class="mytoggle" role="group" aria-label="My tournament status"><button data-action="myfilter:active" class="'+(myTournamentFilter==="active"?"selected":"")+'" aria-pressed="'+(myTournamentFilter==="active")+'">Active & Upcoming</button><button data-action="myfilter:completed" class="'+(myTournamentFilter==="completed"?"selected":"")+'" aria-pressed="'+(myTournamentFilter==="completed")+'">Completed</button></div><div class="tournament-list">'+(ordered.length?ordered.slice(0,3).map(tournamentRow).join(""):'<p class="empty-tournaments">No tournaments in this category.</p>')+'</div>'+(ordered.length>3?'<button class="more-tournaments" data-action="page:mytournaments">View all tournaments <span aria-hidden="true">→</span></button>':'')+'</section>'}
-function myTournamentPage(){
- const mine=state.events.filter(e=>isRegistered(e)||state.favorites.includes(e.id));
- const statusRows=mine.filter(e=>myTournamentFilter==="active"?["Active","Live","Upcoming"].includes(e.status):e.status==="Completed");
- const rows=statusRows.filter(e=>matchesTournamentSearch(e,myTournamentSearch)).sort((a,b)=>myTournamentFilter==="active"?(["Active","Live"].includes(a.status)?0:1)-(["Active","Live"].includes(b.status)?0:1)||String(a.date||"").localeCompare(String(b.date||"")):String(b.date||"").localeCompare(String(a.date||"")));
- return '<div class="my-tournament-page"><div class="eyebrow">My competitions</div><h1>My Tournaments</h1><button class="action navigation-back" data-action="page:events">← Back to Tournaments</button><section class="panel mytournaments competition-section"><div class="competition-section-heading"><div><span class="section-kicker">YOUR EVENT HISTORY</span><h2>My Tournaments</h2></div><span class="competition-count">'+rows.length+' '+(rows.length===1?"event":"events")+'</span></div><div class="mytoggle"><button data-action="myfilter:active" class="'+(myTournamentFilter==="active"?"selected":"")+'" aria-pressed="'+(myTournamentFilter==="active")+'">Active & Upcoming</button><button data-action="myfilter:completed" class="'+(myTournamentFilter==="completed"?"selected":"")+'" aria-pressed="'+(myTournamentFilter==="completed")+'">Completed</button></div><div class="my-tournament-search"><label for="myTournamentSearch">Search your tournaments</label><div class="my-tournament-search-controls"><input class="field" id="myTournamentSearch" type="search" autocomplete="off" placeholder="Tournament name, city or venue" value="'+safe(myTournamentSearch)+'">'+(myTournamentSearch?'<button class="search-clear-button" data-action="mytournamentclear" aria-label="Clear tournament search">Clear</button>':'')+'</div><span class="small search-helper">Search by event name, location or venue · Showing '+rows.length+' of '+statusRows.length+'</span></div><div class="tournament-list">'+(rows.length?rows.map(tournamentRow).join(""):'<p class="empty-tournaments">No tournaments found. Try another event name, city, or venue.</p>')+'</div></section></div>';
-}
-function tournamentDirectory(){const q=tournamentDirectoryQuery.trim().toLowerCase(),filtered=state.events.filter(e=>(e.name+" "+e.city+" "+e.venue+" "+e.format).toLowerCase().includes(q)&&(tournamentDirectoryStatus==="all"||(tournamentDirectoryStatus==="Active"?["Active","Live"].includes(e.status):e.status===tournamentDirectoryStatus))&&(!tournamentDirectoryCity||e.city.toLowerCase().includes(tournamentDirectoryCity.trim().toLowerCase()))&&(!tournamentDirectoryDate||String(e.date||"").slice(0,10)>=tournamentDirectoryDate)).sort((a,b)=>tournamentDirectorySort==="featured"?((["Active","Live"].includes(a.status)?0:a.status==="Upcoming"?1:2)-(["Active","Live"].includes(b.status)?0:b.status==="Upcoming"?1:2)||String(a.date||"9999").localeCompare(String(b.date||"9999"))):tournamentDirectorySort==="date"?String(a.date||"9999").localeCompare(String(b.date||"9999")):tournamentDirectorySort==="city"?a.city.localeCompare(b.city):a.name.localeCompare(b.name));const pages=Math.max(1,Math.ceil(filtered.length/tournamentDirectoryLimit)),pg=Math.min(tournamentDirectoryPage,pages-1),advancedCount=Number(Boolean(tournamentDirectoryCity))+Number(Boolean(tournamentDirectoryDate)),filterApplied=q||tournamentDirectoryStatus!=="all"||advancedCount;return '<section class="panel tournament-discovery competition-section"><div class="competition-section-heading"><div><span class="section-kicker">EXPLORE THE CIRCUIT</span><h2>Find Tournaments</h2></div><span class="competition-count">'+filtered.length+' found</span></div><div class="directory-workspace"><div class="directory-main-controls"><label class="directory-search-label"><span>Search tournaments</span><input class="field" id="directorySearch" type="search" placeholder="Search event, city or venue" value="'+safe(tournamentDirectoryQuery)+'"></label><label class="directory-sort-label"><span>Sort by</span><select class="field" id="directorySort">'+[["featured","Featured"],["date","Date"],["name","Name"],["city","City"]].map(([v,l])=>'<option value="'+v+'" '+(tournamentDirectorySort===v?"selected":"")+'>'+l+'</option>').join("")+'</select></label><button class="directory-advanced-toggle '+(tournamentDirectoryAdvanced?"selected":"")+'" data-action="directoryadvanced" aria-expanded="'+tournamentDirectoryAdvanced+'" aria-controls="directoryAdvanced">'+(tournamentDirectoryAdvanced?"Hide filters":"More filters")+(advancedCount?' ('+advancedCount+')':"")+'</button></div><div class="directory-status-filters" role="group" aria-label="Tournament status">'+[["all","All tournaments"],["Active","Active"],["Upcoming","Upcoming"],["Completed","Completed"]].map(([value,label])=>'<button class="'+(tournamentDirectoryStatus===value?"selected":"")+'" data-action="directorystatus:'+value+'" aria-pressed="'+(tournamentDirectoryStatus===value)+'">'+label+'</button>').join("")+'</div>'+(tournamentDirectoryAdvanced?'<div class="directory-advanced" id="directoryAdvanced"><div class="directory-advanced-grid"><label>From date<input class="field" type="date" id="directoryDate" value="'+safe(tournamentDirectoryDate)+'"></label><label>City or area<input class="field" id="directoryCity" placeholder="e.g. Raleigh" value="'+safe(tournamentDirectoryCity)+'"></label><label>Per page<select class="field" id="directoryLimit"><option value="10" '+(tournamentDirectoryLimit===10?"selected":"")+'>10</option><option value="25" '+(tournamentDirectoryLimit===25?"selected":"")+'>25</option></select></label></div><p class="small">Distance filtering will be added when verified event addresses are available.</p></div>':'')+'</div><div class="directory-results-heading"><strong>'+(filtered.length?'Showing '+(pg*tournamentDirectoryLimit+1)+'–'+Math.min((pg+1)*tournamentDirectoryLimit,filtered.length)+' of '+filtered.length+' tournaments':'No tournaments found')+'</strong>'+(filterApplied?'<button class="directory-clear" data-action="directoryclear">Clear filters</button>':'')+'</div><div class="tournament-directory-list tournament-list">'+(filtered.length?filtered.slice(pg*tournamentDirectoryLimit,(pg+1)*tournamentDirectoryLimit).map(tournamentRow).join(""):'<p class="empty-tournaments">No events match these filters. Try another city or status.</p>')+'</div>'+(pages>1?'<div class="pagination">'+(pg>0?'<button class="action" data-action="directorypage:'+(pg-1)+'">Previous</button>':'')+'<span>Page '+(pg+1)+' of '+pages+'</span>'+(pg<pages-1?'<button class="action" data-action="directorypage:'+(pg+1)+'">Next</button>':'')+'</div>':'<div class="pagination pagination-single"><span>Page 1 of 1</span></div>')+'</section>'}
-
-function leaderboardDashboardCard(){return renderLeaderboardTeaser(buildLeaderboard(players,state.matches,"singles"))}
-function leaderboardPage(){
- const roster=searchableRoster(players,isPublicView()?[]:accounts),states=leaderboardLocations(roster),cities=leaderboardCities(roster,leaderboardState);
- const rows=filterLeaderboard(rankLeaderboardMetric(buildLeaderboard(roster,state.matches,leaderboardFormat),{metric:leaderboardMetric,format:leaderboardFormat,matches:state.matches,scorecards:state.scorecards,statsFor:playerStats}),{query:leaderboardQuery,state:leaderboardState,city:leaderboardCity});
- return renderLeaderboardDirectory({rows,states,cities,format:leaderboardFormat,state:leaderboardState,city:leaderboardCity,query:leaderboardQuery,metric:leaderboardMetric,limit:leaderboardLimit});
-}
-function playerFollows(){return isPublicView()?[]:state.playerFollows[accountId]||[]}
-function playersDashboardPortal(){return '<section class="panel players-home-portal competition-section"><div><span class="section-kicker">PLAYER COMMUNITY</span><h2>Players</h2><p>Find competitors, follow their results, and explore CSR rankings.</p></div>'+btn("Browse Players","page:players","primary")+'</section>'}
-function playersDashboard(){
- const roster=searchableRoster(players,isPublicView()?[]:accounts),sBoard=buildLeaderboard(roster,state.matches,"singles"),dBoard=buildLeaderboard(roster,state.matches,"doubles");
- const singles=new Map(sBoard.map(p=>[String(p.id),p])),doubles=new Map(dBoard.map(p=>[String(p.id),p]));
- const rows=roster.map(p=>{const stats=playerStats(state.matches,state.scorecards,p.id),activeEvents=playerEventSummaries(state,p.id).filter(e=>e.status==="Active").length;return {...p,stats,games:stats.games,ppr:stats.ppr,activeEvents,singles:singles.get(String(p.id)),doubles:doubles.get(String(p.id))}});
- const html=renderPlayersHome({players:rows,query:playersHubQuery,tab:playersHubTab,following:playerFollows(),publicView:isPublicView()});
- return playersHubTab==="rankings"?html.replace('<div id="playersRankingsSlot"></div>',leaderboardPage()):html;
-}
-function publicDiscovery(){
- if(spectatorTab==="events")return spectatorHome(publicGroups(),{tab:"events",status:spectatorStatus,query:spectatorQuery,origin:spectatorOrigin,radius:spectatorRadius,page:spectatorEventPage});
- const roster=searchableRoster(players,[]),ratings=new Map(buildLeaderboard(roster,state.matches,"singles").map(p=>[String(p.id),p]));
- const metricsFor=p=>{const m=playerStats(state.matches,state.scorecards,p.id),r=ratings.get(String(p.id));return {csr:r?.qualified?r.csr:null,ppr:m.ppr,winPct:m.games?100*m.wins/m.games:null}};
- return spectatorHome(publicGroups(),{tab:spectatorTab,playersHtml:renderPublicPlayerSearch({players:roster,query:playersHubQuery,state:publicPlayerState,city:publicPlayerCity,page:spectatorPlayerPage,metricsFor}),status:spectatorStatus,query:spectatorQuery,origin:spectatorOrigin,radius:spectatorRadius,page:spectatorEventPage});
-}
-function analyticsEvent(id){
- const t=event(id);if(!t)return null;
- const parent=parentForTournament(state,id);
- return {...t,date:t.date||parent?.date,city:t.city||parent?.city,venue:t.venue||parent?.venue,eventTier:t.eventTier||parent?.eventTier||((t.fictional===true)?DEMO_HISTORY_TIERS[id]:null)};
-}
-function dashboardFor(id,roster){
- const allowed=new Set(state.events.filter(e=>e.fictional===true&&(/^(ucl-|demo-)/.test(e.id))).map(e=>e.id));
- dashboardData=playerAnalytics({playerId:id,players:roster,matches:state.matches.filter(m=>allowed.has(m.eventId)),scorecards:state.scorecards,eventById:analyticsEvent,format:"all",filters:{}});
- return renderAnalytics(dashboardData,{cards:dashboardCards,opponentQuery:statsOpponentQuery,partnerQuery:statsPartnerQuery,groupBy:dashboardGroup,groupMetric:dashboardGroupMetric,groupSort:dashboardGroupSort,groupPage:dashboardGroupPage,trendMetric:dashboardTrendMetric,progressionRange:dashboardProgressionRange,hiddenBagSeries});
-}
-function publicPlayerProfile(historyView=false){
- const roster=searchableRoster(players,isPublicView()?[]:accounts),p=roster.find(x=>String(x.id)===String(playerDetailId));
- if(!p)return renderDeepPlayer({player:null});
- const publicIds=new Set(state.events.filter(e=>e.fictional===true&&/^(ucl-|demo-)/.test(e.id)).map(e=>e.id));
- const publishedMatches=state.matches.filter(m=>publicIds.has(m.eventId));
- const singlesBoard=buildLeaderboard(roster,publishedMatches,"singles");
- const doublesBoard=buildLeaderboard(roster,publishedMatches,"doubles");
- const singles=singlesBoard.find(x=>String(x.id)===String(p.id));
- const doubles=doublesBoard.find(x=>String(x.id)===String(p.id));
- const singlesRank=singles?.globalRank||null;
- const stateRank=singles?.qualified?filterLeaderboard(singlesBoard,{state:p.state||"all"}).find(x=>String(x.id)===String(p.id))?.areaRank:null;
- const relevant=numberedMatches(publishedMatches.filter(m=>m.status==="Final"&&participated(m,p.id)));
- const metrics=playerStats(relevant,state.scorecards,p.id);
- const historyScorecards=new Map();if(historyView&&playerHistoryKind==="matches")for(const r of state.scorecards){if(!historyScorecards.has(r.matchId))historyScorecards.set(r.matchId,[]);historyScorecards.get(r.matchId).push(r);}
- const history=relevant.sort((a,b)=>String(analyticsEvent(b.eventId)?.date||"").localeCompare(String(analyticsEvent(a.eventId)?.date||""))||(b.matchNumber||0)-(a.matchNumber||0)).map(m=>{
-  const e=analyticsEvent(m.eventId)||{},isA=includesPlayer(m.a,p.id),opponents=isA?m.b:m.a,doubles=Array.isArray(m.a)&&Array.isArray(m.b),board=doubles?doublesBoard:singlesBoard,opponentIds=Array.isArray(opponents)?opponents:[opponents],oppRatings=opponentIds.map(id=>board.find(r=>String(r.id)===String(id))),rounds=historyView&&playerHistoryKind==="matches"?playerStats([m],historyScorecards.get(m.id)||[],p.id):null;
-  return {id:m.id,name:e.name||"Tournament",eventName:parentForTournament(state,m.eventId)?.name||"",date:e.date||"",city:e.city||"",venue:e.venue||"",format:doubles?"doubles":"singles",result:(isA?m.scoreA>m.scoreB:m.scoreB>m.scoreA)?"win":"loss",opponents:person(opponents),players:person(m.a)+" vs "+person(m.b),myTeam:person(isA?m.a:m.b),myTeamNames:(Array.isArray(isA?m.a:m.b)?(isA?m.a:m.b):[isA?m.a:m.b]).map(person),opponentNames:opponentIds.map(person),myScore:isA?m.scoreA:m.scoreB,opponentScore:isA?m.scoreB:m.scoreA,score:(isA?m.scoreA:m.scoreB)+"–"+(isA?m.scoreB:m.scoreA),opponentIds:opponentIds.map(String),partnerIds:(Array.isArray(isA?m.a:m.b)?(isA?m.a:m.b):[]).map(String).filter(id=>id!==String(p.id)),tier:String(e.eventTier||e.event_tier||e.tier||"unknown").toLowerCase(),opponentRatings:oppRatings.map(r=>r?.qualified?r.csr:null),ppr:rounds?.ppr??null,rounds:rounds?.rounds??0};
- });
- const summaries=playerEventSummaries(state,p.id).filter(g=>g.tournaments.some(t=>publicIds.has(t.id))).sort((a,b)=>String(b.parent.date||"").localeCompare(String(a.parent.date||"")));
- if(historyView){const analyticsHtml=playerHistoryKind==="stats"?dashboardFor(p.id,roster):"";
- return renderPlayerHistory({player:p,kind:playerHistoryKind,events:summaries,history,metrics,query:playerHistoryQuery,page:playerHistoryPage,filters:playerHistoryFilters,analyticsHtml,backToStats:statsReturnStack.at(-1)?.kind==="matches"&&String(statsReturnStack.at(-1)?.playerDetailId)===String(p.id),person});}
- return renderDeepPlayer({player:p,followed:playerFollows().some(x=>String(x)===String(p.id)),singles,doubles,metrics,singlesRank,stateRank,events:summaries,history:history.slice(0,3),publicView:isPublicView(),favorited:hasFavorite("player",p.id),backToStats:statsReturnStack.at(-1)?.kind==="profile"});
-}
-function publicGroups(){
- return (state.eventGroups||[]).map(g=>{
-   const children=childTournaments(state,g.id);
-   return {...g,count:children.length,status:eventStatus(children),tournamentNames:children.map(t=>t.name)};
- }).filter(g=>g.count&&g.fictional===true&&!String(g.id).startsWith("local-"));
-}
-function publicTournamentPage(){
- const e=event(eventId);
- const title=e&&tournamentTab!=="bracket"?'<div class="tournament-favorite-heading"><h1 class="public-tournament-title">'+safe(e.name)+'</h1>'+favoriteButton("tournament",e.id,e.name,hasFavorite("tournament",e.id))+'</div>':"";
- const tabs=e?.status==="Upcoming"?[["bracket","Roster"]]:[["bracket","Bracket"],["scores","Scores"],["stats","Stats"],["standings","Standings"]];
- return title+'<div class="public-tournament-tabs" role="group" aria-label="Tournament Sections">'+tabs.map(([id,label])=>'<button type="button" data-action="tournamenttab:'+id+'" aria-pressed="'+(tournamentTab===id)+'">'+label+'</button>').join("")+'</div>'+eventPage();
-}
-function eventDirectory(){
- const groups=(state.eventGroups||[]).map(g=>{const children=childTournaments(state,g.id);return {...g,count:children.length,status:eventStatus(children)}}).filter(g=>g.count);
- return renderEventDirectory(groups);
-}
-function eventGroupPage(){
- const group=state.eventGroups.find(g=>g.id===eventGroupId);
- if(!group)return '<section class="panel"><h2>Event unavailable</h2>'+btn("All Events","page:events","primary")+'</section>';
- const children=childTournaments(state,group.id);
- const top=(isPublicView()?'<button type="button" class="public-link text public-back" data-action="page:events">← Back to Tournaments</button>':"")+renderEventOverview({event:group,brackets:children,view:eventGroupTab,isSaved:hasFavorite});
- if(eventGroupTab!=="scores")return top;
- const sections=children.map(t=>({tournament:t,matches:numberedMatches(state.matches.filter(m=>m.eventId===t.id))}));
- const scoreOf=m=>{const rounds=state.scorecards.filter(r=>r.matchId===m.id);const value=rounds.length&&m.a!=null&&m.b!=null?scorecard(rounds,m.a,m.b,{maxRounds:Number(event(m.eventId)?.roundLimit||0)}):null;return {a:value?value.scoreA:m.status==="Scheduled"?"—":m.scoreA,b:value?value.scoreB:m.status==="Scheduled"?"—":m.scoreB}};
- return top+renderEventScores({event:group,sections,person,scoreOf,search:eventScoresSearch});
-}
-
-function tournamentsPage(){return '<div class="eyebrow">Competition</div><h1>Tournaments</h1>'+eventDirectory()+myTournamentRows()+tournamentDirectory()}
-function home(){const r=current(),season=playerStats(state.matches,state.scorecards,playerId),live=numberedMatches(state.matches.filter(m=>["In Progress","Scheduled"].includes(m.status)&&m.a!=null&&m.b!=null&&participated(m,playerId)&&["Active","Live"].includes(event(m.eventId)?.status))).sort((a,b)=>(a.status==="In Progress"?0:1)-(b.status==="In Progress"?0:1)).slice(0,3),liveNow=live.filter(m=>m.status==="In Progress").length;const liveCard=m=>{const e=event(m.eventId),rows=state.scorecards.filter(x=>x.matchId===m.id),sc=rows.length?scorecard(rows,m.a,m.b,{maxRounds:Number(event(m.eventId)?.roundLimit||0)}):null,isLive=m.status==="In Progress",a=isLive?(sc?sc.scoreA:m.scoreA??0):"—",b=isLive?(sc?sc.scoreB:m.scoreB??0):"—";return '<button class="dashboard-live-match '+(isLive?"is-live":"is-next")+'" data-action="match:'+safe(m.id)+'"><div class="dashboard-live-meta"><strong>'+safe(e?.name||"Tournament")+'</strong><span>Match '+m.matchNumber+' · Round '+m.round+' · '+(m.court?'Board '+m.court:'Board pending')+'</span></div><div class="dashboard-live-score"><div class="dashboard-live-team"><strong>'+safe(person(m.a))+'</strong><b>'+a+'</b></div><span class="dashboard-live-versus">VS</span><div class="dashboard-live-team"><strong>'+safe(person(m.b))+'</strong><b>'+b+'</b></div></div><span class="dashboard-live-status '+(isLive?"live":"next")+'">'+(isLive?'<span class="status-dot" aria-hidden="true"></span> LIVE NOW':"Up Next")+'</span></button>'};return '<div class="welcome"><div><div class="eyebrow">MY PLAYER DASHBOARD</div><h1>Welcome Back, Jordan</h1></div></div><div class="stats3"><button class="statfeature" data-action="page:stats"><span class="statlabel">PPR</span><strong>'+(ppr()??"—")+'</strong></button><button class="statfeature" data-action="page:stats"><span class="statlabel">CSR</span><strong>'+(qualified()?r.rating:"—")+'</strong></button><button class="statfeature" data-action="page:stats"><span class="statlabel">WIN %</span><strong>'+(season.games?Math.round(season.wins/season.games*100)+"%":"—")+'</strong></button></div>'+(live.length?'<section class="panel dashboard-active-games"><div class="dashboard-active-header"><div><span class="section-kicker">MATCH CENTER</span><h2>Active Games</h2></div><span class="dashboard-active-indicator"><span class="status-dot" aria-hidden="true"></span> '+liveNow+' live'+(live.length-liveNow?' · '+(live.length-liveNow)+' next':'')+'</span></div><div class="dashboard-live-list">'+live.map(liveCard).join("")+'</div></section>':'')+myTournamentRows()+playersDashboardPortal()+'<section class="panel dashboard-practice"><h2>Practice</h2>'+btn("Practice Dashboard","page:practice","primary")+'</section>'}
-function tournamentStats(e){const games=state.matches.filter(m=>m.eventId===e.id&&["Final","In Progress"].includes(m.status)),ids=new Set(games.map(m=>m.id));const rows=state.scorecards.filter(r=>ids.has(r.matchId));const summary=e.ids.map(id=>{const played=games.filter(m=>sameTeam(m.a,id)||sameTeam(m.b,id));let rounds=0,points=0,opponentPoints=0,fours=0;for(const r of rows){if(!sameTeam(r.a,id)&&!sameTeam(r.b,id))continue;const a=sameTeam(r.a,id),holes=a?r.aIn:r.bIn,on=a?r.aOn:r.bOn,oppH=a?r.bIn:r.aIn,oppOn=a?r.bOn:r.aOn;rounds++;points+=holes*3+on;opponentPoints+=oppH*3+oppOn;fours+=Number(holes===4)}return {id,rounds,points,opponentPoints,fours}});const metric=(x,k)=>k==="player"?person(x.id).toLowerCase():k==="ppr"?(x.rounds?x.points/x.rounds:-1):k==="rounds"?x.rounds:k==="opp"?(x.rounds?x.opponentPoints/x.rounds:-1):k==="dpr"?(x.rounds?(x.points-x.opponentPoints)/x.rounds:-999):k==="fours"?(x.rounds?100*x.fours/x.rounds:-1):k==="total"?x.fours:x.points;summary.sort((a,b)=>{const aa=metric(a,tournamentSort),bb=metric(b,tournamentSort),v=typeof aa==="string"?aa.localeCompare(bb):aa-bb;return (tournamentSortDir==="asc"?1:-1)*v});const n=(x)=>Number(x).toFixed(2);return '<section class="tournamentstatspage"><div class="statstools"><input id="statsSearch" class="field" type="search" placeholder="Search players" value="'+safe(statsSearch)+'"></div><div class="roundtable"><table class="leaderboardtable"><thead><tr>'+[["player","Player"],["ppr","PPR"],["rounds","Rounds"],["opp","Opponent PPR"],["dpr","DPR"],["fours","4-Bagger %"],["total","Total 4-Baggers"],["points","Points"]].map(([k,label])=>'<th><button class="sorthead" data-action="sort:'+k+'" aria-sort="'+(tournamentSort===k?(tournamentSortDir==="asc"?"ascending":"descending"):"none")+'">'+label+' <span aria-hidden="true">'+(tournamentSort===k?(tournamentSortDir==="asc"?"↑":"↓"):"")+'</span></button></th>').join("")+'</tr></thead><tbody>'+summary.filter(x=>person(x.id).toLowerCase().includes(statsSearch.toLowerCase())).map(x=>'<tr><td class="playercell">'+safe(person(x.id))+'</td><td>'+(x.rounds?n(x.points/x.rounds):"—")+'</td><td>'+x.rounds+'</td><td>'+(x.rounds?n(x.opponentPoints/x.rounds):"—")+'</td><td>'+(x.rounds?n((x.points-x.opponentPoints)/x.rounds):"—")+'</td><td>'+(x.rounds?n(100*x.fours/x.rounds)+"%":"—")+'</td><td>'+x.fours+'</td><td>'+x.points+'</td></tr>').join("")+'</tbody></table></div></section>'}
-function tournamentScoreZone(e){const all=numberedMatches(state.matches.filter(m=>m.eventId===e.id)),priority=m=>{const rounds=state.scorecards.filter(r=>r.matchId===m.id).length;return (m.status==="Scheduled"||m.status==="In Progress")&&rounds>0?0:m.status==="Scheduled"&&m.a&&m.b?1:m.status==="Final"?2:3};const ordered=[...all].sort((a,b)=>priority(a)-priority(b)||a.matchNumber-b.matchNumber);const live=ordered.filter(m=>priority(m)===0||m.status==="In Progress"),ready=ordered.filter(m=>priority(m)===1),done=ordered.filter(m=>priority(m)===2);const cards=(items)=>items.length?'<div class="scorezonegrid">'+items.filter(m=>(person(m.a)+" "+person(m.b)+" "+(m.court||"")).toLowerCase().includes(scoreSearch.toLowerCase())).map(m=>{const rows=state.scorecards.filter(r=>r.matchId===m.id),sc=rows.length&&m.a&&m.b?scorecard(rows,m.a,m.b,{maxRounds:Number(event(m.eventId)?.roundLimit||0)}):null;return '<button class="scorezonecard" data-action="match:'+safe(m.id)+'"><span class="scorezonehead">Match '+m.matchNumber+' · '+(m.court?"Board "+m.court:"Board pending")+'</span><div><span><b>'+safe(person(m.a))+'</b></span><strong>'+(sc?sc.scoreA:m.status==="Final"?m.scoreA:"—")+'</strong></div><div><span><b>'+safe(person(m.b))+'</b></span><strong>'+(sc?sc.scoreB:m.status==="Final"?m.scoreB:"—")+'</strong></div><span class="scorezonefoot">'+(sc&&!sc.finished?"In Progress":m.status==="Final"?"Final":"Upcoming")+'</span></button>'}).join("")+'</div>':'<p class="muted">No matches in this section.</p>';return '<div class="scorezone"><div class="scorezonetools"><div class="scorefilters">'+[["active","Active"],["next","Up Next"],["completed","Final Scores"]].map(([id,label])=>btn(label,"scorefilter:"+id,scoreFilter===id?"primary":"ghost")).join("")+'</div><input id="scoreSearch" class="field" type="search" placeholder="Search players or boards" value="'+safe(scoreSearch)+'"></div>'+(scoreFilter==="active"?cards(live):scoreFilter==="next"?cards(ready):cards(done))+'</div>'}
-
-function eventPage(){const e=event(eventId);if(!e)return "<p>Event not found.</p>";const parent=parentForTournament(state,e.id);const all=numberedMatches(state.matches.filter(m=>m.eventId===e.id&&!m.rounder)),layout=all.length?bracketLayout(all):{positions:new Map(),lines:[],width:0,height:0,cardW:210,losersTop:60,finalX:0};const nodes=all.map(m=>{const p=layout.positions.get(m.id);return '<div class="mapnode '+(m.side==="F"?"finalnode":m.side==="L"?"losernode":"winnernode")+'" style="left:'+p.x+'px;top:'+p.y+'px;width:'+layout.cardW+'px">'+match(m)+'</div>'}).join("");const edges=(layout?.lines||[]).map(l=>'<polyline class="bracketedge '+(l.outcome==="loser"?"loseredge":"")+'" points="'+l.points+'"/>').join("");const map='<div class="bracketcanvas" id="bracketViewport"><div class="spatialmap" style="width:'+layout.width+'px;height:'+layout.height+'px;transform:scale('+bracketZoom+');transform-origin:top left"><div class="mapheading" style="top:10px;left:24px">Winners Bracket</div><div class="mapheading" style="top:'+(layout.losersTop-60)+'px;left:24px">Losers Bracket</div><div class="mapheading" style="top:10px;left:'+layout.finalX+'px">Championship</div><svg class="bracketlines" width="'+layout.width+'" height="'+layout.height+'" viewBox="0 0 '+layout.width+' '+layout.height+'" aria-hidden="true">'+edges+'</svg>'+nodes+'</div></div>';const content=e.status==="Upcoming"?'<section class="panel"><h2>Event Details</h2><p><strong>'+safe(e.name)+'</strong></p><p>'+safe(e.venue)+' · '+safe(e.city)+'</p><p>'+safe(e.date||"Date to be announced")+'</p><p>'+safe(e.format)+' · Registration open</p>'+(isPublicView()?"":isRegistered(e)?'<p class="notice">You are registered for this tournament.</p>'+btn("Withdraw Registration","unregister:"+e.id,"ghost"):btn("Register for Tournament","register:"+e.id,"primary"))+'</section><section class="panel"><h2>Registered Players</h2><p>Bracket will be created when the tournament becomes active.</p>'+registered(e).map(id=>'<div class="listitem">'+safe(person(id))+'</div>').join("")+'</section>':e.stage==="rounders"&&tournamentTab==="bracket"?'<section class="panel tournament-rounders"><h2>Swap Rounders</h2><p>Random teammates and matchups are recorded each round. Generate a seeded bracket from PPR standings when all rounders finish.</p>'+state.matches.filter(m=>m.eventId===e.id&&m.rounder).map(match).join("")+'</section>':tournamentTab==="bracket"?'<section class="tournamentbracket"><div class="brackettools"><div class="playerlookup"><input class="field" id="bracketPlayerSearch" type="search" placeholder="Find a player" value="'+safe(followedPlayer?person(followedPlayer):bracketSearch)+'"><button class="searchclear" data-action="clear" aria-label="Clear selected player">×</button><div id="playerSuggestions" class="playersuggestions"></div></div><div class="zoomtools"><input id="bracketZoomSlider" type="range" min="30" max="150" step="5" value="'+Math.round(bracketZoom*100)+'" aria-label="Bracket zoom"><span>'+Math.round(bracketZoom*100)+'%</span><button data-action="zoom:reset">Reset</button></div>'+'</div>'+map+'</section>':tournamentTab==="scores"?tournamentScoreZone(e):tournamentTab==="stats"?tournamentStats(e):tournamentStandings(e);const parentBar=parent?'<div class="child-event-nav">'+btn("← "+safe(parent.name),"eventgroup:"+parent.id,"ghost")+btn("All Event Scores","eventgroupscores:"+parent.id,"primary")+'</div>':'';return '<div class="tournamentpage tournament-child-page">'+parentBar+(tournamentTab==="bracket"?'<header class="tournamentheading"><div class="tournament-favorite-heading"><h1>'+safe(e.name)+'</h1>'+favoriteButton("tournament",e.id,e.name,hasFavorite("tournament",e.id))+'</div><div class="tournamentdetail"><span>'+safe(e.venue)+'</span><span>'+safe(e.city)+'</span></div></header>':'')+content+'</div>'}
-function tournamentStandings(e){const matches=state.matches.filter(m=>m.eventId===e.id&&m.status==="Final");const losses=new Map(e.ids.map(id=>[teamKey(id),0]));const exits=[];for(const m of matches){const id=m.scoreA>m.scoreB?m.b:m.a;const key=teamKey(id);if(!losses.has(key))continue;const n=losses.get(key)+1;losses.set(key,n);if(n===2)exits.push(id)}const remaining=e.ids.length-exits.length;return '<section class="tournamentstandings"><h2>Standings</h2><p>Placements update as competitors are eliminated.</p><div class="roundtable"><table><thead><tr><th>Place</th><th>Player</th></tr></thead><tbody>'+exits.reverse().map((id,i)=>'<tr><td>'+(remaining+i+1)+'</td><td>'+safe(person(id))+'</td></tr>').join("")+'</tbody></table></div></section>'}
-
-function stats(){
- const p=players.find(p=>p.id===playerId);
- return '<div class="spectator-shell player-history my-analytics"><div class="history-heading"><h1>My Statistics</h1><p>'+safe(p?.name||"Player")+'</p></div>'+dashboardFor(playerId,players)+'</div>';
-}
-function bagOptions(points){return Array.from({length:5},(_,holes)=>({holes,on:points-3*holes})).filter(x=>x.on>=0&&x.on+ x.holes<=4)}
-function persistPractice(){localStorage.setItem("ucl-practice-v1",JSON.stringify(practiceHistory))}function syncPractice(){if(!practice)return;const i=practiceHistory.findIndex(p=>p.id===practice.id);if(i>=0)practiceHistory[i]=structuredClone(practice);else practiceHistory.unshift(structuredClone(practice));persistPractice()}
-function practiceTotals(){const rows=practice?.rounds||[];let a=0,b=0;for(const r of rows){const diff=r.a-r.b;a+=Math.max(0,diff);b+=Math.max(0,-diff)}return {a,b}}
-function practiceMetric(rows,k){const sum=f=>rows.reduce((n,r)=>n+Number(f(r)||0),0),count=rows.length,holes=sum(r=>r[k+"In"]),on=sum(r=>r[k+"On"]),points=sum(r=>r[k]),opp=k==="a"?"b":"a";return {count,points,holes,on,off:count*4-holes-on,ppr:count?(points/count).toFixed(2):"—",oppPpr:count?(sum(r=>r[opp])/count).toFixed(2):"—",dpr:count?((points-sum(r=>r[opp]))/count).toFixed(2):"—",fours:rows.filter(r=>r[k+"In"]===4).length,four:count?(100*rows.filter(r=>r[k+"In"]===4).length/count).toFixed(1)+"%":"—",inPct:count?(100*holes/(count*4)).toFixed(1)+"%":"—",onPct:count?(100*on/(count*4)).toFixed(1)+"%":"—",offPct:count?(100*(count*4-holes-on)/(count*4)).toFixed(1)+"%":"—"}}
-function practicePlayerCard(name,rows,k){const m=practiceMetric(rows,k);return '<article class="practice-player-stats"><h3>'+safe(name)+'</h3><div class="practice-metrics">'+[["PPR",m.ppr],["Opponent PPR",m.oppPpr],["Total Points",m.points],["DPR",m.dpr],["Bags In",m.holes],["Bags In %",m.inPct],["Bags On",m.on],["Bags On %",m.onPct],["Bags Off",m.off],["Bags Off %",m.offPct],["Four Baggers",m.fours],["Four Bagger %",m.four]].map(([label,v])=>'<div><span>'+label+'</span><strong>'+v+'</strong></div>').join("")+'</div></article>'}
-function practiceSessionDetail(p){if(!p)return '<p>Session not found</p>';return '<div class="practice-dashboard"><button class="action" data-action="page:practice">Back to Practice</button><h1>Session Statistics</h1><div class="practice-session-summary"><strong>'+safe(p.a)+(p.mode==="solo"?"":" vs "+safe(p.b))+'</strong><span>'+new Date(p.created).toLocaleDateString()+' · '+p.rounds.length+' rounds</span></div><div class="practice-player-grid">'+practicePlayerCard(p.a,p.rounds,"a")+(p.mode==="solo"?"":practicePlayerCard(p.b,p.rounds,"b"))+'</div><section class="panel"><h2 class="center-title">Round by Round</h2><div class="round-detail-list">'+p.rounds.map((r,i)=>'<div class="round-detail-row '+(r.editedAt?"was-edited":"")+'"><strong>Round '+(i+1)+'</strong><span class="round-detail-score">'+r.a+(p.mode==="solo"?'':' – '+r.b)+(r.editedAt?'<sup class="round-edited" title="Score edited" aria-label="Score edited">*</sup>':'')+'</span></div>').join('')+'</div></section></div>'}
-function practiceDashboard(){const sessions=practiceHistory.filter(p=>(practiceFilter==="active")===(!p.completed)),completed=practiceHistory.filter(p=>p.completed),rounds=completed.flatMap(p=>p.rounds),m=practiceMetric(rounds,"a");return '<div class="practice-dashboard"><h1>Practice</h1><section class="panel"><div class="sectionhead"><h2>Sessions</h2><button class="action primary" data-action="practicenew">New Session</button></div><div class="mytoggle"><button class="'+(practiceFilter==="active"?"selected":"")+'" data-action="practicefilter:active">Active</button><button class="'+(practiceFilter==="completed"?"selected":"")+'" data-action="practicefilter:completed">Completed</button></div>'+(sessions.length?sessions.slice(0,3).map(p=>'<button class="practice-session" data-action="practiceopen:'+p.id+'"><strong>'+safe(p.a)+(p.mode==="solo"?"":" vs "+safe(p.b))+'</strong><span class="session-round-count">'+safe(p.mode==="solo"?"Solo":p.mode==="doubles"?"Doubles":"Singles")+' · '+p.rounds.length+' rounds</span><span class="session-date">'+new Date(p.created).toLocaleDateString()+'</span></button>').join(""):'<p class="muted">No '+practiceFilter+' sessions yet.</p>')+(sessions.length>=3?'<button class="action" data-action="page:practicesessions">View More Sessions</button>':"")+'</section><section class="panel"><div class="sectionhead"><h2>Practice Statistics</h2><button class="action" data-action="page:practicestats">Detailed Stats</button></div><div class="advancedgrid practice-snapshot"><div class="advancedstat"><span>Completed Sessions</span><strong>'+completed.length+'</strong></div><div class="advancedstat"><span>Rounds</span><strong>'+m.count+'</strong></div><div class="advancedstat"><span>PPR</span><strong>'+m.ppr+'</strong></div></div></section></div>'}
-function practiceSessions(){const all=practiceHistory.filter(p=>(practiceFilter==="active")===(!p.completed)),pages=Math.max(1,Math.ceil(all.length/10)),pg=Math.min(practicePage,pages-1);return '<div class="practice-dashboard"><button class="action" data-action="page:practice">Back to Practice</button><h1>'+ (practiceFilter==="active"?"Active":"Completed")+' Sessions</h1>'+all.slice(pg*10,pg*10+10).map(p=>'<button class="practice-session" data-action="practiceopen:'+p.id+'"><strong>'+safe(p.a)+(p.mode==="solo"?"":" vs "+safe(p.b))+'</strong><span>'+p.rounds.length+' rounds</span><span>'+new Date(p.created).toLocaleDateString()+'</span></button>').join("")+'<div class="pagination"><button class="action" data-action="practicepage:'+(pg-1)+'" '+(pg===0?"disabled":"")+'>Previous</button><span>Page '+(pg+1)+' of '+pages+'</span><button class="action" data-action="practicepage:'+(pg+1)+'" '+(pg===pages-1?"disabled":"")+'>Next</button></div></div>'}
-function practiceStats(){const all=practiceHistory.filter(p=>p.completed&&(practiceStatsFormat==="all"||p.mode===practiceStatsFormat)),rounds=all.flatMap(p=>p.rounds);return '<div class="practice-dashboard"><button class="action" data-action="page:practice">Back to Practice</button><h1>Practice Statistics</h1><label class="practice-filter">Format <select id="practiceStatsFormat" class="field">'+[["all","All Formats"],["versus","Singles"],["doubles","Doubles"],["solo","Solo"]].map(([v,t])=>'<option value="'+v+'" '+(practiceStatsFormat===v?"selected":"")+'>'+t+'</option>').join("")+'</select></label><div class="practice-session-summary">'+all.length+' completed sessions · '+rounds.length+' rounds</div><div class="practice-player-grid">'+practicePlayerCard("Your Practice",rounds,"a")+'</div></div>'}
-function gameMode(){const rows=practice?.rounds||[],total=practiceTotals(),entry=practiceEntry||{},solo=practice?.mode==="solo";if(!practice)return '<div class="game-setup"><h1>New Practice Session</h1><form class="panel" id="practiceForm"><h2>Session Setup</h2><fieldset class="firstbag"><legend>Format</legend><label><input type="radio" name="mode" value="versus" checked> Singles</label><label><input type="radio" name="mode" value="doubles"> Doubles</label><label><input type="radio" name="mode" value="solo"> Solo</label></fieldset><div id="practiceNames">'+[0,1,2,3].map((n)=>'<label class="practice-name" data-player-index="'+n+'">Player '+(n+1)+'<input class="field player-search" name="playerSearch'+n+'" list="practice-player-list" placeholder="Search registered players" value="'+(n===0?"Jordan Matthews":"")+'"><span class="guest-choice"><input type="checkbox" name="guest'+n+'"> Guest write-in</span><input class="field guest-name" name="guestname'+n+'" placeholder="Guest name" hidden></label>').join("")+'</div><datalist id="practice-player-list">'+players.map(p=>'<option value="'+safe(p.name)+'"></option>').join("")+'</datalist><button class="action primary" type="submit">Start Practice</button></form></div>';const names={a:practice.a,b:practice.b},view=Number.isInteger(entry.view)?entry.view:rows.length+1,shown=rows[view-1],gameFinished=!solo&&(total.a>=21||total.b>=21);return '<div class="scoreboard-shell"><header class="scoreboard-top"><strong>Practice · '+(solo?"Solo":practice.mode==="doubles"?"Doubles":"Singles")+'</strong><button data-action="practicemenu" class="scoreboard-menu-button" aria-label="Scoreboard options">•••</button></header>'+(entry.menu?'<div class="scoreboard-menu"><button data-action="practicehome">Practice Dashboard</button><button data-action="practiceend">End Session</button><button data-action="practicemenu">Close Menu</button></div>':"")+'<div class="scoreboard-players">'+(solo?["a"]:["a","b"]).map(k=>'<button class="scoreboard-player '+(practice.first===k&&!solo?"has-first":"")+'" data-action="practicepick:both"><span class="scoreboard-player-name">'+safe(names[k])+'</span><strong class="scoreboard-total">'+(solo?rows.reduce((n,r)=>n+r.a,0):total[k])+'</strong><span class="scoreboard-foot">'+(practice.first===k&&!solo?"FIRST BAG":"TAP TO ENTER ROUND")+'</span></button>').join("")+'</div><div class="scoreboard-status">Round '+(view)+(shown?' · '+shown.a+(solo?"":" – "+shown.b):"")+'</div><div class="scoreboard-rounds">'+rows.map((r,i)=>'<button class="round-history '+(view===i+1?"selected":r.editedAt?"was-edited":"")+'" data-action="practiceround:'+ (i+1)+'"><small>R'+(i+1)+'</small><strong>'+r.a+(solo?"":" – "+r.b)+'</strong>'+(r.editedAt?'<sup class="round-edited" title="Score edited" aria-label="Score edited">*</sup>':'')+'</button>').join("")+'<button class="round-history '+(view===rows.length+1?"selected":"")+'" data-action="practiceround:'+(rows.length+1)+'">R'+(rows.length+1)+'</button></div>'+(gameFinished&&!practice.completed?'<button class="scoreboard-save finalize-game" data-action="practicefinish">Submit Game</button>':'')+(practiceDialog==="end"?'<div class="scoreboard-overlay"><div class="scoreboard-dialog" role="dialog" aria-modal="true" aria-label="Save session"><h2>Would you like to save this session?</h2><p>You can save it or discard it.</p><div class="session-dialog-actions"><button class="action primary" data-action="practiceendchoice:save">Yes, Save</button><button class="action" data-action="practiceendchoice:discard">No, Discard</button><button class="action ghost" data-action="practiceendchoice:cancel">Keep Playing</button></div></div></div>':"")+(entry.chooseFirst?'<div class="scoreboard-overlay"><div class="scoreboard-dialog" role="dialog" aria-modal="true"><h2>Who Has First Bag?</h2><div class="firstbag-choices"><button data-action="practicefirst:a">'+safe(practice.a)+'</button><button data-action="practicefirst:b">'+safe(practice.b)+'</button></div></div></div>':"")+(entry.side?'<div class="scoreboard-overlay"><div class="scoreboard-dialog" role="dialog" aria-modal="true"><div class="scoreboard-dialog-head"><h2>Round '+(view)+'</h2><button data-action="practicecancel" aria-label="Close">×</button></div>'+(practice.mode==="doubles"?'<div class="practice-matchup-selector"><h3>Who is throwing this round?</h3><div class="thrower-select-grid"><label>Team 1<select class="field" id="practiceThrowerA"><option value="">Select player</option>'+[0,1].map(i=>'<option value="'+i+'" '+(entry.throwerA===i?"selected":"")+'>'+safe(practice.playerNames?.[i]||"Player "+(i+1))+'</option>').join("")+'</select></label><label>Team 2<select class="field" id="practiceThrowerB"><option value="">Select player</option>'+[2,3].map(i=>'<option value="'+i+'" '+(entry.throwerB===i?"selected":"")+'>'+safe(practice.playerNames?.[i]||"Player "+(i+1))+'</option>').join("")+'</select></label></div></div>':"")+'<div class="dual-round-entry">'+(solo?["a"]:["a","b"]).map(k=>'<div><h3>'+safe(names[k])+'</h3><div class="scoreboard-numbers">'+Array.from({length:13},(_,n)=>'<button class="'+(entry[k]?.points===n?'picked':'')+'" data-action="practicenumber:'+k+':'+n+'">'+n+'</button>').join("")+'</div>'+(entry.options?.side===k?'<div class="scoreboard-combinations">'+entry.options.values.map((o,i)=>'<button data-action="practicebags:'+k+':'+i+'">'+o.holes+' In</button>').join("")+'</div>':"")+'</div>').join("")+'</div><button class="scoreboard-save" data-action="practicecommit" '+(!entry.a||entry.a.holes===null||(!solo&&(!entry.b||entry.b.holes===null))||(practice.mode==="doubles"&&(!Number.isInteger(entry.throwerA)||!Number.isInteger(entry.throwerB)))?"disabled":"")+'>'+(view<rows.length?"Update Round":"Submit Round")+'</button></div></div>':"")+'</div>'}
-function playerMatchHistory(id){return numberedMatches(state.matches).filter(m=>m.status==="Final"&&participated(m,id)).sort((a,b)=>String(event(b.eventId)?.date||"").localeCompare(String(event(a.eventId)?.date||""))||(b.matchNumber||0)-(a.matchNumber||0))}
-function historyRow(m){const win=includesPlayer(m.scoreA>m.scoreB?m.a:m.b,playerId);return '<div class="listitem profile-match-row"><div class="profile-match-info"><strong>'+safe(event(m.eventId)?.name||"Event")+'</strong><p class="small">'+safe(event(m.eventId)?.format||"Singles")+' · '+safe(person(m.a))+' vs '+safe(person(m.b))+' · '+m.scoreA+'–'+m.scoreB+'</p></div><span class="history-result '+(win?"win":"loss")+'" aria-label="'+(win?"Win":"Loss")+'">'+(win?"W":"L")+'</span>'+btn("View match","match:"+m.id,"tiny tournament-view match-view")+'</div>'}
-function profile(){const history=playerMatchHistory(playerId);return '<div class="profile-page"><div class="eyebrow">Player profile</div><h1>'+safe(person(playerId))+'</h1><p>'+safe(players.find(p=>p.id===playerId)?.city||"")+'</p><div class="actions profile-actions">'+btn("My Statistics","page:stats","primary")+btn("Favorites","page:favorites")+btn("Find Tournaments","page:events")+btn("Director Tools","page:director","ghost")+btn("Log out","logout","ghost")+'</div><section class="panel profile-history-section competition-section"><div class="competition-section-heading"><div><span class="section-kicker">RECENT RESULTS</span><h2>Match History</h2></div><span class="competition-count">'+history.length+' completed</span></div><div class="tournament-list">'+(history.length?history.slice(0,3).map(historyRow).join(""):'<p class="empty-tournaments">No completed matches yet.</p>')+'</div>'+(history.length>3?'<button class="more-tournaments" data-action="page:matchhistory">View all matches <span aria-hidden="true">→</span></button>':'')+'<p class="small history-disclaimer">Fictional sample match results, not official tournament records.</p></section></div>'}
-function matchHistoryPage(){const history=playerMatchHistory(playerId),query=matchHistorySearch.trim().toLowerCase(),rows=history.filter(m=>(String(event(m.eventId)?.name||"")+" "+String(event(m.eventId)?.city||"")+" "+person(m.a)+" "+person(m.b)).toLowerCase().includes(query));return '<div class="match-history-page"><div class="eyebrow">Player profile</div><h1>Match History</h1><button class="action navigation-back" data-action="page:profile">← Back to Profile</button><section class="panel profile-history-section competition-section"><div class="competition-section-heading"><div><span class="section-kicker">ALL RESULTS</span><h2>Completed Matches</h2></div><span class="competition-count">'+rows.length+' matches</span></div><div class="my-tournament-search"><label for="matchHistorySearch">Find a match</label><div class="my-tournament-search-controls"><input class="field" type="search" id="matchHistorySearch" placeholder="Tournament, opponent or city" value="'+safe(matchHistorySearch)+'">'+(matchHistorySearch?'<button class="search-clear-button" data-action="matchhistoryclear">Clear</button>':'')+'</div></div><div class="tournament-list">'+(rows.length?rows.map(historyRow).join(""):'<p class="empty-tournaments">No matches found.</p>')+'</div><p class="small history-disclaimer">Fictional sample match results, not official tournament records.</p></section></div>'}
-
-
-function boardCenter(){
- if(batteryViewTimer==null&&typeof window.setInterval==="function")batteryViewTimer=window.setInterval(()=>{if(page==="boardcenter")render()},60_000);
- const id=floorEventId||state.eventGroups?.find(x=>boardStations(state,x.id).length)?.id||state.eventGroups?.[0]?.id;
- floorEventId=id;return renderBoardCommand(state,id,person,readBoardBattery(localStorage));
-}
-function tabletView(){
- if(stationId && batteryReporterStation!==stationId){
-  batteryReporterStop?.();
-  batteryReporterStation=stationId;
-  batteryReporterStop=startBoardBatteryReporter({
-   stationId,navigatorLike:window.navigator,storage:localStorage,
-   setIntervalFn:typeof window.setInterval==="function"?window.setInterval.bind(window):null,
-   clearIntervalFn:typeof window.clearInterval==="function"?window.clearInterval.bind(window):null
+state.logs ??= [];
+state.events.forEach((e) => {
+  if (e.status === "Upcoming" && !e.registeredIds)
+    e.registeredIds = e.fictional ? e.ids.filter((id) => id !== 1) : [...e.ids];
+});
+/* Stable fictional scheduled match for dashboard and spectator testing. */ if (
+  !state.events.some((e) => e.id === "demo-live-preview")
+) {
+  state.events.push({
+    id: "demo-live-preview",
+    name: "UCL Test Tournament",
+    venue: "Practice Tournament Board",
+    city: "Raleigh, NC",
+    status: "Live",
+    format: "Singles",
+    ids: [1, 2],
+    fictional: true,
   });
- }
- return renderBoardTablet(state,stationId,person);
 }
-
-
-function directorCorrectionsPage(){
- if(!state.director)return '<section class="panel"><h1>Director Access Required</h1><p>Enable demo director access before editing tournament records.</p>'+btn("Director Tools","page:director","primary")+'</section>';
- const allowed=state.events||[];
- if(!allowed.find(t=>t.id===correctionTournamentId))correctionTournamentId=allowed.find(t=>["Active","Live"].includes(t.status))?.id||allowed[0]?.id;
- const own=state.matches.filter(m=>m.eventId===correctionTournamentId);
- if(!own.some(m=>m.id===correctionMatchId)){correctionMatchId=own[0]?.id||null;correctionRound=1}
- const html=renderDirectorCorrectionPage(state,{tournamentId:correctionTournamentId,matchId:correctionMatchId,kind:correctionKind,roundNumber:correctionRound,person});
- return (correctionNotice?'<p class="director-correction-notice" role="status">'+safe(correctionNotice)+'</p>':'')+html;
+if (!state.matches.some((m) => m.id === "demo-live-preview-W1-0")) {
+  state.matches.push({
+    id: "demo-live-preview-W1-0",
+    eventId: "demo-live-preview",
+    side: "W",
+    round: 1,
+    slot: 0,
+    matchNumber: 1,
+    a: 1,
+    b: 2,
+    status: "Scheduled",
+    scoreA: 0,
+    scoreB: 0,
+    court: 3,
+  });
 }
-
-function directorRoster(){
- const list=searchableRoster(players,isPublicView()?[]:accounts);
- state.localPlayerIds??={};state.localPlayerNames??={};
- const local=list.filter(p=>p.local);
- for(const p of local){
-  if(!state.localPlayerIds[p.id]){
-   const used=new Set(Object.values(state.localPlayerIds).map(Number));
-   let number=10001;while(used.has(number))number++;
-   state.localPlayerIds[p.id]=number;
+if (!state.favorites.includes("demo-live-preview")) state.favorites.push("demo-live-preview");
+localStorage.setItem(key, JSON.stringify(state));
+const scenarioVersion = 6;
+if (state.scenarioVersion !== scenarioVersion) {
+  const old = new Set(
+    state.events
+      .filter((e) => e.fictional || e.id.startsWith("demo-") || ["queen", "classic"].includes(e.id))
+      .map((e) => e.id)
+  );
+  state.events = state.events.filter((e) => !old.has(e.id));
+  state.matches = state.matches.filter((m) => !old.has(m.eventId));
+  state.scorecards = state.scorecards.filter((x) => !old.has(x.matchId));
+  const singles = {
+    id: "ucl-singles-live",
+    name: "UCL Singles Showcase",
+    venue: "Triangle Bag Co.",
+    city: "Raleigh, NC",
+    status: "Active",
+    format: "Singles",
+    ids: [1, 2, 3, 4],
+    fictional: true,
+  };
+  const doubles = {
+    id: "ucl-doubles-live",
+    name: "UCL Doubles Showcase",
+    venue: "The Toss House",
+    city: "Charlotte, NC",
+    status: "Active",
+    format: "Doubles",
+    ids: [
+      [1, 3],
+      [2, 4],
+      [5, 6],
+      [7, 8],
+    ],
+    fictional: true,
+  };
+  const upcoming = {
+    id: "ucl-winter-upcoming",
+    name: "UCL Winter Open",
+    venue: "Carolina Cornhole Hall",
+    city: "Raleigh, NC",
+    date: "2026-12-12",
+    status: "Upcoming",
+    format: "Singles",
+    ids: [1, 2, 3, 4, 5, 6, 7, 8],
+    registeredIds: [2, 3, 4],
+    fictional: true,
+  };
+  const sm = makeDoubleElimination(singles.ids, singles.id),
+    dm = makeDoubleElimination(doubles.ids, doubles.id);
+  const a = sm[0],
+    b = dm[0];
+  a.status = "In Progress";
+  a.court = 2;
+  b.status = "In Progress";
+  b.court = 5;
+  const rounds = [
+    [2, 1, 1, 2],
+    [1, 2, 2, 0],
+    [2, 0, 1, 1],
+  ];
+  for (const [m, values] of [
+    [a, rounds],
+    [
+      b,
+      [
+        [1, 2, 2, 0],
+        [2, 1, 1, 2],
+        [1, 1, 1, 0],
+      ],
+    ],
+  ])
+    values.forEach(([aIn, aOn, bIn, bOn], i) =>
+      state.scorecards.push({
+        id: m.id + "-r" + i,
+        matchId: m.id,
+        a: m.a,
+        b: m.b,
+        aIn,
+        aOn,
+        bIn,
+        bOn,
+      })
+    );
+  state.events.push(singles, doubles, upcoming);
+  state.matches.push(...sm, ...dm);
+  state.favorites = [
+    ...new Set([
+      ...(state.favorites || []).filter((id) => !old.has(id)),
+      singles.id,
+      doubles.id,
+      upcoming.id,
+    ]),
+  ];
+  const history = seedTournamentHistory();
+  state.events.push(...history.events);
+  state.matches.push(...history.matches);
+  state.scorecards.push(...history.scorecards);
+  state.scenarioVersion = scenarioVersion;
+  localStorage.setItem(key, JSON.stringify(state));
+}
+state.playerFollows ??= {};
+const eventMigrated = initializeEventHierarchy(state);
+const boardMigrated = initializeBoardFloor(state);
+if (eventMigrated || boardMigrated) localStorage.setItem(key, JSON.stringify(state));
+let leaderboardQuery = "",
+  leaderboardState = "all",
+  leaderboardCity = "all",
+  leaderboardFormat = "singles",
+  playerDetailId = null,
+  playersHubTab = "discover",
+  playersHubQuery = "",
+  eventGroupId = null,
+  eventGroupTab = "overview",
+  eventScoresSearch = "",
+  floorEventId = null,
+  stationId = null,
+  correctionTournamentId = null,
+  correctionMatchId = null,
+  correctionKind = "result",
+  correctionRound = 1,
+  correctionNotice = "",
+  studioParentId = null,
+  studioTournamentId = null,
+  studioDoorDate = null,
+  flexStationId = null;
+let batteryReporterStop = null,
+  batteryReporterStation = null,
+  batteryViewTimer = null;
+let favoriteTab = "all",
+  pendingFavorite = null,
+  favoriteToastTimer = null,
+  pendingRemoval = null;
+let favoriteStore = { owner: null, rows: [], ready: false, error: null, service: null },
+  favoriteBusy = false;
+let publicMenuOpen = false,
+  spectatorStatus = "all",
+  spectatorQuery = "",
+  equipmentQuery = "",
+  equipmentCompanyId = null;
+let spectatorPlayerPage = 1,
+  spectatorEventPage = 1,
+  leaderboardLimit = 25,
+  statsOpponentQuery = "",
+  matchFromPlayerHistory = false,
+  spectatorTab = "players",
+  spectatorOrigin = "",
+  spectatorRadius = "all",
+  publicPlayerState = "all",
+  publicPlayerCity = "all",
+  leaderboardMetric = "csr",
+  playerHistoryKind = "stats",
+  playerHistoryQuery = "",
+  playerHistoryPage = 1,
+  equipmentSlow = "all",
+  equipmentFast = "all",
+  equipmentMaterial = "all";
+let hiddenProgressionSeries = [],
+  dashboardCards = {},
+  statsPartnerQuery = "",
+  statsReturnStack = [],
+  settingsOrigin = null,
+  dashboardGroup = "venue",
+  dashboardGroupMetric = "ppr",
+  dashboardGroupSort = "metric",
+  dashboardGroupPage = 1,
+  dashboardTrendMetric = "ppr",
+  dashboardProgressionRange = {},
+  dashboardData = null,
+  playerHistoryFilters = { from: "", to: "", location: "", format: "all", result: "all" };
+const resetDashboard = () => {
+  hiddenProgressionSeries = [];
+  dashboardCards = {};
+  statsPartnerQuery = "";
+  statsOpponentQuery = "";
+  dashboardGroup = "venue";
+  dashboardGroupMetric = "ppr";
+  dashboardGroupSort = "metric";
+  dashboardGroupPage = 1;
+  dashboardTrendMetric = "ppr";
+  dashboardProgressionRange = {};
+  dashboardData = null;
+};
+const themeMedia = window.matchMedia("(prefers-color-scheme: dark)");
+let themePreference = "light";
+try {
+  const stored = localStorage.getItem("ucl-theme");
+  if (["light", "dark", "system"].includes(stored)) themePreference = stored;
+} catch {}
+function applyTheme() {
+  const dark = themePreference === "dark" || (themePreference === "system" && themeMedia.matches);
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  document
+    .querySelectorAll('input[name="uclTheme"]')
+    .forEach((input) => (input.checked = input.value === themePreference));
+}
+document.addEventListener("change", (e) => {
+  const input = e.target;
+  if (!input.matches('input[name="uclTheme"]') || !input.checked) return;
+  themePreference = input.value;
+  try {
+    localStorage.setItem("ucl-theme", themePreference);
+  } catch {}
+  applyTheme();
+});
+themeMedia.addEventListener?.("change", applyTheme);
+applyTheme();
+const equipmentFilters = () => ({
+  query: equipmentQuery,
+  slow: equipmentSlow,
+  fast: equipmentFast,
+  material: equipmentMaterial,
+});
+let page = "home",
+  eventId = "demo-1",
+  matchId = null,
+  filter = "",
+  playerId = 1,
+  bracketTab = "overview",
+  highlight = null,
+  bracketSearch = "",
+  tournamentTab = "bracket",
+  scoreFilter = "active",
+  scoreSearch = "",
+  statsSearch = "",
+  followedPlayer = null,
+  bracketZoom = 1;
+const $ = (s) => document.querySelector(s);
+const safe = (s) =>
+  String(s ?? "").replace(
+    /[&<>"']/g,
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]
+  );
+const person = (id) =>
+  Array.isArray(id)
+    ? id.map(person).join(" & ")
+    : Number(id) === SOLO_PARTNER_ID
+      ? "Solo Slot"
+      : players.find((p) => p.id === Number(id))?.name ||
+        state.localPlayerNames?.[String(id)] ||
+        "TBD";
+const event = (id) => state.events.find((e) => e.id === id);
+const registered = (e) => e.registeredIds || e.ids || [];
+const isRegistered = (e) => registered(e).some((id) => includesPlayer(id, 1));
+const save = () => localStorage.setItem(key, JSON.stringify(state));
+const btn = (t, a, c = "") =>
+  '<button class="action ' + c + '" data-action="' + a + '">' + t + "</button>";
+const ratings = () => rating(players, state.matches);
+const current = () =>
+  ratings().find((r) => r.id === playerId) || {
+    rating: 1500,
+    games: 0,
+    wins: 0,
+    provisional: true,
+  };
+const qualified = () => current().games >= 10;
+const ppr = () => {
+  const s = playerStats(state.matches, state.scorecards, playerId);
+  return s.rounds ? s.ppr.toFixed(2) : null;
+};
+const headerBrandWord = $(".brandword");
+if (headerBrandWord) {
+  headerBrandWord.textContent = BRAND.shortName;
+  if (BRAND.showLogoInHeader) {
+    const img = document.createElement("img");
+    img.className = "ucl-header-logo";
+    img.src = BRAND.logoPath;
+    img.alt = BRAND.shortName;
+    headerBrandWord.replaceWith(img);
   }
-  state.localPlayerNames[String(state.localPlayerIds[p.id])]=p.name;
- }
- return list.map(p=>p.local?{...p,id:state.localPlayerIds[p.id]}:p);
 }
-function tournamentStudioPage(){
- if(!state.director)return '<section class="panel"><h2>Director Access Required</h2>'+btn("Director Tools","page:director","primary")+'</section>';
- studioParentId=state.eventGroups.some(g=>g.id===studioParentId)?studioParentId:state.eventGroups[0]?.id;
- const tournaments=state.events.filter(t=>t.parentEventId===studioParentId);
- if(!tournaments.some(t=>t.id===studioTournamentId))studioTournamentId=tournaments.find(t=>t.stage==="signup")?.id||tournaments[0]?.id||null;
- return renderTournamentStudio(state,{parentId:studioParentId,tournamentId:studioTournamentId,roster:directorRoster(),doorDate:studioDoorDate});
-}
-function directorBoardFlexPage(){
- if(!state.director)return '<section class="panel"><h2>Director Access Required</h2>'+btn("Director Tools","page:director","primary")+'</section>';
- return renderBoardFlex(state,{stationId:flexStationId,person});
-}
-function director(){
- const options=(state.eventGroups||[]).map(g=>'<option value="'+safe(g.id)+'">'+safe(g.name)+' · '+safe(g.city)+'</option>').join("");
- return '<div class="eyebrow">Organizer workspace</div><h1>Tournament Director</h1><div class="notice">Demo director mode is not secure authentication. Events, tournaments and results are saved only in this browser.</div><section class="panel"><h2>Director access</h2>'+btn(state.director?"Disable demo access":"Enable demo access","director","primary")+'</section>'+(state.director?'<div class="director-event-forms"><section class="panel"><span class="section-kicker">STEP 1 · PARENT EVENT</span><h2>Host an Event</h2><p>One event represents the date and venue. Add multiple tournament brackets inside it.</p><form id="directorEventForm"><label>Event name<input class="field" name="name" required maxlength="80" placeholder="e.g. Saturday Night Cornhole"></label><label>Venue<input class="field" name="venue" required maxlength="80"></label><label>City / State<input class="field" name="city" required maxlength="80" placeholder="Raleigh, NC"></label><label>Date<input class="field" name="date" type="date"></label><button class="action primary" type="submit">Create Event</button></form></section><section class="panel"><span class="section-kicker">STEP 2 · TOURNAMENT STUDIO</span><h2>Formats, Registration & Seeding</h2><p>Create blind draws, singles, set teams and swap tournaments. Add players, track entry and door fees, select seeding and launch brackets.</p>'+btn("Open Tournament Studio","page:tournamentstudio","primary")+'</section></div><section class="panel"><h2>Match Corrections & Auditing</h2><p>Enter manual scores or forfeits, correct round data, adjust matchups, and inspect the correction history.</p>'+btn("Open Match Corrections","page:directorcorrections","primary")+'</section><section class="panel"><h2>Board Scoring Operations</h2><p>Manage physical boards, assign ready matches, and preview the touch-friendly scoring interface.</p>'+btn("Open Board Command Center","page:boardcenter","primary")+'</section><section class="panel"><h2>Manage Events & Scores</h2><p>Each parent event contains its own brackets and event-wide scoreboard.</p>'+btn("Export Throw Data (CSV)","export:rounds","ghost")+(state.eventGroups||[]).map(g=>'<div class="listitem director-event-entry"><div><strong>'+safe(g.name)+'</strong><p class="small">'+childTournaments(state,g.id).length+' brackets · '+safe(g.city)+'</p></div>'+btn("Manage Event","eventgroup:"+g.id,"tiny")+'</div>').join("")+'</section>':'');
-}
-function liveMatchCard(m){
- const rounds=state.scorecards.filter(r=>r.matchId===m.id),sc=m.a&&m.b?scorecard(rounds,m.a,m.b,{maxRounds:Number(event(m.eventId)?.roundLimit||0)}):null;
- const doubles=Array.isArray(m.a)&&Array.isArray(m.b),teamA=Array.isArray(m.a)?m.a:[m.a],teamB=Array.isArray(m.b)?m.b:[m.b];
- const a=sc?.scoreA??(m.scoreA||0),b=sc?.scoreB??(m.scoreB||0);
- function throwerIndex(r,i,side,team){const explicit=side==="a"?r.throwerA:r.throwerB;const found=team.findIndex(id=>String(id)===String(explicit));return found>=0?found:i%team.length}
- function playerCard(id,index,side,team){
-  const own=rounds.filter((r,i)=>throwerIndex(r,i,side,team)===index);
-  const holes=own.reduce((n,r)=>n+Number(r[side+"In"]||0),0),on=own.reduce((n,r)=>n+Number(r[side+"On"]||0),0),off=own.length*4-holes-on;
-  const points=holes*3+on,oppSide=side==="a"?"b":"a",oppPoints=own.reduce((n,r)=>n+3*Number(r[oppSide+"In"]||0)+Number(r[oppSide+"On"]||0),0);
-  const pct=(n,d)=>d?(n/d*100).toFixed(1)+"%":"—";
-  const metrics=[["PPR",own.length?(points/own.length).toFixed(2):"—"],["Opponent PPR",own.length?(oppPoints/own.length).toFixed(2):"—"],["Total Points",points],["DPR",own.length?((points-oppPoints)/own.length).toFixed(2):"—"],["Bags In",holes],["Bags In %",pct(holes,own.length*4)],["Bags On",on],["Bags On %",pct(on,own.length*4)],["Bags Off",off],["Bags Off %",pct(off,own.length*4)],["Four Baggers",own.filter(r=>Number(r[side+"In"])===4).length],["Four Bagger %",pct(own.filter(r=>Number(r[side+"In"])===4).length,own.length)]];
-  return '<article class="doubles-player team-'+side+'"><div class="doubles-player-heading"><strong>'+safe(person(id))+'</strong><span class="throwing-position">vs '+safe(person((side==="a"?teamB:teamA)[index]??(side==="a"?teamB:teamA)[0]))+'</span></div><div class="doubles-player-metrics">'+metrics.map(([label,value])=>'<div><small>'+label+'</small><b>'+value+'</b></div>').join("")+'</div></article>'
- }
- const playersPanel=doubles?'<div class="doubles-matchup"><div class="doubles-team team-a"><h3>Team 1</h3>'+teamA.map((id,i)=>playerCard(id,i,"a",teamA)).join("")+'</div><div class="doubles-versus">VS</div><div class="doubles-team team-b"><h3>Team 2</h3>'+teamB.map((id,i)=>playerCard(id,i,"b",teamB)).join("")+'</div></div>':'';
- const history=rounds.length?'<section class="panel"><h2>Round-by-Round</h2><div class="match-rounds">'+sc.history.map((x,i)=>{
-  const r=rounds[i],pairA=throwerIndex(r,i,"a",teamA),pairB=throwerIndex(r,i,"b",teamB);
-  const playerTiles=doubles?'<div class="round-all-players">'+[...teamA.map((id,j)=>({id,j,side:"a",active:j===pairA,points:x.pointsA})),...teamB.map((id,j)=>({id,j,side:"b",active:j===pairB,points:x.pointsB}))].map(p=>'<div class="round-player team-'+p.side+(p.active?' is-throwing':'')+'"><span>'+safe(person(p.id))+'</span>'+(p.active?'<b>'+p.points+' pts</b>':'<span class="not-throwing">—</span>')+'</div>').join("")+'</div>':'<div class="round-throwers"><div class="round-thrower team-a"><span>'+safe(person(teamA[0]))+'</span><b>'+x.pointsA+'</b></div><div class="round-thrower team-b"><span>'+safe(person(teamB[0]))+'</span><b>'+x.pointsB+'</b></div></div>';
-  return '<div class="match-round"><div class="round-label">Round '+(i+1)+'</div>'+playerTiles+'<div class="round-running">Match score <strong>'+x.scoreA+'–'+x.scoreB+'</strong></div></div>'
- }).join("")+'</div></section>':'';
- return '<section class="panel scorecard"><div class="sectionhead"><h2>Match Score</h2><span class="pill '+(m.status==="In Progress"?"red":"")+'">'+(m.status==="In Progress"?"● LIVE":m.status==="Final"?"Final":"Scheduled")+'</span></div><div class="scoreline"><div class="scoreplayer"><span class="scorename">'+safe(person(m.a))+'</span><strong>'+a+'</strong></div><span class="versus">–</span><div class="scoreplayer"><span class="scorename">'+safe(person(m.b))+'</span><strong>'+b+'</strong></div></div><div class="matchmetadata">Board '+(m.court||"Unassigned")+' · '+rounds.length+' rounds</div>'+playersPanel+(!doubles&&rounds.length?'<div class="practice-player-grid">'+practicePlayerCard(person(m.a),rounds.map(r=>({aIn:r.aIn,aOn:r.aOn,bIn:r.bIn,bOn:r.bOn,a:3*r.aIn+r.aOn,b:3*r.bIn+r.bOn})),"a")+practicePlayerCard(person(m.b),rounds.map(r=>({aIn:r.aIn,aOn:r.aOn,bIn:r.bIn,bOn:r.bOn,a:3*r.aIn+r.aOn,b:3*r.bIn+r.bOn})),"b")+'</div>':'')+'</section>'+history;
+function match(m) {
+  const win = m.status === "Final" ? (m.scoreA > m.scoreB ? m.a : m.b) : null;
+  const rows = state.scorecards.filter((r) => r.matchId === m.id),
+    sc =
+      rows.length && m.a && m.b
+        ? scorecard(rows, m.a, m.b, { maxRounds: Number(event(m.eventId)?.roundLimit || 0) })
+        : null;
+  return (
+    '<article class="game ' +
+    (followedPlayer && (m.a === followedPlayer || m.b === followedPlayer) ? "tracked " : "") +
+    (highlight === m.id ? "selected" : "") +
+    '" id="game-' +
+    safe(m.id) +
+    '" data-action="match:' +
+    safe(m.id) +
+    '"><div class="meta"><span>Match ' +
+    (m.matchNumber ?? m.slot + 1) +
+    " · Round " +
+    m.round +
+    "</span><span>" +
+    (m.court ? "Board " + m.court + " · " : "") +
+    (m.status === "In Progress" ? "● LIVE" : m.status) +
+    "</span></div>" +
+    [
+      ["a", "scoreA"],
+      ["b", "scoreB"],
+    ]
+      .map(
+        ([p, score]) =>
+          '<div class="person ' +
+          (win === m[p] ? "winner" : win && m[p] ? "loser" : "") +
+          '"><span>' +
+          safe(person(m[p])) +
+          "</span><strong>" +
+          (sc ? (p === "a" ? sc.scoreA : sc.scoreB) : m.status === "Final" ? m[score] : "—") +
+          "</strong></div>"
+      )
+      .join("") +
+    "</article>"
+  );
 }
 
-function matchPage(){const m=state.matches.find(x=>x.id===matchId);if(!m)return '<p>Match not found.</p>';const e=event(m.eventId),win=winner(m),lost=loser(m),nextW=nextMatch(state.matches,m.id,"winner"),nextL=nextMatch(state.matches,m.id,"loser");let body='<div class="matchnav">'+(matchFromPlayerHistory?btn("Back to Match History","page:publicplayerhistory","ghost"):"")+btn("Back to Tournament","event:"+m.eventId,"ghost")+'<span class="muted small">'+safe(e?.name)+' · Board '+(m.court||"TBD")+' · Round '+m.round+'</span></div><h1 class="matchtitle">Match Details</h1>'+liveMatchCard(m)+(state.director?'<div class="director-match-quick-action">'+btn("Director: Correct Match","directorcorrect:"+m.id,"ghost")+btn(m.frozen?"Unfreeze Assignment":"Freeze Assignment","holdmatch:"+m.id,"ghost")+'</div>':"");if(m.status==="Final"){body+='<section class="panel"><h2>Next Match</h2>'+(win?'<div class="listitem"><strong>'+safe(person(win))+' advances</strong>'+(nextW?btn("Next Match","match:"+nextW.id,"tiny"):"")+'</div>':"")+(lost?'<div class="listitem"><span>'+safe(person(lost))+'</span>'+(nextL?btn("Losers Bracket","match:"+nextL.id,"tiny"):'<span class="muted">Eliminated</span>')+'</div>':"")+'</section>'}return body}
+function eventCard(e) {
+  return (
+    '<div class="panel flat"><div class="sectionhead"><span class="pill ' +
+    (e.status === "Live" ? "red" : "") +
+    '">' +
+    safe(e.status) +
+    '</span><span class="muted small">' +
+    e.ids.length +
+    " players</span></div><h2>" +
+    safe(e.name) +
+    "</h2><p>" +
+    safe(e.venue) +
+    " · " +
+    safe(e.city) +
+    '</p><div class="actions">' +
+    btn("View event", "event:" + e.id, "primary") +
+    "</div></div>"
+  );
+}
 
-const accountKey="ucl-demo-users",sessionKey="ucl-demo-session";
-let accounts;try{accounts=JSON.parse(localStorage.getItem(accountKey)||"[]")}catch{accounts=[]}if(!Array.isArray(accounts))accounts=[];
-for(const a of [{id:"player-demo",name:"Jordan Matthews",role:"player",playerId:1},{id:"director-demo",name:"UCL Test Director",role:"director",playerId:1}])if(!accounts.some(x=>x.id===a.id))accounts.push(a);
-localStorage.setItem(accountKey,JSON.stringify(accounts));
-let accountId=localStorage.getItem(sessionKey)||"player-demo",authMode="login";
-let entryMode="landing",browserAudience="spectator",entryDirectorIntent=false,entryMessage="",entryBusy=false;
-let realAccount=null,realDirectorRoles=[],realApplications=[],realDraftWorkspace=null,accountLoadSeq=0;
-const isPublicView=()=>entryMode==="browse";
-const publicActionAllowed=(action,value)=>PUBLIC_ACTIONS.has(action)&&
- (action!=="page"||PUBLIC_PAGES.has(value))&&
- (action!=="playerstab"||value!=="following");
-const directorAwaitingAccess=()=>realAccount?.profile?.account_kind==="director"&&!realDirectorRoles.length;
-function showEntry(mode,message=""){
- if(directorAwaitingAccess()&&!["updatepassword","forgot"].includes(mode))mode="pending";
- entryMode=mode;entryMessage=message;render();
+function tournamentStatus(e) {
+  const category = ["Active", "Live"].includes(e.status)
+    ? "active"
+    : e.status === "Upcoming"
+      ? "upcoming"
+      : "completed";
+  return (
+    '<span class="tournament-status status-' +
+    category +
+    '">' +
+    (category === "active"
+      ? '<span class="status-dot" aria-hidden="true"></span> Active'
+      : category === "upcoming"
+        ? "Upcoming"
+        : "Completed") +
+    "</span>"
+  );
 }
-async function refreshRealAccount({autoRestore=false}={}){
- const seq=++accountLoadSeq;
- const {client,accounts:service}=await getUclAuth();
- const result=await service.loadMyAccount();
- if(seq!==accountLoadSeq)return;
- if(!result){realAccount=null;clearAccountFavorites();realDirectorRoles=[];realApplications=[];realDraftWorkspace=null;if(!autoRestore)showEntry("login","Please sign in.");return}
- realAccount=result;realDirectorRoles=[];realApplications=[];realDraftWorkspace=null;
- const [roles,requests]=await Promise.all([
-   client.rpc("get_my_director_roles"),
-   client.from("director_applications").select("id,applicant_user_id,requested_role,state_code,statement,business_name,venue_address,venue_city,venue_postal_code,status,created_at,reviewed_at").order("created_at",{ascending:false}).limit(100)
- ]);
- if(seq!==accountLoadSeq)return;
- const nextRoles=roles.error?[]:(Array.isArray(roles.data)?roles.data:[]);
- let workspace=null;
- if(nextRoles.length){
-   try{workspace=await loadLeagueEventDrafts(client,result.access,nextRoles)}
-   catch{workspace={error:"Unable to load league event drafts. Refresh your account to retry."}}
- }
- if(seq!==accountLoadSeq)return;
- realDirectorRoles=nextRoles;
- realApplications=requests.error?[]:(requests.data||[]).map(x=>({...x,mine:x.applicant_user_id===result.user.id}));
- realDraftWorkspace=workspace;
- if(!directorAwaitingAccess())await loadAccountFavorites(client,result.user.id);
- if(seq!==accountLoadSeq)return;
- if(directorAwaitingAccess())showEntry("pending");
- else if(!autoRestore||entryMode==="landing"){if(pendingFavorite&&!entryDirectorIntent){resumeFavorite();return;}showEntry(entryDirectorIntent&&!nextRoles.length?"apply":"account");}
+function tournamentRow(e) {
+  return (
+    '<div class="listitem tournament-dashboard-row tournament-row"><div class="tournament-dashboard-info"><div class="tournament-row-heading"><strong>' +
+    safe(e.name) +
+    "</strong>" +
+    tournamentStatus(e) +
+    '</div><p class="small">' +
+    safe(e.format) +
+    ' <span aria-hidden="true">·</span> ' +
+    safe(e.venue) +
+    ' <span aria-hidden="true">·</span> ' +
+    safe(e.city) +
+    (e.date ? ' <span aria-hidden="true">·</span> ' + safe(e.date) : "") +
+    "</p></div>" +
+    btn("View tournament", "event:" + e.id, "tournament-view") +
+    "</div>"
+  );
 }
-async function submitEntryAuth(e){
- e.preventDefault();
- if(entryBusy)return;
- const form=e.currentTarget,kind=form.dataset.mode;
- const values=new FormData(form),email=String(values.get("email")||"");
- if(kind==="register"&&values.get("password")!==values.get("confirmPassword")){const confirm=form.querySelector("[name=confirmPassword]");confirm.setCustomValidity("Passwords must match.");confirm.reportValidity();return;}
- entryBusy=true;
- const button=form.querySelector('button[type="submit"]');if(button)button.disabled=true;
- try{
-  const {accounts}=await getUclAuth();
-  if(kind==="register"){
-   const firstName=String(values.get("firstName")||"").trim(),lastName=String(values.get("lastName")||"").trim();
-   const password=String(values.get("password")||""),confirmPassword=String(values.get("confirmPassword")||"");
-   if(password!==confirmPassword)throw Error("Passwords must match.");
-   const result=await accounts.signUp({email,password,confirmPassword,firstName,lastName,city:String(values.get("city")||""),state:String(values.get("state")||""),registrationKind:form.dataset.audience==="director"?"director":"player",requestedRole:String(values.get("requestedRole")||""),directorStatement:String(values.get("directorStatement")||"")});
-   if(result.emailConfirmationRequired)showEntry("login",form.dataset.audience==="director"?"Confirm your email to submit your director application. Sign in afterward to check its status.":"Account created. Check your email to confirm your address before signing in.");
-   else await refreshRealAccount();
-  }else{
-   const result=await accounts.signIn({email,password:String(values.get("password")||"")});
-   if(!result.authenticated)throw Error("Email confirmation may be required.");
-   await refreshRealAccount();
+function myTournamentRows() {
+  const mine = state.events.filter((e) => isRegistered(e) || state.favorites.includes(e.id));
+  const filtered = mine.filter((e) =>
+    myTournamentFilter === "active"
+      ? ["Active", "Live", "Upcoming"].includes(e.status)
+      : e.status === "Completed"
+  );
+  const ordered = filtered.sort((a, b) =>
+    myTournamentFilter === "active"
+      ? (["Active", "Live"].includes(a.status) ? 0 : 1) -
+        (["Active", "Live"].includes(b.status) ? 0 : 1)
+      : String(b.date || "").localeCompare(String(a.date || ""))
+  );
+  return (
+    '<section class="panel mytournaments competition-section"><div class="competition-section-heading"><div><span class="section-kicker">YOUR COMPETITIONS</span><h2>My Tournaments</h2></div><span class="competition-count">' +
+    filtered.length +
+    ' events</span></div><div class="mytoggle" role="group" aria-label="My tournament status"><button data-action="myfilter:active" class="' +
+    (myTournamentFilter === "active" ? "selected" : "") +
+    '" aria-pressed="' +
+    (myTournamentFilter === "active") +
+    '">Active & Upcoming</button><button data-action="myfilter:completed" class="' +
+    (myTournamentFilter === "completed" ? "selected" : "") +
+    '" aria-pressed="' +
+    (myTournamentFilter === "completed") +
+    '">Completed</button></div><div class="tournament-list">' +
+    (ordered.length
+      ? ordered.slice(0, 3).map(tournamentRow).join("")
+      : '<p class="empty-tournaments">No tournaments in this category.</p>') +
+    "</div>" +
+    (ordered.length > 3
+      ? '<button class="more-tournaments" data-action="page:mytournaments">View all tournaments <span aria-hidden="true">→</span></button>'
+      : "") +
+    "</section>"
+  );
+}
+function myTournamentPage() {
+  const mine = state.events.filter((e) => isRegistered(e) || state.favorites.includes(e.id));
+  const statusRows = mine.filter((e) =>
+    myTournamentFilter === "active"
+      ? ["Active", "Live", "Upcoming"].includes(e.status)
+      : e.status === "Completed"
+  );
+  const rows = statusRows
+    .filter((e) => matchesTournamentSearch(e, myTournamentSearch))
+    .sort((a, b) =>
+      myTournamentFilter === "active"
+        ? (["Active", "Live"].includes(a.status) ? 0 : 1) -
+            (["Active", "Live"].includes(b.status) ? 0 : 1) ||
+          String(a.date || "").localeCompare(String(b.date || ""))
+        : String(b.date || "").localeCompare(String(a.date || ""))
+    );
+  return (
+    '<div class="my-tournament-page"><div class="eyebrow">My competitions</div><h1>My Tournaments</h1><button class="action navigation-back" data-action="page:events">← Back to Tournaments</button><section class="panel mytournaments competition-section"><div class="competition-section-heading"><div><span class="section-kicker">YOUR EVENT HISTORY</span><h2>My Tournaments</h2></div><span class="competition-count">' +
+    rows.length +
+    " " +
+    (rows.length === 1 ? "event" : "events") +
+    '</span></div><div class="mytoggle"><button data-action="myfilter:active" class="' +
+    (myTournamentFilter === "active" ? "selected" : "") +
+    '" aria-pressed="' +
+    (myTournamentFilter === "active") +
+    '">Active & Upcoming</button><button data-action="myfilter:completed" class="' +
+    (myTournamentFilter === "completed" ? "selected" : "") +
+    '" aria-pressed="' +
+    (myTournamentFilter === "completed") +
+    '">Completed</button></div><div class="my-tournament-search"><label for="myTournamentSearch">Search your tournaments</label><div class="my-tournament-search-controls"><input class="field" id="myTournamentSearch" type="search" autocomplete="off" placeholder="Tournament name, city or venue" value="' +
+    safe(myTournamentSearch) +
+    '">' +
+    (myTournamentSearch
+      ? '<button class="search-clear-button" data-action="mytournamentclear" aria-label="Clear tournament search">Clear</button>'
+      : "") +
+    '</div><span class="small search-helper">Search by event name, location or venue · Showing ' +
+    rows.length +
+    " of " +
+    statusRows.length +
+    '</span></div><div class="tournament-list">' +
+    (rows.length
+      ? rows.map(tournamentRow).join("")
+      : '<p class="empty-tournaments">No tournaments found. Try another event name, city, or venue.</p>') +
+    "</div></section></div>"
+  );
+}
+function tournamentDirectory() {
+  const q = tournamentDirectoryQuery.trim().toLowerCase(),
+    filtered = state.events
+      .filter(
+        (e) =>
+          (e.name + " " + e.city + " " + e.venue + " " + e.format).toLowerCase().includes(q) &&
+          (tournamentDirectoryStatus === "all" ||
+            (tournamentDirectoryStatus === "Active"
+              ? ["Active", "Live"].includes(e.status)
+              : e.status === tournamentDirectoryStatus)) &&
+          (!tournamentDirectoryCity ||
+            e.city.toLowerCase().includes(tournamentDirectoryCity.trim().toLowerCase())) &&
+          (!tournamentDirectoryDate || String(e.date || "").slice(0, 10) >= tournamentDirectoryDate)
+      )
+      .sort((a, b) =>
+        tournamentDirectorySort === "featured"
+          ? (["Active", "Live"].includes(a.status) ? 0 : a.status === "Upcoming" ? 1 : 2) -
+              (["Active", "Live"].includes(b.status) ? 0 : b.status === "Upcoming" ? 1 : 2) ||
+            String(a.date || "9999").localeCompare(String(b.date || "9999"))
+          : tournamentDirectorySort === "date"
+            ? String(a.date || "9999").localeCompare(String(b.date || "9999"))
+            : tournamentDirectorySort === "city"
+              ? a.city.localeCompare(b.city)
+              : a.name.localeCompare(b.name)
+      );
+  const pages = Math.max(1, Math.ceil(filtered.length / tournamentDirectoryLimit)),
+    pg = Math.min(tournamentDirectoryPage, pages - 1),
+    advancedCount =
+      Number(Boolean(tournamentDirectoryCity)) + Number(Boolean(tournamentDirectoryDate)),
+    filterApplied = q || tournamentDirectoryStatus !== "all" || advancedCount;
+  return (
+    '<section class="panel tournament-discovery competition-section"><div class="competition-section-heading"><div><span class="section-kicker">EXPLORE THE CIRCUIT</span><h2>Find Tournaments</h2></div><span class="competition-count">' +
+    filtered.length +
+    ' found</span></div><div class="directory-workspace"><div class="directory-main-controls"><label class="directory-search-label"><span>Search tournaments</span><input class="field" id="directorySearch" type="search" placeholder="Search event, city or venue" value="' +
+    safe(tournamentDirectoryQuery) +
+    '"></label><label class="directory-sort-label"><span>Sort by</span><select class="field" id="directorySort">' +
+    [
+      ["featured", "Featured"],
+      ["date", "Date"],
+      ["name", "Name"],
+      ["city", "City"],
+    ]
+      .map(
+        ([v, l]) =>
+          '<option value="' +
+          v +
+          '" ' +
+          (tournamentDirectorySort === v ? "selected" : "") +
+          ">" +
+          l +
+          "</option>"
+      )
+      .join("") +
+    '</select></label><button class="directory-advanced-toggle ' +
+    (tournamentDirectoryAdvanced ? "selected" : "") +
+    '" data-action="directoryadvanced" aria-expanded="' +
+    tournamentDirectoryAdvanced +
+    '" aria-controls="directoryAdvanced">' +
+    (tournamentDirectoryAdvanced ? "Hide filters" : "More filters") +
+    (advancedCount ? " (" + advancedCount + ")" : "") +
+    '</button></div><div class="directory-status-filters" role="group" aria-label="Tournament status">' +
+    [
+      ["all", "All tournaments"],
+      ["Active", "Active"],
+      ["Upcoming", "Upcoming"],
+      ["Completed", "Completed"],
+    ]
+      .map(
+        ([value, label]) =>
+          '<button class="' +
+          (tournamentDirectoryStatus === value ? "selected" : "") +
+          '" data-action="directorystatus:' +
+          value +
+          '" aria-pressed="' +
+          (tournamentDirectoryStatus === value) +
+          '">' +
+          label +
+          "</button>"
+      )
+      .join("") +
+    "</div>" +
+    (tournamentDirectoryAdvanced
+      ? '<div class="directory-advanced" id="directoryAdvanced"><div class="directory-advanced-grid"><label>From date<input class="field" type="date" id="directoryDate" value="' +
+        safe(tournamentDirectoryDate) +
+        '"></label><label>City or area<input class="field" id="directoryCity" placeholder="e.g. Raleigh" value="' +
+        safe(tournamentDirectoryCity) +
+        '"></label><label>Per page<select class="field" id="directoryLimit"><option value="10" ' +
+        (tournamentDirectoryLimit === 10 ? "selected" : "") +
+        '>10</option><option value="25" ' +
+        (tournamentDirectoryLimit === 25 ? "selected" : "") +
+        '>25</option></select></label></div><p class="small">Distance filtering will be added when verified event addresses are available.</p></div>'
+      : "") +
+    '</div><div class="directory-results-heading"><strong>' +
+    (filtered.length
+      ? "Showing " +
+        (pg * tournamentDirectoryLimit + 1) +
+        "–" +
+        Math.min((pg + 1) * tournamentDirectoryLimit, filtered.length) +
+        " of " +
+        filtered.length +
+        " tournaments"
+      : "No tournaments found") +
+    "</strong>" +
+    (filterApplied
+      ? '<button class="directory-clear" data-action="directoryclear">Clear filters</button>'
+      : "") +
+    '</div><div class="tournament-directory-list tournament-list">' +
+    (filtered.length
+      ? filtered
+          .slice(pg * tournamentDirectoryLimit, (pg + 1) * tournamentDirectoryLimit)
+          .map(tournamentRow)
+          .join("")
+      : '<p class="empty-tournaments">No events match these filters. Try another city or status.</p>') +
+    "</div>" +
+    (pages > 1
+      ? '<div class="pagination">' +
+        (pg > 0
+          ? '<button class="action" data-action="directorypage:' + (pg - 1) + '">Previous</button>'
+          : "") +
+        "<span>Page " +
+        (pg + 1) +
+        " of " +
+        pages +
+        "</span>" +
+        (pg < pages - 1
+          ? '<button class="action" data-action="directorypage:' + (pg + 1) + '">Next</button>'
+          : "") +
+        "</div>"
+      : '<div class="pagination pagination-single"><span>Page 1 of 1</span></div>') +
+    "</section>"
+  );
+}
+
+function leaderboardDashboardCard() {
+  return renderLeaderboardTeaser(buildLeaderboard(players, state.matches, "singles"));
+}
+function leaderboardPage() {
+  const roster = searchableRoster(players, isPublicView() ? [] : accounts),
+    states = leaderboardLocations(roster),
+    cities = leaderboardCities(roster, leaderboardState);
+  const rows = filterLeaderboard(
+    rankLeaderboardMetric(buildLeaderboard(roster, state.matches, leaderboardFormat), {
+      metric: leaderboardMetric,
+      format: leaderboardFormat,
+      matches: state.matches,
+      scorecards: state.scorecards,
+      statsFor: playerStats,
+    }),
+    { query: leaderboardQuery, state: leaderboardState, city: leaderboardCity }
+  );
+  return renderLeaderboardDirectory({
+    rows,
+    states,
+    cities,
+    format: leaderboardFormat,
+    state: leaderboardState,
+    city: leaderboardCity,
+    query: leaderboardQuery,
+    metric: leaderboardMetric,
+    limit: leaderboardLimit,
+  });
+}
+function playerFollows() {
+  return isPublicView() ? [] : state.playerFollows[accountId] || [];
+}
+function playersDashboardPortal() {
+  return (
+    '<section class="panel players-home-portal competition-section"><div><span class="section-kicker">PLAYER COMMUNITY</span><h2>Players</h2><p>Find competitors, follow their results, and explore ' +
+    CSR_LABEL +
+    " rankings.</p></div>" +
+    btn("Browse Players", "page:players", "primary") +
+    "</section>"
+  );
+}
+function playersDashboard() {
+  const roster = searchableRoster(players, isPublicView() ? [] : accounts),
+    sBoard = buildLeaderboard(roster, state.matches, "singles"),
+    dBoard = buildLeaderboard(roster, state.matches, "doubles");
+  const singles = new Map(sBoard.map((p) => [String(p.id), p])),
+    doubles = new Map(dBoard.map((p) => [String(p.id), p]));
+  const rows = roster.map((p) => {
+    const stats = playerStats(state.matches, state.scorecards, p.id),
+      activeEvents = playerEventSummaries(state, p.id).filter((e) => e.status === "Active").length;
+    return {
+      ...p,
+      stats,
+      games: stats.games,
+      ppr: stats.ppr,
+      activeEvents,
+      singles: singles.get(String(p.id)),
+      doubles: doubles.get(String(p.id)),
+    };
+  });
+  const html = renderPlayersHome({
+    players: rows,
+    query: playersHubQuery,
+    tab: playersHubTab,
+    following: playerFollows(),
+    publicView: isPublicView(),
+  });
+  return playersHubTab === "rankings"
+    ? html.replace('<div id="playersRankingsSlot"></div>', leaderboardPage())
+    : html;
+}
+function publicDiscovery() {
+  if (spectatorTab === "events")
+    return spectatorHome(publicGroups(), {
+      tab: "events",
+      status: spectatorStatus,
+      query: spectatorQuery,
+      origin: spectatorOrigin,
+      radius: spectatorRadius,
+      page: spectatorEventPage,
+    });
+  const roster = searchableRoster(players, []),
+    ratings = new Map(
+      buildLeaderboard(roster, state.matches, "singles").map((p) => [String(p.id), p])
+    );
+  const metricsFor = (p) => {
+    const m = playerStats(state.matches, state.scorecards, p.id),
+      r = ratings.get(String(p.id));
+    return {
+      csr: r?.qualified ? r.csr : null,
+      ppr: m.ppr,
+      winPct: m.games ? (100 * m.wins) / m.games : null,
+    };
+  };
+  return spectatorHome(publicGroups(), {
+    tab: spectatorTab,
+    playersHtml: renderPublicPlayerSearch({
+      players: roster,
+      query: playersHubQuery,
+      state: publicPlayerState,
+      city: publicPlayerCity,
+      page: spectatorPlayerPage,
+      metricsFor,
+    }),
+    status: spectatorStatus,
+    query: spectatorQuery,
+    origin: spectatorOrigin,
+    radius: spectatorRadius,
+    page: spectatorEventPage,
+  });
+}
+function analyticsEvent(id) {
+  const t = event(id);
+  if (!t) return null;
+  const parent = parentForTournament(state, id);
+  return {
+    ...t,
+    date: t.date || parent?.date,
+    city: t.city || parent?.city,
+    venue: t.venue || parent?.venue,
+    eventTier:
+      t.eventTier || parent?.eventTier || (t.fictional === true ? DEMO_HISTORY_TIERS[id] : null),
+  };
+}
+function dashboardFor(id, roster) {
+  const allowed = new Set(
+    state.events.filter((e) => e.fictional === true && /^(ucl-|demo-)/.test(e.id)).map((e) => e.id)
+  );
+  dashboardData = playerAnalytics({
+    playerId: id,
+    players: roster,
+    matches: state.matches.filter((m) => allowed.has(m.eventId)),
+    scorecards: state.scorecards,
+    eventById: analyticsEvent,
+    format: "all",
+    filters: {},
+  });
+  return renderAnalytics(dashboardData, {
+    cards: dashboardCards,
+    opponentQuery: statsOpponentQuery,
+    partnerQuery: statsPartnerQuery,
+    groupBy: dashboardGroup,
+    groupMetric: dashboardGroupMetric,
+    groupSort: dashboardGroupSort,
+    groupPage: dashboardGroupPage,
+    trendMetric: dashboardTrendMetric,
+    progressionRange: dashboardProgressionRange,
+    hiddenProgressionSeries,
+  });
+}
+function publicPlayerProfile(historyView = false) {
+  const roster = searchableRoster(players, isPublicView() ? [] : accounts),
+    p = roster.find((x) => String(x.id) === String(playerDetailId));
+  if (!p) return renderDeepPlayer({ player: null });
+  const publicIds = new Set(
+    state.events.filter((e) => e.fictional === true && /^(ucl-|demo-)/.test(e.id)).map((e) => e.id)
+  );
+  const publishedMatches = state.matches.filter((m) => publicIds.has(m.eventId));
+  const singlesBoard = buildLeaderboard(roster, publishedMatches, "singles");
+  const doublesBoard = buildLeaderboard(roster, publishedMatches, "doubles");
+  const singles = singlesBoard.find((x) => String(x.id) === String(p.id));
+  const doubles = doublesBoard.find((x) => String(x.id) === String(p.id));
+  const singlesRank = singles?.globalRank || null;
+  const stateRank = singles?.qualified
+    ? filterLeaderboard(singlesBoard, { state: p.state || "all" }).find(
+        (x) => String(x.id) === String(p.id)
+      )?.areaRank
+    : null;
+  const relevant = numberedMatches(
+    publishedMatches.filter((m) => m.status === "Final" && participated(m, p.id))
+  );
+  const metrics = playerStats(relevant, state.scorecards, p.id);
+  const historyScorecards = new Map();
+  if (historyView && playerHistoryKind === "matches")
+    for (const r of state.scorecards) {
+      if (!historyScorecards.has(r.matchId)) historyScorecards.set(r.matchId, []);
+      historyScorecards.get(r.matchId).push(r);
+    }
+  const history = relevant
+    .sort(
+      (a, b) =>
+        String(analyticsEvent(b.eventId)?.date || "").localeCompare(
+          String(analyticsEvent(a.eventId)?.date || "")
+        ) || (b.matchNumber || 0) - (a.matchNumber || 0)
+    )
+    .map((m) => {
+      const e = analyticsEvent(m.eventId) || {},
+        isA = includesPlayer(m.a, p.id),
+        opponents = isA ? m.b : m.a,
+        doubles = Array.isArray(m.a) && Array.isArray(m.b),
+        board = doubles ? doublesBoard : singlesBoard,
+        opponentIds = Array.isArray(opponents) ? opponents : [opponents],
+        oppRatings = opponentIds.map((id) => board.find((r) => String(r.id) === String(id))),
+        rounds =
+          historyView && playerHistoryKind === "matches"
+            ? playerStats([m], historyScorecards.get(m.id) || [], p.id)
+            : null;
+      return {
+        id: m.id,
+        name: e.name || "Tournament",
+        eventName: parentForTournament(state, m.eventId)?.name || "",
+        date: e.date || "",
+        city: e.city || "",
+        venue: e.venue || "",
+        format: doubles ? "doubles" : "singles",
+        result: (isA ? m.scoreA > m.scoreB : m.scoreB > m.scoreA) ? "win" : "loss",
+        opponents: person(opponents),
+        players: person(m.a) + " vs " + person(m.b),
+        myTeam: person(isA ? m.a : m.b),
+        myTeamNames: (Array.isArray(isA ? m.a : m.b) ? (isA ? m.a : m.b) : [isA ? m.a : m.b]).map(
+          person
+        ),
+        opponentNames: opponentIds.map(person),
+        myScore: isA ? m.scoreA : m.scoreB,
+        opponentScore: isA ? m.scoreB : m.scoreA,
+        score: (isA ? m.scoreA : m.scoreB) + "–" + (isA ? m.scoreB : m.scoreA),
+        opponentIds: opponentIds.map(String),
+        partnerIds: (Array.isArray(isA ? m.a : m.b) ? (isA ? m.a : m.b) : [])
+          .map(String)
+          .filter((id) => id !== String(p.id)),
+        tier: String(e.eventTier || e.event_tier || e.tier || "unknown").toLowerCase(),
+        opponentRatings: oppRatings.map((r) => (r?.qualified ? r.csr : null)),
+        ppr: rounds?.ppr ?? null,
+        rounds: rounds?.rounds ?? 0,
+      };
+    });
+  const summaries = playerEventSummaries(state, p.id)
+    .filter((g) => g.tournaments.some((t) => publicIds.has(t.id)))
+    .sort((a, b) => String(b.parent.date || "").localeCompare(String(a.parent.date || "")));
+  if (historyView) {
+    const analyticsHtml = playerHistoryKind === "stats" ? dashboardFor(p.id, roster) : "";
+    return renderPlayerHistory({
+      player: p,
+      kind: playerHistoryKind,
+      events: summaries,
+      history,
+      metrics,
+      query: playerHistoryQuery,
+      page: playerHistoryPage,
+      filters: playerHistoryFilters,
+      analyticsHtml,
+      backToStats:
+        statsReturnStack.at(-1)?.kind === "matches" &&
+        String(statsReturnStack.at(-1)?.playerDetailId) === String(p.id),
+      person,
+    });
   }
- }catch(error){showEntry(kind==="register"?"register":"login",error?.message||"Unable to complete account request.")}
- finally{entryBusy=false;}
+  return renderDeepPlayer({
+    player: p,
+    followed: playerFollows().some((x) => String(x) === String(p.id)),
+    singles,
+    doubles,
+    metrics,
+    singlesRank,
+    stateRank,
+    events: summaries,
+    history: history.slice(0, 3),
+    publicView: isPublicView(),
+    favorited: hasFavorite("player", p.id),
+    backToStats: statsReturnStack.at(-1)?.kind === "profile",
+  });
 }
-async function submitEntryReset(e){
- e.preventDefault();if(entryBusy)return;
- entryBusy=true;
- try{
-  const {accounts}=await getUclAuth();
-  await accounts.sendPasswordReset(String(new FormData(e.currentTarget).get("email")||""));
-  showEntry("login","If that account exists, a password-reset email will be sent.");
- }catch(error){showEntry("forgot",error?.message||"Unable to send the reset request.")}
- finally{entryBusy=false;}
+function publicGroups() {
+  return (state.eventGroups || [])
+    .map((g) => {
+      const children = childTournaments(state, g.id);
+      return {
+        ...g,
+        count: children.length,
+        status: eventStatus(children),
+        tournamentNames: children.map((t) => t.name),
+      };
+    })
+    .filter((g) => g.count && g.fictional === true && !String(g.id).startsWith("local-"));
 }
-async function submitEntryUpdatePassword(e){
- e.preventDefault();if(entryBusy)return;
- const f=new FormData(e.currentTarget);
- const password=String(f.get("password")||""),verify=String(f.get("confirmPassword")||"");
- if(password.length<12||password.length>256||password!==verify){showEntry("updatepassword","Use 12–256 characters and ensure both passwords match.");return}
- entryBusy=true;
- try{
-  const {client,accounts}=await getUclAuth();
-  const result=await client.auth.updateUser({password});
-  if(result.error)throw result.error;
-  await accounts.signOut();
-  ++accountLoadSeq;realAccount=null;realDirectorRoles=[];realApplications=[];realDraftWorkspace=null;
-  showEntry("login","Your password has been updated. Sign in with your new password.");
- }catch(error){showEntry("updatepassword",error?.message||"Unable to update password. Try opening your recovery link again.")}
- finally{entryBusy=false}
+function publicTournamentPage() {
+  const e = event(eventId);
+  const title =
+    e && tournamentTab !== "bracket"
+      ? '<div class="tournament-favorite-heading"><h1 class="public-tournament-title">' +
+        safe(e.name) +
+        "</h1>" +
+        favoriteButton("tournament", e.id, e.name, hasFavorite("tournament", e.id)) +
+        "</div>"
+      : "";
+  const tabs =
+    e?.status === "Upcoming"
+      ? [["bracket", "Roster"]]
+      : [
+          ["bracket", "Bracket"],
+          ["scores", "Scores"],
+          ["stats", "Stats"],
+          ["standings", "Standings"],
+        ];
+  return (
+    title +
+    '<div class="public-tournament-tabs" role="group" aria-label="Tournament Sections">' +
+    tabs
+      .map(
+        ([id, label]) =>
+          '<button type="button" data-action="tournamenttab:' +
+          id +
+          '" aria-pressed="' +
+          (tournamentTab === id) +
+          '">' +
+          label +
+          "</button>"
+      )
+      .join("") +
+    "</div>" +
+    eventPage()
+  );
 }
-async function submitDirectorApplication(e){
- e.preventDefault();if(entryBusy||!realAccount)return;
- entryBusy=true;
- const f=new FormData(e.currentTarget);
- const input={applicant_user_id:realAccount.user.id,requested_role:String(f.get("requestedRole")||""),state_code:String(f.get("stateCode")||""),statement:String(f.get("statement")||"").trim(),business_name:String(f.get("businessName")||"").trim()||null,venue_address:String(f.get("venueAddress")||"").trim()||null,venue_city:String(f.get("venueCity")||"").trim()||null,venue_postal_code:String(f.get("venuePostal")||"").trim()||null};
- try{
-  const {client}=await getUclAuth();
-  const result=await client.from("director_applications").insert(input);
-  if(result.error)throw result.error;
-  await refreshRealAccount();
-  showEntry("account","Application submitted. Your director role is pending approval.");
- }catch(error){showEntry("apply",error?.message||"Unable to submit application.")}
- finally{entryBusy=false;}
+function eventDirectory() {
+  const groups = (state.eventGroups || [])
+    .map((g) => {
+      const children = childTournaments(state, g.id);
+      return { ...g, count: children.length, status: eventStatus(children) };
+    })
+    .filter((g) => g.count);
+  return renderEventDirectory(groups);
 }
-async function decideDirectorApplication(id,decision){
- if(entryBusy||!realAccount)return;
- if(!["approved","rejected"].includes(decision))return;
- const note=window.prompt(decision==="approved"?"Approval note (optional):":"Reason for rejection (optional):","");
- if(note===null)return;
- entryBusy=true;
- try{
-  const {client}=await getUclAuth();
-  const result=await client.rpc("review_director_application",{p_application_id:id,p_decision:decision,p_note:note.trim()||null});
-  if(result.error)throw result.error;
-  await refreshRealAccount();
-  showEntry("account","Director application "+decision+".");
- }catch(error){showEntry("account",error?.message||"Review unsuccessful.")}
- finally{entryBusy=false;}
-}
-async function submitLeagueEventDraft(e){
- e.preventDefault();
- if(entryBusy||entryMode!=="account"||!realAccount||!realDraftWorkspace?.organizations?.length)return;
- const f=e.currentTarget,values=new FormData(f),button=f.querySelector('button[type="submit"]');
- const status=f.querySelector("#uclEventDraftStatus"),actor=realAccount.user.id;
- const date=new Date(String(values.get("startsAt")||""));
- if(!Number.isFinite(date.getTime())){if(status)status.textContent="Choose a valid start date and time.";return}
- entryBusy=true;if(button)button.disabled=true;if(status)status.textContent="Saving draft…";
- let created=false;
- try{
-   const {client}=await getUclAuth();
-   await createLeagueEventDraft(client,{organizationId:String(values.get("organizationId")||""),
-     name:values.get("name"),venue:values.get("venue"),city:values.get("city"),
-     stateCode:String(values.get("stateCode")||""),startsAt:date.toISOString()});
-   created=true;
-   if(realAccount?.user.id!==actor||entryMode!=="account")return;
-   entryDirectorIntent=false;
-   await refreshRealAccount();
-   if(realAccount?.user.id===actor&&entryMode==="account")showEntry("account","Event draft saved to UCL staging. It is not published.");
- }catch(error){
-   if(realAccount?.user.id===actor&&entryMode==="account"){
-     if(created)showEntry("account","Draft saved, but the list could not be refreshed. Use Refresh Account before retrying.");
-     else if(status)status.textContent=error?.message||"Unable to save event draft. Refresh before retrying.";
-   }
- }finally{entryBusy=false;if(button)button.disabled=false;}
-}
-async function refreshEventWorkspace(){
- if(entryBusy||!realAccount)return;
- entryBusy=true;entryDirectorIntent=false;
- try{await refreshRealAccount()}
- catch(error){showEntry("account",error?.message||"Unable to refresh account.")}
- finally{entryBusy=false}
-}
-async function signOutReal(){
- pendingFavorite=null;
- try{const {accounts}=await getUclAuth();await accounts.signOut()}
- catch(error){showEntry("account",error?.message||"Sign-out failed.");return}
- ++accountLoadSeq;realAccount=null;clearAccountFavorites();realDirectorRoles=[];realApplications=[];realDraftWorkspace=null;entryDirectorIntent=false;
- showEntry("landing");
+function eventGroupPage() {
+  const group = state.eventGroups.find((g) => g.id === eventGroupId);
+  if (!group)
+    return (
+      '<section class="panel"><h2>Event unavailable</h2>' +
+      btn("All Events", "page:events", "primary") +
+      "</section>"
+    );
+  const children = childTournaments(state, group.id);
+  const top =
+    (isPublicView()
+      ? '<button type="button" class="public-link text public-back" data-action="page:events">← Back to Tournaments</button>'
+      : "") +
+    renderEventOverview({
+      event: group,
+      brackets: children,
+      view: eventGroupTab,
+      isSaved: hasFavorite,
+    });
+  if (eventGroupTab !== "scores") return top;
+  const sections = children.map((t) => ({
+    tournament: t,
+    matches: numberedMatches(state.matches.filter((m) => m.eventId === t.id)),
+  }));
+  const scoreOf = (m) => {
+    const rounds = state.scorecards.filter((r) => r.matchId === m.id);
+    const value =
+      rounds.length && m.a != null && m.b != null
+        ? scorecard(rounds, m.a, m.b, { maxRounds: Number(event(m.eventId)?.roundLimit || 0) })
+        : null;
+    return {
+      a: value ? value.scoreA : m.status === "Scheduled" ? "—" : m.scoreA,
+      b: value ? value.scoreB : m.status === "Scheduled" ? "—" : m.scoreB,
+    };
+  };
+  return (
+    top + renderEventScores({ event: group, sections, person, scoreOf, search: eventScoresSearch })
+  );
 }
 
-function authView(){return '<section class="panel demo-auth"><h1>'+(authMode==="register"?"Create demo account":"Sign in to UCL")+'</h1><p>Local demo profiles only. No password or secure authentication is provided.</p>'+(authMode==="register"?'<form id="demoSignup"><input class="field" name="name" placeholder="Display name" required maxlength="80"><button class="action primary" type="submit">Create account</button></form>':accounts.map(a=>'<button class="demo-account-option" data-action="login:'+safe(a.id)+'">'+safe(a.name)+' · '+safe(a.role)+'</button>').join(""))+'<button class="action ghost" data-action="authmode:'+(authMode==="register"?"login":"register")+'">'+(authMode==="register"?"Back to sign in":"Create account")+'</button></section>'}
-function favoriteOwner(){
- if(entryMode==="demo"&&accounts.some(a=>a.id===accountId))return "demo:"+accountId;
- if(realAccount?.user?.id&&!directorAwaitingAccess()&&(entryMode==="account"||entryMode==="browse"&&browserAudience==="member"))return "member:"+realAccount.user.id;
- return null;
+function tournamentsPage() {
+  return (
+    '<div class="eyebrow">Competition</div><h1>Tournaments</h1>' +
+    eventDirectory() +
+    myTournamentRows() +
+    tournamentDirectory()
+  );
 }
-function favoriteTarget(kind,id){
- id=String(id);
- if(kind==="player"){const p=searchableRoster(players,isPublicView()?[]:accounts).find(p=>String(p.id)===id);return p?{...p,kind,id,name:p.name,detail:[p.city,p.state].filter(Boolean).join(", "),route:"playerdetail:"+id}:null}
- const groups=isPublicView()?publicGroups():state.eventGroups;
- if(kind==="event"){const g=groups?.find(x=>String(x.id)===id);return g?{kind,id,name:g.name,detail:[g.venue,g.city].filter(Boolean).join(" · "),route:"eventgroup:"+id}:null}
- if(kind==="tournament"){const t=event(id);return t&&groups?.some(g=>childTournaments(state,g.id).some(x=>String(x.id)===id))?{kind,id,name:t.name,detail:[t.format,t.city].filter(Boolean).join(" · "),route:"event:"+id}:null}
- return null;
+function home() {
+  const r = current(),
+    season = playerStats(state.matches, state.scorecards, playerId),
+    live = numberedMatches(
+      state.matches.filter(
+        (m) =>
+          ["In Progress", "Scheduled"].includes(m.status) &&
+          m.a != null &&
+          m.b != null &&
+          participated(m, playerId) &&
+          ["Active", "Live"].includes(event(m.eventId)?.status)
+      )
+    )
+      .sort((a, b) => (a.status === "In Progress" ? 0 : 1) - (b.status === "In Progress" ? 0 : 1))
+      .slice(0, 3),
+    liveNow = live.filter((m) => m.status === "In Progress").length;
+  const liveCard = (m) => {
+    const e = event(m.eventId),
+      rows = state.scorecards.filter((x) => x.matchId === m.id),
+      sc = rows.length
+        ? scorecard(rows, m.a, m.b, { maxRounds: Number(event(m.eventId)?.roundLimit || 0) })
+        : null,
+      isLive = m.status === "In Progress",
+      a = isLive ? (sc ? sc.scoreA : (m.scoreA ?? 0)) : "—",
+      b = isLive ? (sc ? sc.scoreB : (m.scoreB ?? 0)) : "—";
+    return (
+      '<button class="dashboard-live-match ' +
+      (isLive ? "is-live" : "is-next") +
+      '" data-action="match:' +
+      safe(m.id) +
+      '"><div class="dashboard-live-meta"><strong>' +
+      safe(e?.name || "Tournament") +
+      "</strong><span>Match " +
+      m.matchNumber +
+      " · Round " +
+      m.round +
+      " · " +
+      (m.court ? "Board " + m.court : "Board pending") +
+      '</span></div><div class="dashboard-live-score"><div class="dashboard-live-team"><strong>' +
+      safe(person(m.a)) +
+      "</strong><b>" +
+      a +
+      '</b></div><span class="dashboard-live-versus">VS</span><div class="dashboard-live-team"><strong>' +
+      safe(person(m.b)) +
+      "</strong><b>" +
+      b +
+      '</b></div></div><span class="dashboard-live-status ' +
+      (isLive ? "live" : "next") +
+      '">' +
+      (isLive ? '<span class="status-dot" aria-hidden="true"></span> LIVE NOW' : "Up Next") +
+      "</span></button>"
+    );
+  };
+  return (
+    '<div class="welcome"><div><div class="eyebrow">MY PLAYER DASHBOARD</div><h1>Welcome Back, Jordan</h1></div></div><div class="stats3"><button class="statfeature" data-action="page:stats"><span class="statlabel">PPR</span><strong>' +
+    (ppr() ?? "—") +
+    '</strong></button><button class="statfeature" data-action="page:stats"><span class="statlabel">' +
+    CSR_LABEL +
+    "</span><strong>" +
+    (qualified() ? r.rating : "—") +
+    '</strong></button><button class="statfeature" data-action="page:stats"><span class="statlabel">WIN %</span><strong>' +
+    (season.games ? Math.round((season.wins / season.games) * 100) + "%" : "—") +
+    "</strong></button></div>" +
+    (live.length
+      ? '<section class="panel dashboard-active-games"><div class="dashboard-active-header"><div><span class="section-kicker">MATCH CENTER</span><h2>Active Games</h2></div><span class="dashboard-active-indicator"><span class="status-dot" aria-hidden="true"></span> ' +
+        liveNow +
+        " live" +
+        (live.length - liveNow ? " · " + (live.length - liveNow) + " next" : "") +
+        '</span></div><div class="dashboard-live-list">' +
+        live.map(liveCard).join("") +
+        "</div></section>"
+      : "") +
+    myTournamentRows() +
+    playersDashboardPortal() +
+    '<section class="panel dashboard-practice"><h2>Practice</h2>' +
+    btn("Practice Dashboard", "page:practice", "primary") +
+    "</section>"
+  );
 }
-function clearAccountFavorites(){
- favoriteStore={owner:null,rows:[],ready:false,error:null,service:null};favoriteBusy=false;pendingRemoval=null;
- const dialog=$("#favoriteRemoveDialog");if(dialog?.open)dialog.close();
+function tournamentStats(e) {
+  const games = state.matches.filter(
+      (m) => m.eventId === e.id && ["Final", "In Progress"].includes(m.status)
+    ),
+    ids = new Set(games.map((m) => m.id));
+  const rows = state.scorecards.filter((r) => ids.has(r.matchId));
+  const summary = e.ids.map((id) => {
+    const played = games.filter((m) => sameTeam(m.a, id) || sameTeam(m.b, id));
+    let rounds = 0,
+      points = 0,
+      opponentPoints = 0,
+      fours = 0;
+    for (const r of rows) {
+      if (!sameTeam(r.a, id) && !sameTeam(r.b, id)) continue;
+      const a = sameTeam(r.a, id),
+        holes = a ? r.aIn : r.bIn,
+        on = a ? r.aOn : r.bOn,
+        oppH = a ? r.bIn : r.aIn,
+        oppOn = a ? r.bOn : r.aOn;
+      rounds++;
+      points += holes * 3 + on;
+      opponentPoints += oppH * 3 + oppOn;
+      fours += Number(holes === 4);
+    }
+    return { id, rounds, points, opponentPoints, fours };
+  });
+  const metric = (x, k) =>
+    k === "player"
+      ? person(x.id).toLowerCase()
+      : k === "ppr"
+        ? x.rounds
+          ? x.points / x.rounds
+          : -1
+        : k === "rounds"
+          ? x.rounds
+          : k === "opp"
+            ? x.rounds
+              ? x.opponentPoints / x.rounds
+              : -1
+            : k === "dpr"
+              ? x.rounds
+                ? (x.points - x.opponentPoints) / x.rounds
+                : -999
+              : k === "fours"
+                ? x.rounds
+                  ? (100 * x.fours) / x.rounds
+                  : -1
+                : k === "total"
+                  ? x.fours
+                  : x.points;
+  summary.sort((a, b) => {
+    const aa = metric(a, tournamentSort),
+      bb = metric(b, tournamentSort),
+      v = typeof aa === "string" ? aa.localeCompare(bb) : aa - bb;
+    return (tournamentSortDir === "asc" ? 1 : -1) * v;
+  });
+  const n = (x) => Number(x).toFixed(2);
+  return (
+    '<section class="tournamentstatspage"><div class="statstools"><input id="statsSearch" class="field" type="search" placeholder="Search players" value="' +
+    safe(statsSearch) +
+    '"></div><div class="roundtable"><table class="leaderboardtable"><thead><tr>' +
+    [
+      ["player", "Player"],
+      ["ppr", "PPR"],
+      ["rounds", "Rounds"],
+      ["opp", OPPR_LABEL],
+      ["dpr", "DPR"],
+      ["fours", "4-Bagger %"],
+      ["total", "Total 4-Baggers"],
+      ["points", "Points"],
+    ]
+      .map(
+        ([k, label]) =>
+          '<th><button class="sorthead" data-action="sort:' +
+          k +
+          '" aria-sort="' +
+          (tournamentSort === k
+            ? tournamentSortDir === "asc"
+              ? "ascending"
+              : "descending"
+            : "none") +
+          '">' +
+          label +
+          ' <span aria-hidden="true">' +
+          (tournamentSort === k ? (tournamentSortDir === "asc" ? "↑" : "↓") : "") +
+          "</span></button></th>"
+      )
+      .join("") +
+    "</tr></thead><tbody>" +
+    summary
+      .filter((x) => person(x.id).toLowerCase().includes(statsSearch.toLowerCase()))
+      .map(
+        (x) =>
+          '<tr><td class="playercell">' +
+          safe(person(x.id)) +
+          "</td><td>" +
+          (x.rounds ? n(x.points / x.rounds) : "—") +
+          "</td><td>" +
+          x.rounds +
+          "</td><td>" +
+          (x.rounds ? n(x.opponentPoints / x.rounds) : "—") +
+          "</td><td>" +
+          (x.rounds ? n((x.points - x.opponentPoints) / x.rounds) : "—") +
+          "</td><td>" +
+          (x.rounds ? n((100 * x.fours) / x.rounds) + "%" : "—") +
+          "</td><td>" +
+          x.fours +
+          "</td><td>" +
+          x.points +
+          "</td></tr>"
+      )
+      .join("") +
+    "</tbody></table></div></section>"
+  );
 }
-async function loadAccountFavorites(client,owner){
- if(favoriteStore.owner===owner&&favoriteStore.ready)return;
- const store={owner,rows:[],ready:false,error:null,service:createAccountFavorites(client)};
- favoriteStore=store;
- try{store.rows=await store.service.load(owner);store.ready=true;}
- catch(error){store.error=error.message;}
+function tournamentScoreZone(e) {
+  const all = numberedMatches(state.matches.filter((m) => m.eventId === e.id)),
+    priority = (m) => {
+      const rounds = state.scorecards.filter((r) => r.matchId === m.id).length;
+      return (m.status === "Scheduled" || m.status === "In Progress") && rounds > 0
+        ? 0
+        : m.status === "Scheduled" && m.a && m.b
+          ? 1
+          : m.status === "Final"
+            ? 2
+            : 3;
+    };
+  const ordered = [...all].sort(
+    (a, b) => priority(a) - priority(b) || a.matchNumber - b.matchNumber
+  );
+  const live = ordered.filter((m) => priority(m) === 0 || m.status === "In Progress"),
+    ready = ordered.filter((m) => priority(m) === 1),
+    done = ordered.filter((m) => priority(m) === 2);
+  const cards = (items) =>
+    items.length
+      ? '<div class="scorezonegrid">' +
+        items
+          .filter((m) =>
+            (person(m.a) + " " + person(m.b) + " " + (m.court || ""))
+              .toLowerCase()
+              .includes(scoreSearch.toLowerCase())
+          )
+          .map((m) => {
+            const rows = state.scorecards.filter((r) => r.matchId === m.id),
+              sc =
+                rows.length && m.a && m.b
+                  ? scorecard(rows, m.a, m.b, {
+                      maxRounds: Number(event(m.eventId)?.roundLimit || 0),
+                    })
+                  : null;
+            return (
+              '<button class="scorezonecard" data-action="match:' +
+              safe(m.id) +
+              '"><span class="scorezonehead">Match ' +
+              m.matchNumber +
+              " · " +
+              (m.court ? "Board " + m.court : "Board pending") +
+              "</span><div><span><b>" +
+              safe(person(m.a)) +
+              "</b></span><strong>" +
+              (sc ? sc.scoreA : m.status === "Final" ? m.scoreA : "—") +
+              "</strong></div><div><span><b>" +
+              safe(person(m.b)) +
+              "</b></span><strong>" +
+              (sc ? sc.scoreB : m.status === "Final" ? m.scoreB : "—") +
+              '</strong></div><span class="scorezonefoot">' +
+              (sc && !sc.finished ? "In Progress" : m.status === "Final" ? "Final" : "Upcoming") +
+              "</span></button>"
+            );
+          })
+          .join("") +
+        "</div>"
+      : '<p class="muted">No matches in this section.</p>';
+  return (
+    '<div class="scorezone"><div class="scorezonetools"><div class="scorefilters">' +
+    [
+      ["active", "Active"],
+      ["next", "Up Next"],
+      ["completed", "Final Scores"],
+    ]
+      .map(([id, label]) =>
+        btn(label, "scorefilter:" + id, scoreFilter === id ? "primary" : "ghost")
+      )
+      .join("") +
+    '</div><input id="scoreSearch" class="field" type="search" placeholder="Search players or boards" value="' +
+    safe(scoreSearch) +
+    '"></div>' +
+    (scoreFilter === "active" ? cards(live) : scoreFilter === "next" ? cards(ready) : cards(done)) +
+    "</div>"
+  );
 }
-function favoriteRows(){
- const owner=favoriteOwner();if(!owner)return [];
- if(owner.startsWith("demo:"))return readFavorites(localStorage,owner);
- return favoriteStore.owner===realAccount?.user?.id&&favoriteStore.ready?favoriteStore.rows:[];
+
+function eventPage() {
+  const e = event(eventId);
+  if (!e) return "<p>Event not found.</p>";
+  const parent = parentForTournament(state, e.id);
+  const all = numberedMatches(state.matches.filter((m) => m.eventId === e.id && !m.rounder)),
+    layout = all.length
+      ? bracketLayout(all)
+      : {
+          positions: new Map(),
+          lines: [],
+          width: 0,
+          height: 0,
+          cardW: 210,
+          losersTop: 60,
+          finalX: 0,
+        };
+  const nodes = all
+    .map((m) => {
+      const p = layout.positions.get(m.id);
+      return (
+        '<div class="mapnode ' +
+        (m.side === "F" ? "finalnode" : m.side === "L" ? "losernode" : "winnernode") +
+        '" style="left:' +
+        p.x +
+        "px;top:" +
+        p.y +
+        "px;width:" +
+        layout.cardW +
+        'px">' +
+        match(m) +
+        "</div>"
+      );
+    })
+    .join("");
+  const edges = (layout?.lines || [])
+    .map(
+      (l) =>
+        '<polyline class="bracketedge ' +
+        (l.outcome === "loser" ? "loseredge" : "") +
+        '" points="' +
+        l.points +
+        '"/>'
+    )
+    .join("");
+  const map =
+    '<div class="bracketcanvas" id="bracketViewport"><div class="spatialmap" style="width:' +
+    layout.width +
+    "px;height:" +
+    layout.height +
+    "px;transform:scale(" +
+    bracketZoom +
+    ');transform-origin:top left"><div class="mapheading" style="top:10px;left:24px">Winners Bracket</div><div class="mapheading" style="top:' +
+    (layout.losersTop - 60) +
+    'px;left:24px">Losers Bracket</div><div class="mapheading" style="top:10px;left:' +
+    layout.finalX +
+    'px">Championship</div><svg class="bracketlines" width="' +
+    layout.width +
+    '" height="' +
+    layout.height +
+    '" viewBox="0 0 ' +
+    layout.width +
+    " " +
+    layout.height +
+    '" aria-hidden="true">' +
+    edges +
+    "</svg>" +
+    nodes +
+    "</div></div>";
+  const content =
+    e.status === "Upcoming"
+      ? '<section class="panel"><h2>Event Details</h2><p><strong>' +
+        safe(e.name) +
+        "</strong></p><p>" +
+        safe(e.venue) +
+        " · " +
+        safe(e.city) +
+        "</p><p>" +
+        safe(e.date || "Date to be announced") +
+        "</p><p>" +
+        safe(e.format) +
+        " · Registration open</p>" +
+        (isPublicView()
+          ? ""
+          : isRegistered(e)
+            ? '<p class="notice">You are registered for this tournament.</p>' +
+              btn("Withdraw Registration", "unregister:" + e.id, "ghost")
+            : btn("Register for Tournament", "register:" + e.id, "primary")) +
+        '</section><section class="panel"><h2>Registered Players</h2><p>Bracket will be created when the tournament becomes active.</p>' +
+        registered(e)
+          .map((id) => '<div class="listitem">' + safe(person(id)) + "</div>")
+          .join("") +
+        "</section>"
+      : e.stage === "rounders" && tournamentTab === "bracket"
+        ? '<section class="panel tournament-rounders"><h2>Swap Rounders</h2><p>Random teammates and matchups are recorded each round. Generate a seeded bracket from PPR standings when all rounders finish.</p>' +
+          state.matches
+            .filter((m) => m.eventId === e.id && m.rounder)
+            .map(match)
+            .join("") +
+          "</section>"
+        : tournamentTab === "bracket"
+          ? '<section class="tournamentbracket"><div class="brackettools"><div class="playerlookup"><input class="field" id="bracketPlayerSearch" type="search" placeholder="Find a player" value="' +
+            safe(followedPlayer ? person(followedPlayer) : bracketSearch) +
+            '"><button class="searchclear" data-action="clear" aria-label="Clear selected player">×</button><div id="playerSuggestions" class="playersuggestions"></div></div><div class="zoomtools"><input id="bracketZoomSlider" type="range" min="30" max="150" step="5" value="' +
+            Math.round(bracketZoom * 100) +
+            '" aria-label="Bracket zoom"><span>' +
+            Math.round(bracketZoom * 100) +
+            '%</span><button data-action="zoom:reset">Reset</button></div>' +
+            "</div>" +
+            map +
+            "</section>"
+          : tournamentTab === "scores"
+            ? tournamentScoreZone(e)
+            : tournamentTab === "stats"
+              ? tournamentStats(e)
+              : tournamentStandings(e);
+  const parentBar = parent
+    ? '<div class="child-event-nav">' +
+      btn("← " + safe(parent.name), "eventgroup:" + parent.id, "ghost") +
+      btn("All Event Scores", "eventgroupscores:" + parent.id, "primary") +
+      "</div>"
+    : "";
+  return (
+    '<div class="tournamentpage tournament-child-page">' +
+    parentBar +
+    (tournamentTab === "bracket"
+      ? '<header class="tournamentheading"><div class="tournament-favorite-heading"><h1>' +
+        safe(e.name) +
+        "</h1>" +
+        favoriteButton("tournament", e.id, e.name, hasFavorite("tournament", e.id)) +
+        '</div><div class="tournamentdetail"><span>' +
+        safe(e.venue) +
+        "</span><span>" +
+        safe(e.city) +
+        "</span></div></header>"
+      : "") +
+    content +
+    "</div>"
+  );
 }
-const hasFavorite=(kind,id)=>isFavorite(favoriteRows(),kind,id);
-function favoritesPage(){
- const owner=favoriteOwner();if(!owner)return '<div class="spectator-shell"><h1>Favorites</h1><p>Sign in to save players, events and tournaments.</p>'+btn("Sign In","entryaccount","primary")+'</div>';
- if(owner.startsWith("member:")&&!favoriteStore.ready)return '<div class="spectator-shell favorites-page"><header class="discovery-heading"><h1>Favorites</h1></header><div class="public-empty"><p>'+safe(favoriteStore.error||"Loading your Favorites…")+'</p>'+btn("Try Again","favoriteretry","primary")+'</div></div>';
- const rows=favoriteRows().map(r=>favoriteTarget(r.kind,r.id)).filter(Boolean);
- return renderFavorites(rows,favoriteTab);
-}
-async function retryFavorites(){
- const actor=realAccount?.user?.id;if(!actor||favoriteBusy)return;
- favoriteBusy=true;
- try{const {client}=await getUclAuth();await loadAccountFavorites(client,actor);if(realAccount?.user?.id===actor){render();if(favoriteStore.error)favoriteToast(favoriteStore.error);}}
- catch{favoriteToast("Unable to load your Favorites. Please try again.");}
- finally{favoriteBusy=false;}
-}
-function favoriteToast(message){
- const status=$("#favoriteStatus");status.textContent=message;status.classList.add("visible");clearTimeout(favoriteToastTimer);favoriteToastTimer=setTimeout(()=>status.classList.remove("visible"),2000);
-}
-function updateFavoriteButtons(kind,id,saved){
- const action="savefavorite:"+kind+":"+id;
- for(const button of document.querySelectorAll(".favorite-heart"))if(button.dataset.action===action){button.classList.toggle("is-saved",saved);button.setAttribute("aria-pressed",String(saved));button.setAttribute("aria-label",(saved?"Remove ":"Save ")+button.dataset.favoriteName+(saved?" from Favorites":" to Favorites"));if(saved){button.classList.remove("heart-pop");void button.offsetWidth;button.classList.add("heart-pop");}}
-}
-function savePreviewFavorite(kind,id){
- const target=favoriteTarget(kind,id);if(!target)return;
- const owner=favoriteOwner();
- if(!owner){pendingFavorite={kind,id};$("#favoriteAuthDialog").showModal();return;}
- if(favoriteBusy)return;
- if(owner.startsWith("member:")&&!favoriteStore.ready){favoriteToast("Unable to load your Favorites. Open Favorites to retry.");return;}
- if(hasFavorite(kind,id)){
-  pendingRemoval={kind,id,owner};$("#favoriteRemoveMessage").textContent="Remove "+target.name+" from your Favorites?";
-  $("#favoriteRemoveDialog").showModal();return;
- }
- void applyFavorite(kind,id,true,owner);
-}
-async function applyFavorite(kind,id,saved,owner){
- if(favoriteOwner()!==owner||favoriteBusy)return;
- const store=favoriteStore;
- favoriteBusy=true;
- try{
-  if(owner.startsWith("demo:")){
-   if(hasFavorite(kind,id)!==saved)toggleFavorite(localStorage,owner,kind,id);
-  }else{
-   if(!store.ready||store.owner!==realAccount?.user?.id)throw Error("Unable to load your Favorites. Please try again.");
-   await store.service.save(store.owner,kind,id,saved);
-   store.rows=saved?[{kind,id:String(id)},...store.rows.filter(r=>!isFavorite([r],kind,id))]:store.rows.filter(r=>!isFavorite([r],kind,id));
+function tournamentStandings(e) {
+  const matches = state.matches.filter((m) => m.eventId === e.id && m.status === "Final");
+  const losses = new Map(e.ids.map((id) => [teamKey(id), 0]));
+  const exits = [];
+  for (const m of matches) {
+    const id = m.scoreA > m.scoreB ? m.b : m.a;
+    const key = teamKey(id);
+    if (!losses.has(key)) continue;
+    const n = losses.get(key) + 1;
+    losses.set(key, n);
+    if (n === 2) exits.push(id);
   }
-  if(favoriteOwner()===owner){if(page==="favorites")render();else updateFavoriteButtons(kind,id,saved);favoriteToast(saved?"Saved to Favorites":"Removed from Favorites");}
- }catch(error){if(favoriteOwner()===owner)favoriteToast(error?.message||"Unable to update Favorites.")}
- finally{if(favoriteStore===store)favoriteBusy=false;}
+  const remaining = e.ids.length - exits.length;
+  return (
+    '<section class="tournamentstandings"><h2>Standings</h2><p>Placements update as competitors are eliminated.</p><div class="roundtable"><table><thead><tr><th>Place</th><th>Player</th></tr></thead><tbody>' +
+    exits
+      .reverse()
+      .map(
+        (id, i) => "<tr><td>" + (remaining + i + 1) + "</td><td>" + safe(person(id)) + "</td></tr>"
+      )
+      .join("") +
+    "</tbody></table></div></section>"
+  );
 }
-function cancelFavoriteRemoval(){pendingRemoval=null;const dialog=$("#favoriteRemoveDialog");if(dialog.open)dialog.close();}
-$("#favoriteRemoveCancel").addEventListener("click",cancelFavoriteRemoval);
-$("#favoriteRemoveDialog").addEventListener("cancel",e=>{e.preventDefault();cancelFavoriteRemoval()});
-$("#favoriteRemoveDialog").addEventListener("click",e=>{if(e.target===e.currentTarget)cancelFavoriteRemoval()});
-$("#favoriteRemoveConfirm").addEventListener("click",()=>{const target=pendingRemoval;cancelFavoriteRemoval();if(target)void applyFavorite(target.kind,target.id,false,target.owner)});
-function resumeFavorite(){
- const target=pendingFavorite;pendingFavorite=null;entryMode="browse";browserAudience="member";accountId=null;
- if(!target||!favoriteTarget(target.kind,target.id)){page="spectatorhome";render();return;}
- if(target.kind==="player"){playerDetailId=target.id;resetDashboard();page="publicplayer";}
- else if(target.kind==="event"){eventGroupId=target.id;eventGroupTab="overview";page="eventgroup";}
- else {eventId=target.id;tournamentTab="bracket";page="event";}
- render();if(!hasFavorite(target.kind,target.id))savePreviewFavorite(target.kind,target.id);window.scrollTo({top:0,behavior:"instant"});
-}
-function dismissFavoritePrompt(){const dialog=$("#favoriteAuthDialog");if(dialog.open)dialog.close();pendingFavorite=null;}
-$("#favoriteAuthClose").addEventListener("click",dismissFavoritePrompt);
-$("#favoriteAuthDialog").addEventListener("cancel",e=>{e.preventDefault();dismissFavoritePrompt()});
-$("#favoriteAuthDialog").addEventListener("click",e=>{if(e.target===e.currentTarget)dismissFavoritePrompt()});
-document.addEventListener("error",e=>{if(e.target.matches?.(".league-player-avatar img"))e.target.hidden=true},true);
-const mobileNavMedia=window.matchMedia("(max-width: 780px)");
-function closeDrawer(restoreFocus=false){
- const drawer=$("#mobileNavDrawer");publicMenuOpen=false;if(drawer?.open)drawer.close();document.body.classList.remove("public-menu-open");$("#publicMenuToggle")?.setAttribute("aria-expanded","false");if(restoreFocus)$("#publicMenuToggle")?.focus();
-}
-function placeNavigation(){
- const nav=$("#nav"),drawer=$("#mobileNavDrawer");
- if(isPublicView()&&mobileNavMedia.matches&&!settingsOrigin){drawer.querySelector(".drawer-inner").append(nav);}
- else{closeDrawer();$(".topin").insertBefore(nav,$(".header-actions"));}
-}
-mobileNavMedia.addEventListener?.("change",()=>{closeDrawer();render()});
-$("#drawerClose").addEventListener("click",()=>closeDrawer(true));
-$("#mobileNavDrawer").addEventListener("cancel",e=>{e.preventDefault();closeDrawer(true)});
-$("#mobileNavDrawer").addEventListener("click",e=>{if(e.target===e.currentTarget)closeDrawer(true)});
-function openDrawer(){
- const drawer=$("#mobileNavDrawer");if(!mobileNavMedia.matches||!isPublicView()||drawer.open)return;
- publicMenuOpen=true;document.body.classList.add("public-menu-open");$("#publicMenuToggle").setAttribute("aria-expanded","true");drawer.showModal();$("#drawerClose").focus();
-}
-function settingsPage(){
- return '<section class="settings-page"><button type="button" class="settings-back" data-action="settingsback">← Back</button><h1>Settings</h1><section class="panel settings-card"><h2>Appearance</h2><fieldset><legend class="appearance-visually-hidden">Color Theme</legend>'+[["light","Light","Always use light appearance"],["dark","Dark","Always use dark appearance"],["system","System","Follow your device appearance"]].map(([v,l,d])=>'<label class="theme-option"><span><strong>'+l+'</strong><small>'+d+'</small></span><input type="radio" name="uclTheme" value="'+v+'"></label>').join("")+'</fieldset></section></section>';
-}
-function snapshotDashboard(kind){
- return {kind,page,playerDetailId:page==="stats"?playerId:playerDetailId,playerHistoryKind,playerHistoryQuery,playerHistoryPage,playerHistoryFilters:structuredClone(playerHistoryFilters),dashboardCards:structuredClone(dashboardCards),hiddenBagSeries:[...hiddenBagSeries],dashboardGroup,dashboardGroupMetric,dashboardGroupSort,dashboardGroupPage,dashboardTrendMetric,dashboardProgressionRange:structuredClone(dashboardProgressionRange),statsOpponentQuery,statsPartnerQuery,scroll:window.scrollY};
-}
-function pushStatsReturn(kind){
- statsReturnStack.push(snapshotDashboard(kind));history.pushState({uclStatsDrill:true},"",location.href);
-}
-function restoreStatsReturn(){
- const s=statsReturnStack.pop();if(!s)return;
- ({page,playerDetailId,playerHistoryKind,playerHistoryQuery,playerHistoryPage,playerHistoryFilters,dashboardCards,hiddenBagSeries,dashboardGroup,dashboardGroupMetric,dashboardGroupSort,dashboardGroupPage,dashboardTrendMetric,dashboardProgressionRange,statsOpponentQuery,statsPartnerQuery}=s);
- render();requestAnimationFrame(()=>window.scrollTo({top:s.scroll,behavior:"instant"}));
-}
-function returnFromSettings(){const y=settingsOrigin?.scroll||0;settingsOrigin=null;render();requestAnimationFrame(()=>window.scrollTo({top:y,behavior:"instant"}));}
-window.addEventListener("popstate",()=>{if(settingsOrigin)returnFromSettings();else if(statsReturnStack.length)restoreStatsReturn()});
-function selectChartPoint(target){
- const svg=target.closest("svg"),line=svg.querySelector(".chart-crosshair"),x=target.dataset.chartX;line.setAttribute("x1",x);line.setAttribute("x2",x);line.setAttribute("visibility","visible");svg.querySelectorAll(".chart-point").forEach(p=>p.classList.toggle("selected",p===target));svg.querySelectorAll(".chart-dot").forEach(p=>p.classList.toggle("selected",Math.abs(+p.getAttribute("cx")-Number(x))<.1));const readout=svg.closest(".dashboard-chart").querySelector(".chart-readout");if(readout.classList.contains("bag-chart-readout")){readout.querySelector(".bag-chart-date").textContent=target.dataset.chartDate;for(const el of readout.querySelectorAll("[data-bag-readout]"))el.querySelector("strong").textContent=target.getAttribute("data-value-"+el.dataset.bagReadout.toLowerCase())||"—"}else readout.textContent=target.dataset.chartLabel;
-}
-function bindStatCharts(){
- for(const button of document.querySelectorAll("[data-bag-series]"))button.addEventListener("click",()=>{
-  const key=button.dataset.bagSeries,on=button.getAttribute("aria-pressed")!=="true";
-  hiddenBagSeries=on?hiddenBagSeries.filter(k=>k!==key):[...new Set([...hiddenBagSeries,key])];
-  button.setAttribute("aria-pressed",String(on));
-  const chart=button.closest(".bag-accuracy-chart");
-  for(const el of chart.querySelectorAll("[data-chart-series]"))if(el.dataset.chartSeries===key)el.toggleAttribute("hidden",!on);
-  for(const el of chart.querySelectorAll("[data-bag-readout]"))if(el.dataset.bagReadout===key)el.toggleAttribute("data-series-off",!on);
- });
 
- for(const svg of document.querySelectorAll(".interactive-progression")){
-  const points=[...svg.querySelectorAll(".chart-point")];let dragging=null;
-  const scrub=e=>{const matrix=svg.getScreenCTM();if(!matrix)return;const x=new DOMPoint(e.clientX,e.clientY).matrixTransform(matrix.inverse()).x;const nearest=points.reduce((best,p)=>!best||Math.abs(+p.dataset.chartX-x)<Math.abs(+best.dataset.chartX-x)?p:best,null);if(nearest)selectChartPoint(nearest)};
-  svg.addEventListener("pointerdown",e=>{if(e.button!==0)return;dragging=e.pointerId;try{svg.setPointerCapture(e.pointerId)}catch{}scrub(e)});
-  svg.addEventListener("pointermove",e=>{if(dragging===e.pointerId)scrub(e)});
-  const end=e=>{if(dragging===e.pointerId)dragging=null};
-  svg.addEventListener("pointerup",end);svg.addEventListener("pointercancel",end);svg.addEventListener("lostpointercapture",end);
-  svg.addEventListener("click",e=>{if(e.detail!==0)scrub(e)});
-  svg.addEventListener("keydown",e=>{if(!e.target.matches(".chart-point"))return;const i=points.indexOf(e.target);if(["ArrowLeft","ArrowRight","Home","End","Enter"," "].includes(e.key)){e.preventDefault();const j=e.key==="ArrowLeft"?Math.max(0,i-1):e.key==="ArrowRight"?Math.min(points.length-1,i+1):e.key==="Home"?0:e.key==="End"?points.length-1:i;points[j].focus();selectChartPoint(points[j])}});
- }
+function stats() {
+  const p = players.find((p) => p.id === playerId);
+  return (
+    '<div class="spectator-shell player-history my-analytics"><div class="history-heading"><h1>My Statistics</h1><p>' +
+    safe(p?.name || "Player") +
+    "</p></div>" +
+    dashboardFor(playerId, players) +
+    "</div>"
+  );
 }
-function render(){
- // A native select/date picker must not retain focus on a detached element during a render.
- if(document.activeElement?.matches('select,input[type="date"],input[type="month"]'))document.activeElement.blur();
- document.body.classList.toggle("settings-screen",Boolean(settingsOrigin));
- if(settingsOrigin){closeDrawer();$("#nav").innerHTML="";$("#view").innerHTML=settingsPage();applyTheme();return;}
- placeNavigation();
- const gate=entryMode!=="browse"&&entryMode!=="demo";
- document.body.classList.toggle("entry-screen",gate);
- document.body.classList.toggle("entry-browser",entryMode==="browse");
- document.body.classList.toggle("entry-demo",entryMode==="demo");
- const member=isPublicView()&&browserAudience==="member"&&realAccount;
- const demo=entryMode==="demo";
- const name=demo?accounts.find(a=>a.id===accountId)?.name:member?realAccount.profile?.display_name:"";
- const avatar=document.querySelector(".top .avatar");
- if(avatar){avatar.hidden=!name;avatar.textContent=name?name.trim().split(/\s+/).slice(0,2).map(n=>n[0]?.toUpperCase()).join(""):"";}
- const accountButton=document.querySelector(".top button.account");
- accountButton?.setAttribute("aria-label",demo?"Demo profile":member?"My UCL account":"Sign In to UCL");
- const accountLabel=document.querySelector(".top .accountlabel");
- if(accountLabel)accountLabel.textContent=demo?"Profile":member?"My Account":"Sign In";
- const menuToggle=$("#publicMenuToggle");
- if(menuToggle){menuToggle.hidden=!isPublicView();menuToggle.setAttribute("aria-expanded",String(publicMenuOpen));}
- document.body.classList.toggle("public-menu-open",isPublicView()&&publicMenuOpen);
- const publicHomeLabel=isPublicView()?"Spectator Home":"UCL Home";
- document.querySelector(".top .brand")?.setAttribute("aria-label",publicHomeLabel);
- document.querySelector(".top .homeicon")?.setAttribute("aria-label",publicHomeLabel);
- if(gate){
-   if(batteryReporterStop){batteryReporterStop();batteryReporterStop=null;batteryReporterStation=null}
-   if(batteryViewTimer!=null){window.clearInterval?.(batteryViewTimer);batteryViewTimer=null}
-   $("#nav").innerHTML="";
-   $("#view").innerHTML=entryMode==="account"
-     ?accountView({profile:realAccount?.profile,roles:realDirectorRoles,applications:realApplications,message:entryMessage,draftWorkspace:realDraftWorkspace})
-     :entryMode==="mystats"?'<div class="spectator-shell my-analytics"><div class="history-heading"><h1>My Statistics</h1><p>'+safe(realAccount?.profile?.display_name||"UCL Member")+'</p></div><section class="dashboard-panel"><h2>Competition Statistics</h2><p>Your authenticated competition records are not connected to this dashboard yet. Demo player results are not attributed to your account.</p>'+btn("Back to Account","page:account","primary")+'</section></div>':entryMode==="pending"?directorPendingView({applications:realApplications,message:entryMessage}):entryMode==="apply"?directorApplicationView(entryMessage,realDirectorRoles):entryView(entryMode,entryMessage,entryDirectorIntent);
-   bindPasswordToggles($("#view"));
-   const confirm=$("#uclAuthForm [name=confirmPassword]");if(confirm){const pw=$("#uclAuthForm [name=password]");const validate=()=>confirm.setCustomValidity(confirm.value&&confirm.value!==pw.value?"Passwords must match.":"");confirm.addEventListener("input",validate);pw.addEventListener("input",validate);}
-   $("#uclAuthForm")?.addEventListener("submit",submitEntryAuth);
-   $("#uclResetForm")?.addEventListener("submit",submitEntryReset);
-   $("#uclUpdatePasswordForm")?.addEventListener("submit",submitEntryUpdatePassword);
-   $("#uclDirectorApplyForm")?.addEventListener("submit",submitDirectorApplication);
-   $("#uclEventDraftForm")?.addEventListener("submit",submitLeagueEventDraft);
-   return;
- }
- if(page!=="boardcenter"&&batteryViewTimer!=null){window.clearInterval?.(batteryViewTimer);batteryViewTimer=null}if(page!=="boardtablet"&&batteryReporterStop){batteryReporterStop();batteryReporterStop=null;batteryReporterStation=null}if(!isPublicView()&&!accounts.some(a=>a.id===accountId)){document.body.classList.remove("in-tournament");$("#nav").innerHTML="";$("#view").innerHTML=authView();$("#demoSignup")?.addEventListener("submit",e=>{e.preventDefault();const name=String(new FormData(e.currentTarget).get("name")||"").trim();if(!name)return;const id="demo-"+Date.now();accounts.push({id,name,role:"player",playerId:1});localStorage.setItem(accountKey,JSON.stringify(accounts));accountId=id;localStorage.setItem(sessionKey,id);page="home";render()});return}document.body.classList.toggle("scoreboard-active",page==="game"&&Boolean(practice));document.body.classList.toggle("in-tournament",page==="event");document.body.classList.toggle("bracket-mode",page==="event"&&tournamentTab==="bracket");document.body.classList.toggle("board-kiosk",page==="boardtablet");const tabs=page==="event"&&event(eventId)?.status==="Upcoming"?[["bracket","Roster"]]:page==="event"?[["bracket","Bracket"],["scores","Scores"],["stats","Stats"],["standings","Standings"]]:[["home","Dashboard"],["events","Tournaments"],["players","Players"],["stats","Statistics"],["favorites","Favorites"]];
- $("#nav").innerHTML=isPublicView()?publicHeaderNav(page,{mobile:mobileNavMedia.matches,member:Boolean(favoriteOwner())}):tabs.map(([id,t])=>'<button class="'+((page==="event"?tournamentTab===id:page===id||id==="events"&&["eventgroup","mytournaments"].includes(page)||id==="players"&&["publicplayer","leaderboard"].includes(page))?"active":"")+'" data-action="'+(page==="event"?"tournamenttab:":"page:")+id+'">'+t+'</button>').join("")+(page!=="event"&&page!=="boardtablet"?equipmentMenu(page):"");$("#view").innerHTML=(page==="favorites"?favoritesPage():page==="equipmentbags"?renderBags(equipmentFilters()):page==="equipmentcompany"?renderCompany(equipmentCompanyId,equipmentFilters()):page==="equipmentboards"?renderBoards():isPublicView()&&["spectatorhome","events","players"].includes(page)?publicDiscovery():page==="home"&&!isPublicView()?home():page==="events"?(isPublicView()?spectatorEvents(publicGroups(),{status:spectatorStatus,query:spectatorQuery}):tournamentsPage()):page==="mytournaments"?myTournamentPage():page==="event"?(isPublicView()?publicTournamentPage():eventPage()):page==="stats"?stats():page==="profile"?profile():page==="matchhistory"?matchHistoryPage():page==="leaderboard"?leaderboardPage():page==="players"?playersDashboard():page==="eventgroup"?eventGroupPage():page==="boardcenter"?boardCenter():page==="boardtablet"?tabletView():page==="directorcorrections"?directorCorrectionsPage():page==="tournamentstudio"?tournamentStudioPage():page==="boardflex"?directorBoardFlexPage():page==="publicplayerhistory"?publicPlayerProfile(true):page==="publicplayer"?publicPlayerProfile():page==="director"?director():page==="match"?matchPage():page==="game"?gameMode():page==="practice"?practiceDashboard():page==="practicestats"?practiceStats():page==="practicesessions"?practiceSessions():page==="practicedetail"?practiceSessionDetail(practiceHistory.find(p=>p.id===practiceDetailId)):isPublicView()?tournamentsPage():home());
- if(isPublicView()&&!page.startsWith("equipment"))$("#view").insertAdjacentHTML("beforeend",publicNotice(browserAudience==="member"&&Boolean(realAccount)));
- if(isPublicView()){
-   for(const node of $("#view").querySelectorAll("[data-action]")){
-     const [type,...rest]=String(node.dataset.action||"").split(":");
-     if(!publicActionAllowed(type,rest.join(":")))node.remove();
-   }
-   for(const form of $("#view").querySelectorAll("form")){if(!form.id||!["directoryFilterForm","hubFilterForm"].includes(form.id))form.querySelector('button[type="submit"]')?.remove()}
- }
- for(const control of document.querySelectorAll("[data-card-filter]"))control.addEventListener("change",e=>{const [card,key]=control.dataset.cardFilter.split(":");dashboardCards[card]={...dashboardCards[card],[key]:e.target.value};if(card==="compare")dashboardGroupPage=1;const y=window.scrollY;render();window.scrollTo({top:y,behavior:"instant"})});
- bindStatCharts();
- for(const [id,k] of [["#statsProgressFrom","from"],["#statsProgressTo","to"]])$(id)?.addEventListener("change",e=>{const v=e.target.value;if(!/^\d{4}-\d{2}$/.test(v))return;dashboardProgressionRange={...progressionWindow(dashboardData,dashboardProgressionRange),[k]:v};if(dashboardProgressionRange.from>dashboardProgressionRange.to)dashboardProgressionRange[k==="from"?"to":"from"]=v;const y=window.scrollY;render();window.scrollTo({top:y,behavior:"instant"})});
- for(const [id,k] of [["#historyFrom","from"],["#historyTo","to"],["#historyFormat","format"],["#historyResult","result"]])$(id)?.addEventListener("change",e=>{playerHistoryFilters={...playerHistoryFilters,[k]:e.target.value};if(playerHistoryFilters.from&&playerHistoryFilters.to&&playerHistoryFilters.from>playerHistoryFilters.to)playerHistoryFilters[k==="from"?"to":"from"]=e.target.value;playerHistoryPage=1;render()});
- for(const [id,set] of [["#statsGroupBy",v=>dashboardGroup=v],["#statsGroupMetric",v=>dashboardGroupMetric=v],["#statsGroupSort",v=>dashboardGroupSort=v],["#statsTrendMetric",v=>dashboardTrendMetric=v]])$(id)?.addEventListener("change",e=>{set(e.target.value);if(id!=="#statsTrendMetric")dashboardGroupPage=1;const y=window.scrollY;render();window.scrollTo({top:y,behavior:"instant"})});
- for(const [selector,set] of [["#scoreSearch",v=>scoreSearch=v],["#statsSearch",v=>statsSearch=v],["#myTournamentSearch",v=>myTournamentSearch=v],["#matchHistorySearch",v=>matchHistorySearch=v],["#leaderboardSearch",v=>{leaderboardQuery=v;leaderboardLimit=25}],["#hubPlayerSearch",v=>{playersHubQuery=v;spectatorPlayerPage=1}],["#eventScoresSearch",v=>eventScoresSearch=v],["#spectatorEventSearch",v=>{spectatorQuery=v;spectatorEventPage=1}],["#equipmentSearch",v=>equipmentQuery=v],["#spectatorOrigin",v=>{spectatorOrigin=v;spectatorEventPage=1}],["#playerHistorySearch",v=>{playerHistoryQuery=v;playerHistoryPage=1}],["#historyLocation",v=>{playerHistoryFilters.location=v;playerHistoryPage=1}],["#statsOpponentSearch",v=>statsOpponentQuery=v],["#statsPartnerSearch",v=>statsPartnerQuery=v]]){$(selector)?.addEventListener("input",e=>{set(e.target.value);const n=e.target.selectionStart;render();const field=$(selector);field?.focus();field?.setSelectionRange(n,n)})}for(const [id,key] of [["#practiceThrowerA","throwerA"],["#practiceThrowerB","throwerB"]])$(id)?.addEventListener("change",e=>{practiceEntry[key]=e.target.value===""?null:Number(e.target.value)});for(const [id,key] of [["#directorySearch","tournamentDirectoryQuery"],["#directoryCity","tournamentDirectoryCity"],["#directoryDate","tournamentDirectoryDate"],["#directoryStatus","tournamentDirectoryStatus"],["#directorySort","tournamentDirectorySort"],["#directoryLimit","tournamentDirectoryLimit"]])$(id)?.addEventListener(id==="#directorySearch"||id==="#directoryCity"?"input":"change",e=>{const v=e.target.value;if(key==="tournamentDirectoryQuery")tournamentDirectoryQuery=v;else if(key==="tournamentDirectoryCity")tournamentDirectoryCity=v;else if(key==="tournamentDirectoryDate")tournamentDirectoryDate=v;else if(key==="tournamentDirectoryStatus")tournamentDirectoryStatus=v;else if(key==="tournamentDirectorySort")tournamentDirectorySort=v;else tournamentDirectoryLimit=Number(v);tournamentDirectoryPage=0;const pos=e.target.selectionStart;render();const next=$(id);if(next&&(id==="#directorySearch"||id==="#directoryCity")){next.focus();next.setSelectionRange(pos,pos)}});$("#practiceStatsFormat")?.addEventListener("change",e=>{practiceStatsFormat=e.target.value;render()});$("#statsFormat")?.addEventListener("change",e=>{statsFormat=e.target.value;render()});for(const [id,set] of [["#spectatorRadius",v=>{spectatorRadius=v;spectatorEventPage=1}],["#publicPlayerState",v=>{publicPlayerState=v;publicPlayerCity="all";spectatorPlayerPage=1}],["#publicPlayerCity",v=>{publicPlayerCity=v;spectatorPlayerPage=1}],["#equipmentSlow",v=>equipmentSlow=v],["#equipmentFast",v=>equipmentFast=v],["#equipmentMaterial",v=>equipmentMaterial=v]])$(id)?.addEventListener("change",e=>{set(e.target.value);render()});$("#leaderboardState")?.addEventListener("change",e=>{leaderboardState=e.target.value;leaderboardCity="all";leaderboardLimit=25;render()});$("#leaderboardCity")?.addEventListener("change",e=>{leaderboardCity=e.target.value;leaderboardLimit=25;render()});document.querySelectorAll('input[name="mode"]').forEach(el=>el.addEventListener("change",()=>{const f=$("#opponentField");if(f)f.hidden=document.querySelector('input[name="mode"]:checked')?.value==="solo"}));document.querySelectorAll('#practiceNames .guest-choice input').forEach(c=>c.addEventListener("change",()=>{const parent=c.closest(".practice-name");parent.querySelector(".guest-name").hidden=!c.checked;parent.querySelector(".player-search").hidden=c.checked}));function updatePracticeFields(){const mode=document.querySelector('input[name="mode"]:checked')?.value||"versus";document.querySelectorAll(".practice-name").forEach((el,i)=>{el.hidden=mode==="solo"?i>0:mode==="versus"?i>1:false;el.querySelector(".guest-name").hidden=!el.querySelector(".guest-choice input").checked;el.querySelector(".player-search").hidden=el.querySelector(".guest-choice input").checked})}document.querySelectorAll('input[name="mode"]').forEach(el=>el.addEventListener("change",updatePracticeFields));updatePracticeFields();document.querySelectorAll(".player-search").forEach(input=>input.addEventListener("input",()=>{let box=input.parentElement.querySelector(".player-suggestions");if(!box){box=document.createElement("div");box.className="player-suggestions";input.after(box)}const q=input.value.trim().toLowerCase();box.innerHTML=q?players.filter(p=>p.name.toLowerCase().includes(q)).slice(0,6).map(p=>'<button type="button" data-player-name="'+safe(p.name)+'">'+safe(p.name)+'</button>').join(""):"";box.querySelectorAll("button").forEach(b=>b.addEventListener("click",()=>{input.value=b.dataset.playerName;box.innerHTML=""}))}));$("#practiceForm")?.addEventListener("submit",e=>{e.preventDefault();const d=new FormData(e.target),mode=String(d.get("mode")||"versus"),count=mode==="solo"?1:mode==="doubles"?4:2;const names=[];const ids=[];for(let i=0;i<count;i++){const guest=d.get("guest"+i)==="on",typed=String(d.get("playerSearch"+i)||"").trim(),found=players.find(p=>p.name.toLowerCase()===typed.toLowerCase()),id=guest?null:found?.id,name=guest?String(d.get("guestname"+i)||"").trim():found?.name;if(!name)return alert("Choose a registered player from search, or select Guest write-in");names.push(name);ids.push(id)}practice={id:"practice-"+Date.now(),created:Date.now(),completed:false,mode,a:mode==="doubles"?names.slice(0,2).join(" / "):names[0],b:mode==="doubles"?names.slice(2).join(" / "):names[1]||"",playerIds:ids,playerNames:names,first:null,rounds:[]};practiceEntry={a:null,b:null,side:null,chooseFirst:mode!=="solo",view:1};syncPractice();render()});$("#practiceRound")?.addEventListener("submit",e=>{e.preventDefault();const d=new FormData(e.target),a=Number(d.get("a")),b=Number(d.get("b"));if(!Number.isInteger(a)||!Number.isInteger(b)||a<0||b<0||a>12||b>12)return alert("Enter scores from 0 to 12");practice.rounds.push({a,b});render()});$("#eventSearch")?.addEventListener("input",e=>{filter=e.target.value;const n=e.target.selectionStart;render();$("#eventSearch")?.focus();$("#eventSearch")?.setSelectionRange(n,n)});$("#bracketZoomSlider")?.addEventListener("input",e=>{bracketZoom=Number(e.target.value)/100;const map=document.querySelector(".spatialmap");if(map)map.style.transform="scale("+bracketZoom+")";const label=e.target.nextElementSibling;if(label)label.textContent=Math.round(bracketZoom*100)+"%"});const lookup=$("#bracketPlayerSearch"),suggestions=$("#playerSuggestions");if(lookup){lookup.addEventListener("input",e=>{bracketSearch=e.target.value;followedPlayer=null;const q=bracketSearch.toLowerCase().trim();suggestions.innerHTML=q?event(eventId).ids.filter(id=>person(id).toLowerCase().includes(q)).map(id=>'<button data-action="follow:'+id+'">'+safe(person(id))+'</button>').join(""):""})}$("#playerFilter")?.addEventListener("change",e=>{const id=Number(e.target.value);if(id)follow(id)});$("#floorEventSelect")?.addEventListener("change",e=>{floorEventId=e.target.value;render()});$("#boardRoundForm")?.addEventListener("submit",e=>{e.preventDefault();const d=new FormData(e.target);try{const result=submitStationRound(state,{stationId:String(d.get("stationId")||""),matchId:String(d.get("matchId")||""),expectedRound:Number(d.get("expectedRound")),aIn:Number(d.get("aIn")),aOn:Number(d.get("aOn")),bIn:Number(d.get("bIn")),bOn:Number(d.get("bOn")),throwerA:d.get("throwerA"),throwerB:d.get("throwerB")});save();render();if(result.completed)alert("Match complete. Bracket advanced; board is now available.")}catch(err){alert(err.message)}});$("#correctionTournamentSelect")?.addEventListener("change",e=>{correctionTournamentId=e.target.value;correctionMatchId=null;correctionRound=1;correctionNotice="";render()});
-$("#correctionMatchSelect")?.addEventListener("change",e=>{correctionMatchId=e.target.value;correctionRound=1;correctionNotice="";render()});
-$("#correctionKindSelect")?.addEventListener("change",e=>{correctionKind=e.target.value;correctionRound=1;correctionNotice="";render()});
-$("#correctionRoundSelect")?.addEventListener("change",e=>{correctionRound=Number(e.target.value);render()});
-$("#directorCorrectionForm")?.addEventListener("submit",e=>{e.preventDefault();const d=new FormData(e.target);const type=correctionKind,cmd={type,matchId:correctionMatchId,actor:accounts.find(a=>a.id===accountId)?.name||"Demo Director",reason:String(d.get("reason")||"")};if(type==="result"){cmd.scoreA=Number(d.get("scoreA"));cmd.scoreB=Number(d.get("scoreB"))}else if(type==="forfeit"){cmd.winnerSide=String(d.get("winnerSide")||"")}else if(type==="round"){cmd.roundNumber=Number(d.get("roundNumber"));for(const f of ["aIn","aOn","bIn","bOn"])cmd[f]=Number(d.get(f));for(const f of ["throwerA","throwerB"])if(d.get(f)!=null)cmd[f]=Number(d.get(f))}else if(type==="matchup"){cmd.teamA=String(d.get("teamA")||"");cmd.teamB=String(d.get("teamB")||"")}else if(type==="swap"){cmd.otherMatchId=String(d.get("otherMatchId")||"");cmd.sideA=String(d.get("sideA")||"");cmd.sideB=String(d.get("sideB")||"")}else if(type==="reopen"&&!confirm("Reopen and clear this match and saved rounds? This action is audited and cannot change dependent matches already in progress."))return;try{const outcome=directorCorrectMatch(state,cmd);save();correctionNotice="Correction saved and audited ("+outcome.audit.id+")."+(outcome.affected?.length?" "+outcome.affected.length+" dependent matches recalculated.":"");render()}catch(err){correctionNotice="Correction not applied: "+err.message;render()}});
+function bagOptions(points) {
+  return Array.from({ length: 5 }, (_, holes) => ({ holes, on: points - 3 * holes })).filter(
+    (x) => x.on >= 0 && x.on + x.holes <= 4
+  );
+}
+function persistPractice() {
+  localStorage.setItem("ucl-practice-v1", JSON.stringify(practiceHistory));
+}
+function syncPractice() {
+  if (!practice) return;
+  const i = practiceHistory.findIndex((p) => p.id === practice.id);
+  if (i >= 0) practiceHistory[i] = structuredClone(practice);
+  else practiceHistory.unshift(structuredClone(practice));
+  persistPractice();
+}
+function practiceTotals() {
+  const rows = practice?.rounds || [];
+  let a = 0,
+    b = 0;
+  for (const r of rows) {
+    const diff = r.a - r.b;
+    a += Math.max(0, diff);
+    b += Math.max(0, -diff);
+  }
+  return { a, b };
+}
+function practiceMetric(rows, k) {
+  const sum = (f) => rows.reduce((n, r) => n + Number(f(r) || 0), 0),
+    count = rows.length,
+    holes = sum((r) => r[k + "In"]),
+    on = sum((r) => r[k + "On"]),
+    points = sum((r) => r[k]),
+    opp = k === "a" ? "b" : "a";
+  return {
+    count,
+    points,
+    holes,
+    on,
+    off: count * 4 - holes - on,
+    ppr: count ? (points / count).toFixed(2) : "—",
+    oppPpr: count ? (sum((r) => r[opp]) / count).toFixed(2) : "—",
+    dpr: count ? ((points - sum((r) => r[opp])) / count).toFixed(2) : "—",
+    fours: rows.filter((r) => r[k + "In"] === 4).length,
+    four: count
+      ? ((100 * rows.filter((r) => r[k + "In"] === 4).length) / count).toFixed(1) + "%"
+      : "—",
+    inPct: count ? ((100 * holes) / (count * 4)).toFixed(1) + "%" : "—",
+    onPct: count ? ((100 * on) / (count * 4)).toFixed(1) + "%" : "—",
+    offPct: count ? ((100 * (count * 4 - holes - on)) / (count * 4)).toFixed(1) + "%" : "—",
+  };
+}
+function practicePlayerCard(name, rows, k) {
+  const m = practiceMetric(rows, k);
+  return (
+    '<article class="practice-player-stats"><h3>' +
+    safe(name) +
+    '</h3><div class="practice-metrics">' +
+    [
+      ["PPR", m.ppr],
+      [OPPR_LABEL, m.oppPpr],
+      ["Total Points", m.points],
+      ["DPR", m.dpr],
+      ["Bags In", m.holes],
+      ["Bags In %", m.inPct],
+      ["Bags On", m.on],
+      ["Bags On %", m.onPct],
+      ["Bags Off", m.off],
+      ["Bags Off %", m.offPct],
+      ["Four Baggers", m.fours],
+      ["Four Bagger %", m.four],
+    ]
+      .map(([label, v]) => "<div><span>" + label + "</span><strong>" + v + "</strong></div>")
+      .join("") +
+    "</div></article>"
+  );
+}
+function practiceSessionDetail(p) {
+  if (!p) return "<p>Session not found</p>";
+  return (
+    '<div class="practice-dashboard"><button class="action" data-action="page:practice">Back to Practice</button><h1>Session Statistics</h1><div class="practice-session-summary"><strong>' +
+    safe(p.a) +
+    (p.mode === "solo" ? "" : " vs " + safe(p.b)) +
+    "</strong><span>" +
+    new Date(p.created).toLocaleDateString() +
+    " · " +
+    p.rounds.length +
+    ' rounds</span></div><div class="practice-player-grid">' +
+    practicePlayerCard(p.a, p.rounds, "a") +
+    (p.mode === "solo" ? "" : practicePlayerCard(p.b, p.rounds, "b")) +
+    '</div><section class="panel"><h2 class="center-title">Round by Round</h2><div class="round-detail-list">' +
+    p.rounds
+      .map(
+        (r, i) =>
+          '<div class="round-detail-row ' +
+          (r.editedAt ? "was-edited" : "") +
+          '"><strong>Round ' +
+          (i + 1) +
+          '</strong><span class="round-detail-score">' +
+          r.a +
+          (p.mode === "solo" ? "" : " – " + r.b) +
+          (r.editedAt
+            ? '<sup class="round-edited" title="Score edited" aria-label="Score edited">*</sup>'
+            : "") +
+          "</span></div>"
+      )
+      .join("") +
+    "</div></section></div>"
+  );
+}
+function practiceDashboard() {
+  const sessions = practiceHistory.filter((p) => (practiceFilter === "active") === !p.completed),
+    completed = practiceHistory.filter((p) => p.completed),
+    rounds = completed.flatMap((p) => p.rounds),
+    m = practiceMetric(rounds, "a");
+  return (
+    '<div class="practice-dashboard"><h1>Practice</h1><section class="panel"><div class="sectionhead"><h2>Sessions</h2><button class="action primary" data-action="practicenew">New Session</button></div><div class="mytoggle"><button class="' +
+    (practiceFilter === "active" ? "selected" : "") +
+    '" data-action="practicefilter:active">Active</button><button class="' +
+    (practiceFilter === "completed" ? "selected" : "") +
+    '" data-action="practicefilter:completed">Completed</button></div>' +
+    (sessions.length
+      ? sessions
+          .slice(0, 3)
+          .map(
+            (p) =>
+              '<button class="practice-session" data-action="practiceopen:' +
+              p.id +
+              '"><strong>' +
+              safe(p.a) +
+              (p.mode === "solo" ? "" : " vs " + safe(p.b)) +
+              '</strong><span class="session-round-count">' +
+              safe(p.mode === "solo" ? "Solo" : p.mode === "doubles" ? "Doubles" : "Singles") +
+              " · " +
+              p.rounds.length +
+              ' rounds</span><span class="session-date">' +
+              new Date(p.created).toLocaleDateString() +
+              "</span></button>"
+          )
+          .join("")
+      : '<p class="muted">No ' + practiceFilter + " sessions yet.</p>") +
+    (sessions.length >= 3
+      ? '<button class="action" data-action="page:practicesessions">View More Sessions</button>'
+      : "") +
+    '</section><section class="panel"><div class="sectionhead"><h2>Practice Statistics</h2><button class="action" data-action="page:practicestats">Detailed Stats</button></div><div class="advancedgrid practice-snapshot"><div class="advancedstat"><span>Completed Sessions</span><strong>' +
+    completed.length +
+    '</strong></div><div class="advancedstat"><span>Rounds</span><strong>' +
+    m.count +
+    '</strong></div><div class="advancedstat"><span>PPR</span><strong>' +
+    m.ppr +
+    "</strong></div></div></section></div>"
+  );
+}
+function practiceSessions() {
+  const all = practiceHistory.filter((p) => (practiceFilter === "active") === !p.completed),
+    pages = Math.max(1, Math.ceil(all.length / 10)),
+    pg = Math.min(practicePage, pages - 1);
+  return (
+    '<div class="practice-dashboard"><button class="action" data-action="page:practice">Back to Practice</button><h1>' +
+    (practiceFilter === "active" ? "Active" : "Completed") +
+    " Sessions</h1>" +
+    all
+      .slice(pg * 10, pg * 10 + 10)
+      .map(
+        (p) =>
+          '<button class="practice-session" data-action="practiceopen:' +
+          p.id +
+          '"><strong>' +
+          safe(p.a) +
+          (p.mode === "solo" ? "" : " vs " + safe(p.b)) +
+          "</strong><span>" +
+          p.rounds.length +
+          " rounds</span><span>" +
+          new Date(p.created).toLocaleDateString() +
+          "</span></button>"
+      )
+      .join("") +
+    '<div class="pagination"><button class="action" data-action="practicepage:' +
+    (pg - 1) +
+    '" ' +
+    (pg === 0 ? "disabled" : "") +
+    ">Previous</button><span>Page " +
+    (pg + 1) +
+    " of " +
+    pages +
+    '</span><button class="action" data-action="practicepage:' +
+    (pg + 1) +
+    '" ' +
+    (pg === pages - 1 ? "disabled" : "") +
+    ">Next</button></div></div>"
+  );
+}
+function practiceStats() {
+  const all = practiceHistory.filter(
+      (p) => p.completed && (practiceStatsFormat === "all" || p.mode === practiceStatsFormat)
+    ),
+    rounds = all.flatMap((p) => p.rounds);
+  return (
+    '<div class="practice-dashboard"><button class="action" data-action="page:practice">Back to Practice</button><h1>Practice Statistics</h1><label class="practice-filter">Format <select id="practiceStatsFormat" class="field">' +
+    [
+      ["all", "All Formats"],
+      ["versus", "Singles"],
+      ["doubles", "Doubles"],
+      ["solo", "Solo"],
+    ]
+      .map(
+        ([v, t]) =>
+          '<option value="' +
+          v +
+          '" ' +
+          (practiceStatsFormat === v ? "selected" : "") +
+          ">" +
+          t +
+          "</option>"
+      )
+      .join("") +
+    '</select></label><div class="practice-session-summary">' +
+    all.length +
+    " completed sessions · " +
+    rounds.length +
+    ' rounds</div><div class="practice-player-grid">' +
+    practicePlayerCard("Your Practice", rounds, "a") +
+    "</div></div>"
+  );
+}
+function gameMode() {
+  const rows = practice?.rounds || [],
+    total = practiceTotals(),
+    entry = practiceEntry || {},
+    solo = practice?.mode === "solo";
+  if (!practice)
+    return (
+      '<div class="game-setup"><h1>New Practice Session</h1><form class="panel" id="practiceForm"><h2>Session Setup</h2><fieldset class="firstbag"><legend>Format</legend><label><input type="radio" name="mode" value="versus" checked> Singles</label><label><input type="radio" name="mode" value="doubles"> Doubles</label><label><input type="radio" name="mode" value="solo"> Solo</label></fieldset><div id="practiceNames">' +
+      [0, 1, 2, 3]
+        .map(
+          (n) =>
+            '<label class="practice-name" data-player-index="' +
+            n +
+            '">Player ' +
+            (n + 1) +
+            '<input class="field player-search" name="playerSearch' +
+            n +
+            '" list="practice-player-list" placeholder="Search registered players" value="' +
+            (n === 0 ? "Jordan Matthews" : "") +
+            '"><span class="guest-choice"><input type="checkbox" name="guest' +
+            n +
+            '"> Guest write-in</span><input class="field guest-name" name="guestname' +
+            n +
+            '" placeholder="Guest name" hidden></label>'
+        )
+        .join("") +
+      '</div><datalist id="practice-player-list">' +
+      players.map((p) => '<option value="' + safe(p.name) + '"></option>').join("") +
+      '</datalist><button class="action primary" type="submit">Start Practice</button></form></div>'
+    );
+  const names = { a: practice.a, b: practice.b },
+    view = Number.isInteger(entry.view) ? entry.view : rows.length + 1,
+    shown = rows[view - 1],
+    gameFinished = !solo && (total.a >= 21 || total.b >= 21);
+  return (
+    '<div class="scoreboard-shell"><header class="scoreboard-top"><strong>Practice · ' +
+    (solo ? "Solo" : practice.mode === "doubles" ? "Doubles" : "Singles") +
+    '</strong><button data-action="practicemenu" class="scoreboard-menu-button" aria-label="Scoreboard options">•••</button></header>' +
+    (entry.menu
+      ? '<div class="scoreboard-menu"><button data-action="practicehome">Practice Dashboard</button><button data-action="practiceend">End Session</button><button data-action="practicemenu">Close Menu</button></div>'
+      : "") +
+    '<div class="scoreboard-players">' +
+    (solo ? ["a"] : ["a", "b"])
+      .map(
+        (k) =>
+          '<button class="scoreboard-player ' +
+          (practice.first === k && !solo ? "has-first" : "") +
+          '" data-action="practicepick:both"><span class="scoreboard-player-name">' +
+          safe(names[k]) +
+          '</span><strong class="scoreboard-total">' +
+          (solo ? rows.reduce((n, r) => n + r.a, 0) : total[k]) +
+          '</strong><span class="scoreboard-foot">' +
+          (practice.first === k && !solo ? "FIRST BAG" : "TAP TO ENTER ROUND") +
+          "</span></button>"
+      )
+      .join("") +
+    '</div><div class="scoreboard-status">Round ' +
+    view +
+    (shown ? " · " + shown.a + (solo ? "" : " – " + shown.b) : "") +
+    '</div><div class="scoreboard-rounds">' +
+    rows
+      .map(
+        (r, i) =>
+          '<button class="round-history ' +
+          (view === i + 1 ? "selected" : r.editedAt ? "was-edited" : "") +
+          '" data-action="practiceround:' +
+          (i + 1) +
+          '"><small>R' +
+          (i + 1) +
+          "</small><strong>" +
+          r.a +
+          (solo ? "" : " – " + r.b) +
+          "</strong>" +
+          (r.editedAt
+            ? '<sup class="round-edited" title="Score edited" aria-label="Score edited">*</sup>'
+            : "") +
+          "</button>"
+      )
+      .join("") +
+    '<button class="round-history ' +
+    (view === rows.length + 1 ? "selected" : "") +
+    '" data-action="practiceround:' +
+    (rows.length + 1) +
+    '">R' +
+    (rows.length + 1) +
+    "</button></div>" +
+    (gameFinished && !practice.completed
+      ? '<button class="scoreboard-save finalize-game" data-action="practicefinish">Submit Game</button>'
+      : "") +
+    (practiceDialog === "end"
+      ? '<div class="scoreboard-overlay"><div class="scoreboard-dialog" role="dialog" aria-modal="true" aria-label="Save session"><h2>Would you like to save this session?</h2><p>You can save it or discard it.</p><div class="session-dialog-actions"><button class="action primary" data-action="practiceendchoice:save">Yes, Save</button><button class="action" data-action="practiceendchoice:discard">No, Discard</button><button class="action ghost" data-action="practiceendchoice:cancel">Keep Playing</button></div></div></div>'
+      : "") +
+    (entry.chooseFirst
+      ? '<div class="scoreboard-overlay"><div class="scoreboard-dialog" role="dialog" aria-modal="true"><h2>Who Has First Bag?</h2><div class="firstbag-choices"><button data-action="practicefirst:a">' +
+        safe(practice.a) +
+        '</button><button data-action="practicefirst:b">' +
+        safe(practice.b) +
+        "</button></div></div></div>"
+      : "") +
+    (entry.side
+      ? '<div class="scoreboard-overlay"><div class="scoreboard-dialog" role="dialog" aria-modal="true"><div class="scoreboard-dialog-head"><h2>Round ' +
+        view +
+        '</h2><button data-action="practicecancel" aria-label="Close">×</button></div>' +
+        (practice.mode === "doubles"
+          ? '<div class="practice-matchup-selector"><h3>Who is throwing this round?</h3><div class="thrower-select-grid"><label>Team 1<select class="field" id="practiceThrowerA"><option value="">Select player</option>' +
+            [0, 1]
+              .map(
+                (i) =>
+                  '<option value="' +
+                  i +
+                  '" ' +
+                  (entry.throwerA === i ? "selected" : "") +
+                  ">" +
+                  safe(practice.playerNames?.[i] || "Player " + (i + 1)) +
+                  "</option>"
+              )
+              .join("") +
+            '</select></label><label>Team 2<select class="field" id="practiceThrowerB"><option value="">Select player</option>' +
+            [2, 3]
+              .map(
+                (i) =>
+                  '<option value="' +
+                  i +
+                  '" ' +
+                  (entry.throwerB === i ? "selected" : "") +
+                  ">" +
+                  safe(practice.playerNames?.[i] || "Player " + (i + 1)) +
+                  "</option>"
+              )
+              .join("") +
+            "</select></label></div></div>"
+          : "") +
+        '<div class="dual-round-entry">' +
+        (solo ? ["a"] : ["a", "b"])
+          .map(
+            (k) =>
+              "<div><h3>" +
+              safe(names[k]) +
+              '</h3><div class="scoreboard-numbers">' +
+              Array.from(
+                { length: 13 },
+                (_, n) =>
+                  '<button class="' +
+                  (entry[k]?.points === n ? "picked" : "") +
+                  '" data-action="practicenumber:' +
+                  k +
+                  ":" +
+                  n +
+                  '">' +
+                  n +
+                  "</button>"
+              ).join("") +
+              "</div>" +
+              (entry.options?.side === k
+                ? '<div class="scoreboard-combinations">' +
+                  entry.options.values
+                    .map(
+                      (o, i) =>
+                        '<button data-action="practicebags:' +
+                        k +
+                        ":" +
+                        i +
+                        '">' +
+                        o.holes +
+                        " In</button>"
+                    )
+                    .join("") +
+                  "</div>"
+                : "") +
+              "</div>"
+          )
+          .join("") +
+        '</div><button class="scoreboard-save" data-action="practicecommit" ' +
+        (!entry.a ||
+        entry.a.holes === null ||
+        (!solo && (!entry.b || entry.b.holes === null)) ||
+        (practice.mode === "doubles" &&
+          (!Number.isInteger(entry.throwerA) || !Number.isInteger(entry.throwerB)))
+          ? "disabled"
+          : "") +
+        ">" +
+        (view < rows.length ? "Update Round" : "Submit Round") +
+        "</button></div></div>"
+      : "") +
+    "</div>"
+  );
+}
+function playerMatchHistory(id) {
+  return numberedMatches(state.matches)
+    .filter((m) => m.status === "Final" && participated(m, id))
+    .sort(
+      (a, b) =>
+        String(event(b.eventId)?.date || "").localeCompare(String(event(a.eventId)?.date || "")) ||
+        (b.matchNumber || 0) - (a.matchNumber || 0)
+    );
+}
+function historyRow(m) {
+  const win = includesPlayer(m.scoreA > m.scoreB ? m.a : m.b, playerId);
+  return (
+    '<div class="listitem profile-match-row"><div class="profile-match-info"><strong>' +
+    safe(event(m.eventId)?.name || "Event") +
+    '</strong><p class="small">' +
+    safe(event(m.eventId)?.format || "Singles") +
+    " · " +
+    safe(person(m.a)) +
+    " vs " +
+    safe(person(m.b)) +
+    " · " +
+    m.scoreA +
+    "–" +
+    m.scoreB +
+    '</p></div><span class="history-result ' +
+    (win ? "win" : "loss") +
+    '" aria-label="' +
+    (win ? "Win" : "Loss") +
+    '">' +
+    (win ? "W" : "L") +
+    "</span>" +
+    btn("View match", "match:" + m.id, "tiny tournament-view match-view") +
+    "</div>"
+  );
+}
+function profile() {
+  const history = playerMatchHistory(playerId);
+  return (
+    '<div class="profile-page"><div class="eyebrow">Player profile</div><h1>' +
+    safe(person(playerId)) +
+    "</h1><p>" +
+    safe(players.find((p) => p.id === playerId)?.city || "") +
+    '</p><div class="actions profile-actions">' +
+    btn("My Statistics", "page:stats", "primary") +
+    btn("Favorites", "page:favorites") +
+    btn("Find Tournaments", "page:events") +
+    btn("Director Tools", "page:director", "ghost") +
+    btn("Log out", "logout", "ghost") +
+    '</div><section class="panel profile-history-section competition-section"><div class="competition-section-heading"><div><span class="section-kicker">RECENT RESULTS</span><h2>Match History</h2></div><span class="competition-count">' +
+    history.length +
+    ' completed</span></div><div class="tournament-list">' +
+    (history.length
+      ? history.slice(0, 3).map(historyRow).join("")
+      : '<p class="empty-tournaments">No completed matches yet.</p>') +
+    "</div>" +
+    (history.length > 3
+      ? '<button class="more-tournaments" data-action="page:matchhistory">View all matches <span aria-hidden="true">→</span></button>'
+      : "") +
+    '<p class="small history-disclaimer">Fictional sample match results, not official tournament records.</p></section></div>'
+  );
+}
+function matchHistoryPage() {
+  const history = playerMatchHistory(playerId),
+    query = matchHistorySearch.trim().toLowerCase(),
+    rows = history.filter((m) =>
+      (
+        String(event(m.eventId)?.name || "") +
+        " " +
+        String(event(m.eventId)?.city || "") +
+        " " +
+        person(m.a) +
+        " " +
+        person(m.b)
+      )
+        .toLowerCase()
+        .includes(query)
+    );
+  return (
+    '<div class="match-history-page"><div class="eyebrow">Player profile</div><h1>Match History</h1><button class="action navigation-back" data-action="page:profile">← Back to Profile</button><section class="panel profile-history-section competition-section"><div class="competition-section-heading"><div><span class="section-kicker">ALL RESULTS</span><h2>Completed Matches</h2></div><span class="competition-count">' +
+    rows.length +
+    ' matches</span></div><div class="my-tournament-search"><label for="matchHistorySearch">Find a match</label><div class="my-tournament-search-controls"><input class="field" type="search" id="matchHistorySearch" placeholder="Tournament, opponent or city" value="' +
+    safe(matchHistorySearch) +
+    '">' +
+    (matchHistorySearch
+      ? '<button class="search-clear-button" data-action="matchhistoryclear">Clear</button>'
+      : "") +
+    '</div></div><div class="tournament-list">' +
+    (rows.length
+      ? rows.map(historyRow).join("")
+      : '<p class="empty-tournaments">No matches found.</p>') +
+    '</div><p class="small history-disclaimer">Fictional sample match results, not official tournament records.</p></section></div>'
+  );
+}
 
-$("#studioEventSelect")?.addEventListener("change",e=>{studioParentId=e.target.value;studioTournamentId=null;studioDoorDate=null;render()});
-$("#studioDoorDay")?.addEventListener("change",e=>{studioDoorDate=e.target.value;render()});
-$("#studioTournamentSelect")?.addEventListener("change",e=>{studioTournamentId=e.target.value;render()});
-$("#studioDoorFeeForm")?.addEventListener("submit",e=>{e.preventDefault();const d=new FormData(e.target);try{setEventDoorFee(state,studioParentId,{amount:Number(d.get("amount")),scope:String(d.get("scope"))});save();render()}catch(err){alert(err.message)}});
-$("#studioTournamentForm")?.addEventListener("submit",e=>{e.preventDefault();const d=new FormData(e.target);try{const t=createConfiguredTournament(state,{parentId:studioParentId,name:String(d.get("name")||""),format:String(d.get("format")||"singles"),elimination:String(d.get("elimination")||"double"),seeding:String(d.get("seeding")||"random"),partnerMode:String(d.get("partnerMode")||"top-bottom"),rounders:Number(d.get("rounders")),roundLimit:Number(d.get("roundLimit")),feeAmount:Number(d.get("feeAmount"))});studioTournamentId=t.id;save();render()}catch(err){alert(err.message)}});
-$("#studioSignupForm")?.addEventListener("submit",e=>{e.preventDefault();const d=new FormData(e.target),typed=String(d.get("playerQuery")||"").trim(),roster=directorRoster();const player=roster.find(p=>typed.toLowerCase()===(p.name+" #"+p.id).toLowerCase());try{if(!player)throw Error("Choose a player from the matching roster options");addSignup(state,studioTournamentId,player.id,roster);save();render()}catch(err){alert(err.message)}});
-$("#studioTeamForm")?.addEventListener("submit",e=>{e.preventDefault();const d=new FormData(e.target);try{addFixedTeam(state,studioTournamentId,d.get("a"),d.get("b"));save();render()}catch(err){alert(err.message)}});
-$("#studioMetricsForm")?.addEventListener("submit",e=>{e.preventDefault();const d=new FormData(e.target);try{setPlayerSeedMetrics(state,d.get("playerId"),{points:d.get("points"),stateRank:d.get("stateRank"),nationalRank:d.get("nationalRank")});save();render()}catch(err){alert(err.message)}});
-$("#studioFlexForm")?.addEventListener("submit",e=>{e.preventDefault();const d=new FormData(e.target),station=state.boardStations.find(x=>x.id===flexStationId);if(station?.matchId&&!confirm("Reassign this occupied board? An unscored game will be released. Games with saved rounds cannot be displaced."))return;try{flexBoard(state,{stationId:flexStationId,matchId:String(d.get("matchId")||""),actor:accounts.find(a=>a.id===accountId)?.name||"Demo Director"});save();floorEventId=station.parentEventId;page="boardcenter";render()}catch(err){alert(err.message)}});
-$("#directorEventForm")?.addEventListener("submit",e=>{e.preventDefault();const d=new FormData(e.target);try{createDirectorEvent(state,{name:String(d.get("name")||""),venue:String(d.get("venue")||""),city:String(d.get("city")||""),date:String(d.get("date")||"")});save();render()}catch(err){alert(err.message)}});
-$("#directorTournamentForm")?.addEventListener("submit",e=>{e.preventDefault();const d=new FormData(e.target);try{const t=addDirectorTournament(state,{parentId:String(d.get("parentId")||""),name:String(d.get("name")||""),format:String(d.get("format")||"Singles"),size:Number(d.get("size"))});save();eventId=t.id;tournamentTab="bracket";page="event";render()}catch(err){alert(err.message)}});$("#scoreForm")?.addEventListener("submit",e=>{e.preventDefault();const d=new FormData(e.target);try{state.matches=recordResult(state.matches,matchId,d.get("a"),d.get("b"));save();render()}catch(err){alert(err.message)}});$("#roundForm")?.addEventListener("submit",e=>{e.preventDefault();const d=new FormData(e.target);try{state.rounds=addRound(state.rounds,{matchId,playerId:Number(d.get("player")),bags:[1,2,3,4].map(i=>Number(d.get("bag"+i)))});save();render()}catch(err){alert(err.message)}});$("#bagForm")?.addEventListener("submit",e=>{e.preventDefault();const d=new FormData(e.target),bags=Number(d.get("bags")),points=Number(d.get("points"));if(!Number.isInteger(bags)||bags<4||bags%4||!Number.isInteger(points)||points<0||points>bags*3)return alert("Enter valid bags (multiple of four) and points (0–3 per bag).");state.logs.push({matchId,playerId:Number(d.get("player")),bags,points});save();render()})}
-function follow(id){followedPlayer=id;bracketSearch=person(id);const all=state.matches.filter(m=>m.eventId===eventId&&(m.a===id||m.b===id));if(!all.length)return;highlight=all.find(m=>m.status!=="Final")?.id||all.at(-1).id;bracketTab="overview";tournamentTab="bracket";page="event";render();document.querySelectorAll(".game").forEach(el=>{const m=state.matches.find(x=>x.id===el.id.slice(5));if(m&&(m.a===id||m.b===id))el.classList.add("tracked")});requestAnimationFrame(()=>document.getElementById("game-"+highlight)?.scrollIntoView({behavior:"smooth",block:"center",inline:"center"}))}
+function boardCenter() {
+  if (batteryViewTimer == null && typeof window.setInterval === "function")
+    batteryViewTimer = window.setInterval(() => {
+      if (page === "boardcenter") render();
+    }, 60_000);
+  const id =
+    floorEventId ||
+    state.eventGroups?.find((x) => boardStations(state, x.id).length)?.id ||
+    state.eventGroups?.[0]?.id;
+  floorEventId = id;
+  return renderBoardCommand(state, id, person, readBoardBattery(localStorage));
+}
+function tabletView() {
+  if (stationId && batteryReporterStation !== stationId) {
+    batteryReporterStop?.();
+    batteryReporterStation = stationId;
+    batteryReporterStop = startBoardBatteryReporter({
+      stationId,
+      navigatorLike: window.navigator,
+      storage: localStorage,
+      setIntervalFn:
+        typeof window.setInterval === "function" ? window.setInterval.bind(window) : null,
+      clearIntervalFn:
+        typeof window.clearInterval === "function" ? window.clearInterval.bind(window) : null,
+    });
+  }
+  return renderBoardTablet(state, stationId, person);
+}
 
-window.addEventListener("storage",e=>{if(e.key===BOARD_BATTERY_KEY){if(page==="boardcenter")render();return}if(e.key!==key||!e.newValue)return;try{const next=JSON.parse(e.newValue);if(next?.events&&next?.matches&&next?.boardStations){state=next;render()}}catch{}});
-document.addEventListener("pointerdown",e=>{for(const menu of document.querySelectorAll(".equipment-menu[open]"))if(!menu.contains(e.target))menu.open=false;for(const picker of document.querySelectorAll(".stats-picker[open]"))if(!picker.contains(e.target))picker.open=false;});
-document.addEventListener("keydown",e=>{if(e.key==="Escape"){for(const menu of document.querySelectorAll(".equipment-menu[open],.appearance-settings[open],.stats-picker[open]")){menu.open=false;menu.querySelector("summary")?.focus();}}});
-document.addEventListener("click",e=>{const t=e.target.closest("[data-action]");if(!t)return;e.stopPropagation();const raw=t.dataset.action;const [action,...rest]=raw.split(":");const value=rest.join(":");
- if(action==="favoriteauth"&&pendingFavorite&&["login","register"].includes(value)){if($("#favoriteAuthDialog").open)$("#favoriteAuthDialog").close();entryDirectorIntent=false;if(realAccount&&!directorAwaitingAccess()){resumeFavorite();return;}showEntry(value==="register"?"register":"login");return;}
- if(action==="savefavorite"&&(entryMode==="browse"||entryMode==="demo")){const [kind,...parts]=rest;savePreviewFavorite(kind,parts.join(":"));return;}
- if(action==="favoriteretry"&&page==="favorites"&&favoriteOwner()){void retryFavorites();return;}
- if(action==="favoritefilter"&&page==="favorites"&&favoriteOwner()&&["all","player","event","tournament"].includes(value)){favoriteTab=value;render();return;}
- if(action==="settings"){if(!settingsOrigin){settingsOrigin={scroll:window.scrollY};history.pushState({uclSettings:true},"",location.href);render();window.scrollTo({top:0,behavior:"instant"});}return;}
- if(action==="settingsback"&&settingsOrigin){if(history.state?.uclSettings)history.back();else returnFromSettings();return;}
- if(directorAwaitingAccess()&&entryMode==="pending"){if(action==="entryrefresh"){void refreshRealAccount().catch(()=>showEntry("pending","Unable to refresh status. Please try again."));}else if(action==="entrysignout"){void signOutReal();}return;}
- if(action==="publicmenu"&&isPublicView()){openDrawer();return;}
- if(publicMenuOpen)closeDrawer();
- if(action==="entrywelcome"){
-  pendingFavorite=null;
-  if(isPublicView()&&t.matches(".brand,.homeicon")){page="spectatorhome";spectatorTab="players";render();window.scrollTo({top:0,behavior:"instant"});return;}
-  ++accountLoadSeq;entryDirectorIntent=false;showEntry("landing");return
- }
- if(action==="entrylogin"){entryDirectorIntent=false;showEntry(realAccount?"account":"login");return}
- if(action==="entryregister"){entryDirectorIntent=false;showEntry(realAccount?"account":"register");return}
- if(action==="entryforgot"){showEntry("forgot");return}
- if(action==="entrydirector"){pendingFavorite=null;entryDirectorIntent=true;showEntry("director");return}
- if(action==="entrydirectorlogin"){entryDirectorIntent=true;showEntry(realAccount?(realDirectorRoles.length?"account":"apply"):"login");return}
- if(action==="entrydirectorregister"){entryDirectorIntent=true;showEntry(realAccount?(realDirectorRoles.length?"account":"apply"):"register");return}
- if(action==="entryspectate"){pendingFavorite=null;entryMode="browse";browserAudience="spectator";accountId=null;playersHubTab="discover";spectatorStatus="all";spectatorQuery="";spectatorPlayerPage=1;spectatorEventPage=1;spectatorTab="players";page="spectatorhome";render();return}
- if(action==="entrydemo"){pendingFavorite=null;entryMode="demo";accountId="player-demo";page="home";render();return}
- if(action==="entryaccount"){
-  if(entryMode==="demo"){page="profile";render();return}
-  entryDirectorIntent=false;if(realAccount){showEntry("account");return}
-  showEntry("login");return;
- }
- if(action==="entrymystats"&&realAccount&&!directorAwaitingAccess()){showEntry("mystats");return}
- if(action==="entryapply"){if(realAccount)showEntry("apply");else{entryDirectorIntent=true;showEntry("login")}return}
- if(action==="entryreview"){void decideDirectorApplication(rest[0],rest[1]);return}
- if(action==="entryrefresh"&&entryMode==="account"){void refreshEventWorkspace();return}
- if(action==="entrysignout"){void signOutReal();return}
- if(action==="entrybackbrowse"){entryMode="browse";browserAudience=realAccount?"member":"spectator";accountId=null;page="spectatorhome";render();return}
- if(action==="page"&&value==="account"&&["apply","mystats"].includes(entryMode)&&realAccount){showEntry("account");return}
- if(action==="page"&&entryMode==="account"&&PUBLIC_PAGES.has(value)){entryMode="browse";browserAudience="member";accountId=null;playersHubTab="discover";spectatorTab=value==="events"?"events":"players";page=value;render();return}
- if(entryMode!=="browse"&&entryMode!=="demo")return;
- if(entryMode==="browse"&&!publicActionAllowed(action,value))return;
- if(action==="spectatorplayerpage"&&isPublicView()){spectatorPlayerPage=Math.max(1,Number(value)||1);render();return}
- if(action==="spectatoreventpage"&&isPublicView()){spectatorEventPage=Math.max(1,Number(value)||1);render();return}
- if(action==="leaderboardmore"){leaderboardLimit=Math.min(100,leaderboardLimit+25);render();return}
- if(action==="statszoom"&&dashboardData){const base=progressionWindow(dashboardData),months=dashboardData.options.month.map(v=>v.id).filter(x=>/^\d{4}-\d{2}$/.test(x)).sort();const to=base.to;dashboardProgressionRange=value==="all"?{from:months[0]||base.from,to}:{from:monthShift(to,-(Number(value)||12)+1),to};render();return}
- if(action==="statsback"&&statsReturnStack.length){if(history.state?.uclStatsDrill)history.back();else restoreStatsReturn();return}
- if(action==="statsdrill"&&dashboardData){const [kind,id,format,tier]=rest;if(!["opponent","partner"].includes(kind)||!players.some(p=>String(p.id)===id))return;pushStatsReturn("matches");if(page==="stats")playerDetailId=playerId;playerHistoryKind="matches";playerHistoryQuery="";playerHistoryPage=1;playerHistoryFilters={from:"",to:"",location:"",result:"all",format:["all","singles","doubles"].includes(format)?format:"all",tier:tier||"all",[kind+"Id"]:id};page="publicplayerhistory";render();window.scrollTo({top:0,behavior:"instant"});return}
- if(action==="statsprofile"&&players.some(p=>String(p.id)===value)){pushStatsReturn("profile");playerDetailId=value;resetDashboard();page="publicplayer";render();window.scrollTo({top:0,behavior:"instant"});return}
- if(action==="historyreset"){playerHistoryQuery="";playerHistoryFilters={from:"",to:"",location:"",format:"all",result:"all"};playerHistoryPage=1;render();return}
- if(action==="statsgrouppage"){dashboardGroupPage=Math.max(1,Number(value)||1);render();return}
+function directorCorrectionsPage() {
+  if (!state.director)
+    return (
+      '<section class="panel"><h1>Director Access Required</h1><p>Enable demo director access before editing tournament records.</p>' +
+      btn("Director Tools", "page:director", "primary") +
+      "</section>"
+    );
+  const allowed = state.events || [];
+  if (!allowed.find((t) => t.id === correctionTournamentId))
+    correctionTournamentId =
+      allowed.find((t) => ["Active", "Live"].includes(t.status))?.id || allowed[0]?.id;
+  const own = state.matches.filter((m) => m.eventId === correctionTournamentId);
+  if (!own.some((m) => m.id === correctionMatchId)) {
+    correctionMatchId = own[0]?.id || null;
+    correctionRound = 1;
+  }
+  const html = renderDirectorCorrectionPage(state, {
+    tournamentId: correctionTournamentId,
+    matchId: correctionMatchId,
+    kind: correctionKind,
+    roundNumber: correctionRound,
+    person,
+  });
+  return (
+    (correctionNotice
+      ? '<p class="director-correction-notice" role="status">' + safe(correctionNotice) + "</p>"
+      : "") + html
+  );
+}
 
- if(action==="spectatortab"&&isPublicView()&&["players","events"].includes(value)){spectatorTab=value;page="spectatorhome";render();return}
- if(action==="playerhistory"&&["stats","matches","events"].includes(value)&&playerDetailId!=null){if(value==="stats"&&statsReturnStack.at(-1)?.kind==="matches"){if(history.state?.uclStatsDrill)history.back();else restoreStatsReturn();return;}playerHistoryKind=value;playerHistoryQuery="";playerHistoryFilters={from:"",to:"",location:"",format:"all",result:"all"};playerHistoryPage=1;page="publicplayerhistory";render();window.scrollTo({top:0,behavior:"instant"});return}
- if(action==="playerhistorypage"&&page==="publicplayerhistory"){playerHistoryPage=Math.max(1,Number(value)||1);render();window.scrollTo({top:0,behavior:"instant"});return}
- if(action==="leaderboardmetric"&&["csr","ppr","winpct"].includes(value)){leaderboardMetric=value;leaderboardLimit=25;render();return}
- if(action==="spectatorfilter"&&isPublicView()&&["all","live","upcoming","completed"].includes(value)){spectatorStatus=value;spectatorEventPage=1;spectatorTab="events";page="spectatorhome";render();window.scrollTo({top:0,behavior:"instant"});return}
- if(action==="equipmentcompany"&&equipmentCompanies().some(c=>c.id===value)){equipmentCompanyId=value;equipmentQuery="";equipmentSlow=equipmentFast=equipmentMaterial="all";page="equipmentcompany";render();window.scrollTo({top:0,behavior:"instant"});return}
- if(isPublicView()&&action==="page"&&["events","players","spectatorhome"].includes(value)){spectatorTab=value==="events"?"events":"players";page="spectatorhome";render();window.scrollTo({top:0,behavior:"instant"});return}
- 
- if(action==="page"&&value==="equipmentbags"){equipmentQuery="";equipmentSlow=equipmentFast=equipmentMaterial="all";}
+function directorRoster() {
+  const list = searchableRoster(players, isPublicView() ? [] : accounts);
+  state.localPlayerIds ??= {};
+  state.localPlayerNames ??= {};
+  const local = list.filter((p) => p.local);
+  for (const p of local) {
+    if (!state.localPlayerIds[p.id]) {
+      const used = new Set(Object.values(state.localPlayerIds).map(Number));
+      let number = 10001;
+      while (used.has(number)) number++;
+      state.localPlayerIds[p.id] = number;
+    }
+    state.localPlayerNames[String(state.localPlayerIds[p.id])] = p.name;
+  }
+  return list.map((p) => (p.local ? { ...p, id: state.localPlayerIds[p.id] } : p));
+}
+function tournamentStudioPage() {
+  if (!state.director)
+    return (
+      '<section class="panel"><h2>Director Access Required</h2>' +
+      btn("Director Tools", "page:director", "primary") +
+      "</section>"
+    );
+  studioParentId = state.eventGroups.some((g) => g.id === studioParentId)
+    ? studioParentId
+    : state.eventGroups[0]?.id;
+  const tournaments = state.events.filter((t) => t.parentEventId === studioParentId);
+  if (!tournaments.some((t) => t.id === studioTournamentId))
+    studioTournamentId =
+      tournaments.find((t) => t.stage === "signup")?.id || tournaments[0]?.id || null;
+  return renderTournamentStudio(state, {
+    parentId: studioParentId,
+    tournamentId: studioTournamentId,
+    roster: directorRoster(),
+    doorDate: studioDoorDate,
+  });
+}
+function directorBoardFlexPage() {
+  if (!state.director)
+    return (
+      '<section class="panel"><h2>Director Access Required</h2>' +
+      btn("Director Tools", "page:director", "primary") +
+      "</section>"
+    );
+  return renderBoardFlex(state, { stationId: flexStationId, person });
+}
+function director() {
+  const options = (state.eventGroups || [])
+    .map(
+      (g) =>
+        '<option value="' + safe(g.id) + '">' + safe(g.name) + " · " + safe(g.city) + "</option>"
+    )
+    .join("");
+  return (
+    '<div class="eyebrow">Organizer workspace</div><h1>Tournament Director</h1><div class="notice">Demo director mode is not secure authentication. Events, tournaments and results are saved only in this browser.</div><section class="panel"><h2>Director access</h2>' +
+    btn(state.director ? "Disable demo access" : "Enable demo access", "director", "primary") +
+    "</section>" +
+    (state.director
+      ? '<div class="director-event-forms"><section class="panel"><span class="section-kicker">STEP 1 · PARENT EVENT</span><h2>Host an Event</h2><p>One event represents the date and venue. Add multiple tournament brackets inside it.</p><form id="directorEventForm"><label>Event name<input class="field" name="name" required maxlength="80" placeholder="e.g. Saturday Night Cornhole"></label><label>Venue<input class="field" name="venue" required maxlength="80"></label><label>City / State<input class="field" name="city" required maxlength="80" placeholder="Raleigh, NC"></label><label>Date<input class="field" name="date" type="date"></label><button class="action primary" type="submit">Create Event</button></form></section><section class="panel"><span class="section-kicker">STEP 2 · TOURNAMENT STUDIO</span><h2>Formats, Registration & Seeding</h2><p>Create blind draws, singles, set teams and swap tournaments. Add players, track entry and door fees, select seeding and launch brackets.</p>' +
+        btn("Open Tournament Studio", "page:tournamentstudio", "primary") +
+        '</section></div><section class="panel"><h2>Match Corrections & Auditing</h2><p>Enter manual scores or forfeits, correct round data, adjust matchups, and inspect the correction history.</p>' +
+        btn("Open Match Corrections", "page:directorcorrections", "primary") +
+        '</section><section class="panel"><h2>Board Scoring Operations</h2><p>Manage physical boards, assign ready matches, and preview the touch-friendly scoring interface.</p>' +
+        btn("Open Board Command Center", "page:boardcenter", "primary") +
+        '</section><section class="panel"><h2>Manage Events & Scores</h2><p>Each parent event contains its own brackets and event-wide scoreboard.</p>' +
+        btn("Export Throw Data (CSV)", "export:rounds", "ghost") +
+        (state.eventGroups || [])
+          .map(
+            (g) =>
+              '<div class="listitem director-event-entry"><div><strong>' +
+              safe(g.name) +
+              '</strong><p class="small">' +
+              childTournaments(state, g.id).length +
+              " brackets · " +
+              safe(g.city) +
+              "</p></div>" +
+              btn("Manage Event", "eventgroup:" + g.id, "tiny") +
+              "</div>"
+          )
+          .join("") +
+        "</section>"
+      : "")
+  );
+}
+function liveMatchCard(m) {
+  const rounds = state.scorecards.filter((r) => r.matchId === m.id),
+    sc =
+      m.a && m.b
+        ? scorecard(rounds, m.a, m.b, { maxRounds: Number(event(m.eventId)?.roundLimit || 0) })
+        : null;
+  const doubles = Array.isArray(m.a) && Array.isArray(m.b),
+    teamA = Array.isArray(m.a) ? m.a : [m.a],
+    teamB = Array.isArray(m.b) ? m.b : [m.b];
+  const a = sc?.scoreA ?? (m.scoreA || 0),
+    b = sc?.scoreB ?? (m.scoreB || 0);
+  function throwerIndex(r, i, side, team) {
+    const explicit = side === "a" ? r.throwerA : r.throwerB;
+    const found = team.findIndex((id) => String(id) === String(explicit));
+    return found >= 0 ? found : i % team.length;
+  }
+  function playerCard(id, index, side, team) {
+    const own = rounds.filter((r, i) => throwerIndex(r, i, side, team) === index);
+    const holes = own.reduce((n, r) => n + Number(r[side + "In"] || 0), 0),
+      on = own.reduce((n, r) => n + Number(r[side + "On"] || 0), 0),
+      off = own.length * 4 - holes - on;
+    const points = holes * 3 + on,
+      oppSide = side === "a" ? "b" : "a",
+      oppPoints = own.reduce(
+        (n, r) => n + 3 * Number(r[oppSide + "In"] || 0) + Number(r[oppSide + "On"] || 0),
+        0
+      );
+    const pct = (n, d) => (d ? ((n / d) * 100).toFixed(1) + "%" : "—");
+    const metrics = [
+      ["PPR", own.length ? (points / own.length).toFixed(2) : "—"],
+      [OPPR_LABEL, own.length ? (oppPoints / own.length).toFixed(2) : "—"],
+      ["Total Points", points],
+      ["DPR", own.length ? ((points - oppPoints) / own.length).toFixed(2) : "—"],
+      ["Bags In", holes],
+      ["Bags In %", pct(holes, own.length * 4)],
+      ["Bags On", on],
+      ["Bags On %", pct(on, own.length * 4)],
+      ["Bags Off", off],
+      ["Bags Off %", pct(off, own.length * 4)],
+      ["Four Baggers", own.filter((r) => Number(r[side + "In"]) === 4).length],
+      ["Four Bagger %", pct(own.filter((r) => Number(r[side + "In"]) === 4).length, own.length)],
+    ];
+    return (
+      '<article class="doubles-player team-' +
+      side +
+      '"><div class="doubles-player-heading"><strong>' +
+      safe(person(id)) +
+      '</strong><span class="throwing-position">vs ' +
+      safe(person((side === "a" ? teamB : teamA)[index] ?? (side === "a" ? teamB : teamA)[0])) +
+      '</span></div><div class="doubles-player-metrics">' +
+      metrics
+        .map(([label, value]) => "<div><small>" + label + "</small><b>" + value + "</b></div>")
+        .join("") +
+      "</div></article>"
+    );
+  }
+  const playersPanel = doubles
+    ? '<div class="doubles-matchup"><div class="doubles-team team-a"><h3>Team 1</h3>' +
+      teamA.map((id, i) => playerCard(id, i, "a", teamA)).join("") +
+      '</div><div class="doubles-versus">VS</div><div class="doubles-team team-b"><h3>Team 2</h3>' +
+      teamB.map((id, i) => playerCard(id, i, "b", teamB)).join("") +
+      "</div></div>"
+    : "";
+  const history = rounds.length
+    ? '<section class="panel"><h2>Round-by-Round</h2><div class="match-rounds">' +
+      sc.history
+        .map((x, i) => {
+          const r = rounds[i],
+            pairA = throwerIndex(r, i, "a", teamA),
+            pairB = throwerIndex(r, i, "b", teamB);
+          const playerTiles = doubles
+            ? '<div class="round-all-players">' +
+              [
+                ...teamA.map((id, j) => ({
+                  id,
+                  j,
+                  side: "a",
+                  active: j === pairA,
+                  points: x.pointsA,
+                })),
+                ...teamB.map((id, j) => ({
+                  id,
+                  j,
+                  side: "b",
+                  active: j === pairB,
+                  points: x.pointsB,
+                })),
+              ]
+                .map(
+                  (p) =>
+                    '<div class="round-player team-' +
+                    p.side +
+                    (p.active ? " is-throwing" : "") +
+                    '"><span>' +
+                    safe(person(p.id)) +
+                    "</span>" +
+                    (p.active
+                      ? "<b>" + p.points + " pts</b>"
+                      : '<span class="not-throwing">—</span>') +
+                    "</div>"
+                )
+                .join("") +
+              "</div>"
+            : '<div class="round-throwers"><div class="round-thrower team-a"><span>' +
+              safe(person(teamA[0])) +
+              "</span><b>" +
+              x.pointsA +
+              '</b></div><div class="round-thrower team-b"><span>' +
+              safe(person(teamB[0])) +
+              "</span><b>" +
+              x.pointsB +
+              "</b></div></div>";
+          return (
+            '<div class="match-round"><div class="round-label">Round ' +
+            (i + 1) +
+            "</div>" +
+            playerTiles +
+            '<div class="round-running">Match score <strong>' +
+            x.scoreA +
+            "–" +
+            x.scoreB +
+            "</strong></div></div>"
+          );
+        })
+        .join("") +
+      "</div></section>"
+    : "";
+  return (
+    '<section class="panel scorecard"><div class="sectionhead"><h2>Match Score</h2><span class="pill ' +
+    (m.status === "In Progress" ? "red" : "") +
+    '">' +
+    (m.status === "In Progress" ? "● LIVE" : m.status === "Final" ? "Final" : "Scheduled") +
+    '</span></div><div class="scoreline"><div class="scoreplayer"><span class="scorename">' +
+    safe(person(m.a)) +
+    "</span><strong>" +
+    a +
+    '</strong></div><span class="versus">–</span><div class="scoreplayer"><span class="scorename">' +
+    safe(person(m.b)) +
+    "</span><strong>" +
+    b +
+    '</strong></div></div><div class="matchmetadata">Board ' +
+    (m.court || "Unassigned") +
+    " · " +
+    rounds.length +
+    " rounds</div>" +
+    playersPanel +
+    (!doubles && rounds.length
+      ? '<div class="practice-player-grid">' +
+        practicePlayerCard(
+          person(m.a),
+          rounds.map((r) => ({
+            aIn: r.aIn,
+            aOn: r.aOn,
+            bIn: r.bIn,
+            bOn: r.bOn,
+            a: 3 * r.aIn + r.aOn,
+            b: 3 * r.bIn + r.bOn,
+          })),
+          "a"
+        ) +
+        practicePlayerCard(
+          person(m.b),
+          rounds.map((r) => ({
+            aIn: r.aIn,
+            aOn: r.aOn,
+            bIn: r.bIn,
+            bOn: r.bOn,
+            a: 3 * r.aIn + r.aOn,
+            b: 3 * r.bIn + r.bOn,
+          })),
+          "b"
+        ) +
+        "</div>"
+      : "") +
+    "</section>" +
+    history
+  );
+}
 
- if(action==="login"){accountId=value;localStorage.setItem(sessionKey,value);page="home";render();return}if(action==="logout"){if(entryMode==="demo"){accountId="";localStorage.removeItem(sessionKey);showEntry("landing");return}showEntry("landing");return}if(action==="authmode"){authMode=value;render();return}if(action==="practicehome"){syncPractice();practice=null;practiceEntry=null;page="practice";render();return}if(action==="practicefinish"&&practice){if(!confirm("Submit this completed game?"))return;practice.completed=true;syncPractice();practice=null;practiceEntry=null;page="practice";render();return}if(action==="practiceend"&&practice){practiceDialog="end";render();return}if(action==="practiceendchoice"&&practice){if(value==="cancel"){practiceDialog=null;render();return}if(value==="discard"){practiceHistory=practiceHistory.filter(p=>p.id!==practice.id);persistPractice()}else{practice.completed=true;syncPractice()}practiceDialog=null;practice=null;practiceEntry=null;page="practice";render();return}if(action==="practicenew"){practice=null;practiceEntry=null;page="game";render();return}if(action==="practicefilter"){practiceFilter=value;practicePage=0;render();return}if(action==="practicepage"){practicePage=Math.max(0,Number(value));render();return}if(action==="practiceopen"){practice=structuredClone(practiceHistory.find(p=>p.id===value));if(!practice)return;practiceEntry={a:null,b:null,side:null,view:practice.rounds.length+1};practiceDetailId=practice.id;page=practice.completed?"practicedetail":"game";render();return}if(action==="practicemenu"){practiceEntry={...(practiceEntry||{}),menu:!practiceEntry?.menu};render();return}if(action==="practicecancel"){practiceEntry.side=null;practiceEntry.options=null;render();return}if(action==="practicefirst"&&practice){practice.first=value;practiceEntry.chooseFirst=false;syncPractice();render();return}if(action==="practiceround"&&practice){practiceEntry={a:null,b:null,side:null,view:Number(value)};render();requestAnimationFrame(()=>document.querySelector(".round-history.selected")?.scrollIntoView({block:"nearest",inline:"center"}));return}if(action==="practicepick"&&practice){const idx=(practiceEntry?.view??practice.rounds.length+1)-1,r=practice.rounds[idx];practiceEntry={...(practiceEntry||{}),side:"both",throwerA:r?.throwerA??null,throwerB:r?.throwerB??null,a:r?{points:r.a,holes:r.aIn,on:r.aOn}:null,b:r?{points:r.b,holes:r.bIn,on:r.bOn}:null,options:null};render();return}if(action==="practicenumber"&&practiceEntry?.side){const [k,n]=value.split(":"),points=Number(n),opts=bagOptions(points);practiceEntry[k]={points,holes:null,on:null};if(opts.length===1){practiceEntry[k]={points,...opts[0]};practiceEntry.options=null}else practiceEntry.options={side:k,values:opts};render();return}if(action==="practicebags"&&practiceEntry?.side){const [k,n]=value.split(":"),o=practiceEntry.options?.values?.[Number(n)];if(o){practiceEntry[k]={points:3*o.holes+o.on,...o};practiceEntry.options=null}render();return}if(action==="practicecommit"&&practice&&practiceEntry?.a&&(practice.mode==="solo"||practiceEntry?.b)){if(practice.mode==="doubles"&&(!Number.isInteger(practiceEntry.throwerA)||!Number.isInteger(practiceEntry.throwerB))){alert("Choose one thrower from each team before submitting.");return}const a=practiceEntry.a.points,b=practice.mode==="solo"?0:practiceEntry.b.points,diff=a-b,old=practiceTotals(),row={a,b,aIn:practiceEntry.a.holes,aOn:practiceEntry.a.on,bIn:practiceEntry.b?.holes||0,bOn:practiceEntry.b?.on||0,scoreA:old.a+Math.max(0,diff),scoreB:old.b+Math.max(0,-diff)};const idx=(practiceEntry.view??practice.rounds.length+1)-1;row.throwerA=practice.mode==="doubles"?practiceEntry.throwerA:null;row.throwerB=practice.mode==="doubles"?practiceEntry.throwerB:null;if(idx<practice.rounds.length){row.editedAt=Date.now();row.editHistory=[...(practice.rounds[idx].editHistory||[]),{at:row.editedAt,previous:practice.rounds[idx]}];practice.rounds[idx]=row}else practice.rounds.push(row);if(diff!==0&&practice.mode!=="solo")practice.first=diff>0?"a":"b";syncPractice();practiceEntry={a:null,b:null,side:null,view:practice.rounds.length+1};render();requestAnimationFrame(()=>{const el=document.querySelector(".scoreboard-rounds");el?.scrollTo({left:el.scrollWidth,behavior:"smooth"})});return}if(action==="boardflexscreen"){flexStationId=value;page="boardflex";render();return}
-if(action==="holdtournament"){try{toggleTournamentHold(state,value,accounts.find(a=>a.id===accountId)?.name);save();render()}catch(err){alert(err.message)}return}
-if(action==="holdmatch"){try{toggleMatchHold(state,value,accounts.find(a=>a.id===accountId)?.name);save();render()}catch(err){alert(err.message)}return}
-if(action==="studiolaunch"){try{launchTournament(state,value);save();studioTournamentId=value;render()}catch(err){alert(err.message)}return}
-if(action==="studioadvance"){try{advanceSwapToBracket(state,value);save();studioTournamentId=value;render()}catch(err){alert(err.message)}return}
-if(action==="entrypaid"){const [t,id]=value.split(":");try{const ev=state.events.find(x=>x.id===t),row=ev?.registration?.find(x=>String(x.playerId)===id);if(!row)throw Error("Signup not found");setEntryPaid(state,t,id,!row.paid);save();render()}catch(err){alert(err.message)}return}
-if(action==="doorpaid"){const [parent,id]=value.split(":");try{const ev=state.eventGroups.find(x=>x.id===parent);if(!ev)throw Error("Event not found");const key=id+(ev.doorFee?.scope==="day"?":"+String(studioDoorDate||ev.date||"date-unspecified"):"");markDoorPaid(state,parent,id,{date:studioDoorDate||ev.date,paid:!ev.doorPayments?.[key]});save();render()}catch(err){alert(err.message)}return}
-if(action==="directorcorrect"){const match=state.matches.find(m=>m.id===value);if(!match)return;correctionTournamentId=match.eventId;correctionMatchId=match.id;correctionKind="result";correctionRound=1;correctionNotice="";page="directorcorrections";render();return}if(action==="boardtablet"){stationId=value;page="boardtablet";render();return}if(action==="boardadd"){try{addStation(state,floorEventId);save();render()}catch(err){alert(err.message)}return}if(action==="boardassign"){try{assignNextMatch(state,value);save();render()}catch(err){alert(err.message)}return}if(action==="boardrelease"){try{releaseBoard(state,value);save();render()}catch(err){alert(err.message)}return}if(action==="playerstab"){playersHubTab=["discover","following","rankings"].includes(value)?value:"discover";render();return}if(action==="toggleplayerfollow"){const id=String(value),list=playerFollows();state.playerFollows[accountId]=list.includes(id)?list.filter(n=>n!==id):[...list,id];save();render();return}if(action==="eventgroup"||action==="eventgroupscores"){eventGroupId=value;eventGroupTab=action==="eventgroupscores"?"scores":"overview";eventScoresSearch="";page="eventgroup";render();window.scrollTo({top:0,behavior:"instant"});return}if(action==="eventgrouptab"){eventGroupTab=value==="scores"?"scores":"overview";render();return}if(action==="leaderboardformat"){leaderboardFormat=value==="doubles"?"doubles":"singles";leaderboardLimit=25;render();return}if(action==="leaderboardclear"){leaderboardQuery="";leaderboardState="all";leaderboardCity="all";leaderboardLimit=25;render();return}if(action==="playerdetail"){statsReturnStack=[];playerDetailId=value;resetDashboard();page="publicplayer";render();window.scrollTo({top:0,behavior:"instant"});return}if(action==="myfilter"){myTournamentFilter=value;render();return}if(action==="mytournamentclear"){myTournamentSearch="";render();$("#myTournamentSearch")?.focus();return}if(action==="matchhistoryclear"){matchHistorySearch="";render();$("#matchHistorySearch")?.focus();return}if(action==="sort"){if(tournamentSort===value)tournamentSortDir=tournamentSortDir==="desc"?"asc":"desc";else{tournamentSort=value;tournamentSortDir=value==="player"?"asc":"desc"}render();return}if(action==="directorypage"){tournamentDirectoryPage=Math.max(0,Number(value));render();return}if(action==="directorystatus"){tournamentDirectoryStatus=value;tournamentDirectoryPage=0;render();return}if(action==="directoryadvanced"){tournamentDirectoryAdvanced=!tournamentDirectoryAdvanced;render();return}if(action==="directoryclear"){tournamentDirectoryQuery="";tournamentDirectoryCity="";tournamentDirectoryDate="";tournamentDirectoryStatus="all";tournamentDirectoryPage=0;render();return}if(action==="register"){const ev=event(value);if(ev&&ev.status==="Upcoming"){ev.registeredIds??=[...ev.ids];if(!ev.registeredIds.some(id=>Number(id)===1)){ev.registeredIds.push(1);if(ev.stage==="signup"){ev.registration??=[];ev.registration.push({playerId:1,paid:false,createdAt:new Date().toISOString()})}}save()}render();return}if(action==="unregister"){const ev=event(value);if(ev&&ev.status==="Upcoming"){ev.registeredIds=(ev.registeredIds||ev.ids).filter(id=>Number(id)!==1);if(ev.stage==="signup")ev.registration=(ev.registration||[]).filter(r=>Number(r.playerId)!==1);save()}render();return}if(action==="page"){page=value==="leaderboard"&&!isPublicView()?"players":value;if(value==="leaderboard")playersHubTab="rankings";filter="";highlight=null;if(value==="profile"||value==="stats")playerId=1;if(value==="stats")resetDashboard()}if(action==="event"){eventId=value;page="event";followedPlayer=null;bracketSearch="";scoreSearch="";statsSearch="";tournamentTab="bracket";bracketTab="overview";highlight=null}if(action==="follow"){follow(Number(value));return}if(action==="zoom"){bracketZoom=value==="reset"?1:Math.max(.3,Math.min(1.6,bracketZoom+(value==="in"?.15:-.15)));render();return}if(action==="scorefilter"){scoreFilter=value;tournamentTab="scores";render();return}if(action==="tournamenttab"){if(value==="scores"&&!isPublicView()){const parent=parentForTournament(state,eventId);if(parent){eventGroupId=parent.id;eventGroupTab="scores";page="eventgroup";eventScoresSearch="";render();return}}tournamentTab=value;page="event"}if(action==="match"){matchFromPlayerHistory=(page==="publicplayerhistory"||page==="match"&&matchFromPlayerHistory);matchId=value;page="match"}if(action==="player"){const id=Number(value);if(id){playerId=id;follow(id)}return}if(action==="path"){const id=Number(value);const m=state.matches.find(x=>x.id===matchId);if(m)eventId=m.eventId;follow(id);return}if(action==="favorite"){state.favorites=state.favorites.includes(value)?state.favorites.filter(x=>x!==value):[...state.favorites,value];save()}if(action==="director"){state.director=!state.director;save()}if(action==="export"&&value==="rounds"){const blob=new Blob([exportRoundsCSV(state.rounds)],{type:"text/csv;charset=utf-8"}),url=URL.createObjectURL(blob),link=document.createElement("a");link.href=url;link.download="ucl-throw-data.csv";link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);return}if(action==="bracket")bracketTab=value;if(action==="clear"){highlight=null;followedPlayer=null;bracketSearch="";document.querySelectorAll(".tracked").forEach(el=>el.classList.remove("tracked"))}render();if(["page","event","match"].includes(action))window.scrollTo({top:0,behavior:"instant"})});
-function showStartupError(error){console.error("UCL startup error",error);const view=document.querySelector("#view");if(view)view.innerHTML='<section class="panel" style="margin:24px auto;max-width:650px;text-align:center"><h2>Unable to load dashboard</h2><p>Your saved practice sessions have not been deleted.</p><p style="overflow-wrap:anywhere;color:#a70f32;font-weight:700">'+safe(error?.message||String(error))+'</p><button class="action primary" id="retryDashboard">Retry</button></section>';document.querySelector("#retryDashboard")?.addEventListener("click",()=>location.reload())}
-window.addEventListener("error",e=>{if(!document.querySelector("#view")?.children.length)showStartupError(e.error||new Error(e.message))});
-window.addEventListener("unhandledrejection",e=>{if(!document.querySelector("#view")?.children.length)showStartupError(e.reason)});
-try{render()}catch(error){showStartupError(error)}
+function matchPage() {
+  const m = state.matches.find((x) => x.id === matchId);
+  if (!m) return "<p>Match not found.</p>";
+  const e = event(m.eventId),
+    win = winner(m),
+    lost = loser(m),
+    nextW = nextMatch(state.matches, m.id, "winner"),
+    nextL = nextMatch(state.matches, m.id, "loser");
+  let body =
+    '<div class="matchnav">' +
+    (matchFromPlayerHistory
+      ? btn("Back to Match History", "page:publicplayerhistory", "ghost")
+      : "") +
+    btn("Back to Tournament", "event:" + m.eventId, "ghost") +
+    '<span class="muted small">' +
+    safe(e?.name) +
+    " · Board " +
+    (m.court || "TBD") +
+    " · Round " +
+    m.round +
+    '</span></div><h1 class="matchtitle">Match Details</h1>' +
+    liveMatchCard(m) +
+    (state.director
+      ? '<div class="director-match-quick-action">' +
+        btn("Director: Correct Match", "directorcorrect:" + m.id, "ghost") +
+        btn(m.frozen ? "Unfreeze Assignment" : "Freeze Assignment", "holdmatch:" + m.id, "ghost") +
+        "</div>"
+      : "");
+  if (m.status === "Final") {
+    body +=
+      '<section class="panel"><h2>Next Match</h2>' +
+      (win
+        ? '<div class="listitem"><strong>' +
+          safe(person(win)) +
+          " advances</strong>" +
+          (nextW ? btn("Next Match", "match:" + nextW.id, "tiny") : "") +
+          "</div>"
+        : "") +
+      (lost
+        ? '<div class="listitem"><span>' +
+          safe(person(lost)) +
+          "</span>" +
+          (nextL
+            ? btn("Losers Bracket", "match:" + nextL.id, "tiny")
+            : '<span class="muted">Eliminated</span>') +
+          "</div>"
+        : "") +
+      "</section>";
+  }
+  return body;
+}
+
+const accountKey = "ucl-demo-users",
+  sessionKey = "ucl-demo-session";
+let accounts;
+try {
+  accounts = JSON.parse(localStorage.getItem(accountKey) || "[]");
+} catch {
+  accounts = [];
+}
+if (!Array.isArray(accounts)) accounts = [];
+for (const a of [
+  { id: "player-demo", name: "Jordan Matthews", role: "player", playerId: 1 },
+  { id: "director-demo", name: "UCL Test Director", role: "director", playerId: 1 },
+])
+  if (!accounts.some((x) => x.id === a.id)) accounts.push(a);
+localStorage.setItem(accountKey, JSON.stringify(accounts));
+let accountId = localStorage.getItem(sessionKey) || "player-demo",
+  authMode = "login";
+let entryMode = "landing",
+  browserAudience = "spectator",
+  entryDirectorIntent = false,
+  entryMessage = "",
+  entryBusy = false;
+let realAccount = null,
+  realDirectorRoles = [],
+  realApplications = [],
+  realDraftWorkspace = null,
+  accountLoadSeq = 0;
+const isPublicView = () => entryMode === "browse";
+const publicActionAllowed = (action, value) =>
+  PUBLIC_ACTIONS.has(action) &&
+  (action !== "page" || PUBLIC_PAGES.has(value)) &&
+  (action !== "playerstab" || value !== "following");
+const directorAwaitingAccess = () =>
+  realAccount?.profile?.account_kind === "director" && !realDirectorRoles.length;
+function showEntry(mode, message = "") {
+  if (directorAwaitingAccess() && !["updatepassword", "forgot"].includes(mode)) mode = "pending";
+  entryMode = mode;
+  entryMessage = message;
+  render();
+}
+async function refreshRealAccount({ autoRestore = false } = {}) {
+  const seq = ++accountLoadSeq;
+  const { client, accounts: service } = await getUclAuth();
+  const result = await service.loadMyAccount();
+  if (seq !== accountLoadSeq) return;
+  if (!result) {
+    realAccount = null;
+    clearAccountFavorites();
+    realDirectorRoles = [];
+    realApplications = [];
+    realDraftWorkspace = null;
+    if (!autoRestore) showEntry("login", "Please sign in.");
+    return;
+  }
+  realAccount = result;
+  realDirectorRoles = [];
+  realApplications = [];
+  realDraftWorkspace = null;
+  const [roles, requests] = await Promise.all([
+    client.rpc("get_my_director_roles"),
+    client
+      .from("director_applications")
+      .select(
+        "id,applicant_user_id,requested_role,state_code,statement,business_name,venue_address,venue_city,venue_postal_code,status,created_at,reviewed_at"
+      )
+      .order("created_at", { ascending: false })
+      .limit(100),
+  ]);
+  if (seq !== accountLoadSeq) return;
+  const nextRoles = roles.error ? [] : Array.isArray(roles.data) ? roles.data : [];
+  let workspace = null;
+  if (nextRoles.length) {
+    try {
+      workspace = await loadLeagueEventDrafts(client, result.access, nextRoles);
+    } catch {
+      workspace = { error: "Unable to load league event drafts. Refresh your account to retry." };
+    }
+  }
+  if (seq !== accountLoadSeq) return;
+  realDirectorRoles = nextRoles;
+  realApplications = requests.error
+    ? []
+    : (requests.data || []).map((x) => ({ ...x, mine: x.applicant_user_id === result.user.id }));
+  realDraftWorkspace = workspace;
+  if (!directorAwaitingAccess()) await loadAccountFavorites(client, result.user.id);
+  if (seq !== accountLoadSeq) return;
+  if (directorAwaitingAccess()) showEntry("pending");
+  else if (!autoRestore || entryMode === "landing") {
+    if (pendingFavorite && !entryDirectorIntent) {
+      resumeFavorite();
+      return;
+    }
+    showEntry(entryDirectorIntent && !nextRoles.length ? "apply" : "account");
+  }
+}
+async function submitEntryAuth(e) {
+  e.preventDefault();
+  if (entryBusy) return;
+  const form = e.currentTarget,
+    kind = form.dataset.mode;
+  const values = new FormData(form),
+    email = String(values.get("email") || "");
+  if (kind === "register" && values.get("password") !== values.get("confirmPassword")) {
+    const confirm = form.querySelector("[name=confirmPassword]");
+    confirm.setCustomValidity("Passwords must match.");
+    confirm.reportValidity();
+    return;
+  }
+  entryBusy = true;
+  const button = form.querySelector('button[type="submit"]');
+  if (button) button.disabled = true;
+  try {
+    const { accounts } = await getUclAuth();
+    if (kind === "register") {
+      const firstName = String(values.get("firstName") || "").trim(),
+        lastName = String(values.get("lastName") || "").trim();
+      const password = String(values.get("password") || ""),
+        confirmPassword = String(values.get("confirmPassword") || "");
+      if (password !== confirmPassword) throw Error("Passwords must match.");
+      const result = await accounts.signUp({
+        email,
+        password,
+        confirmPassword,
+        firstName,
+        lastName,
+        city: String(values.get("city") || ""),
+        state: String(values.get("state") || ""),
+        registrationKind: form.dataset.audience === "director" ? "director" : "player",
+        requestedRole: String(values.get("requestedRole") || ""),
+        directorStatement: String(values.get("directorStatement") || ""),
+      });
+      if (result.emailConfirmationRequired)
+        showEntry(
+          "login",
+          form.dataset.audience === "director"
+            ? "Confirm your email to submit your director application. Sign in afterward to check its status."
+            : "Account created. Check your email to confirm your address before signing in."
+        );
+      else await refreshRealAccount();
+    } else {
+      const result = await accounts.signIn({
+        email,
+        password: String(values.get("password") || ""),
+      });
+      if (!result.authenticated) throw Error("Email confirmation may be required.");
+      await refreshRealAccount();
+    }
+  } catch (error) {
+    showEntry(
+      kind === "register" ? "register" : "login",
+      error?.message || "Unable to complete account request."
+    );
+  } finally {
+    entryBusy = false;
+  }
+}
+async function submitEntryReset(e) {
+  e.preventDefault();
+  if (entryBusy) return;
+  entryBusy = true;
+  try {
+    const { accounts } = await getUclAuth();
+    await accounts.sendPasswordReset(String(new FormData(e.currentTarget).get("email") || ""));
+    showEntry("login", "If that account exists, a password-reset email will be sent.");
+  } catch (error) {
+    showEntry("forgot", error?.message || "Unable to send the reset request.");
+  } finally {
+    entryBusy = false;
+  }
+}
+async function submitEntryUpdatePassword(e) {
+  e.preventDefault();
+  if (entryBusy) return;
+  const f = new FormData(e.currentTarget);
+  const password = String(f.get("password") || ""),
+    verify = String(f.get("confirmPassword") || "");
+  if (password.length < 12 || password.length > 256 || password !== verify) {
+    showEntry("updatepassword", "Use 12–256 characters and ensure both passwords match.");
+    return;
+  }
+  entryBusy = true;
+  try {
+    const { client, accounts } = await getUclAuth();
+    const result = await client.auth.updateUser({ password });
+    if (result.error) throw result.error;
+    await accounts.signOut();
+    ++accountLoadSeq;
+    realAccount = null;
+    realDirectorRoles = [];
+    realApplications = [];
+    realDraftWorkspace = null;
+    showEntry("login", "Your password has been updated. Sign in with your new password.");
+  } catch (error) {
+    showEntry(
+      "updatepassword",
+      error?.message || "Unable to update password. Try opening your recovery link again."
+    );
+  } finally {
+    entryBusy = false;
+  }
+}
+async function submitDirectorApplication(e) {
+  e.preventDefault();
+  if (entryBusy || !realAccount) return;
+  entryBusy = true;
+  const f = new FormData(e.currentTarget);
+  const input = {
+    applicant_user_id: realAccount.user.id,
+    requested_role: String(f.get("requestedRole") || ""),
+    state_code: String(f.get("stateCode") || ""),
+    statement: String(f.get("statement") || "").trim(),
+    business_name: String(f.get("businessName") || "").trim() || null,
+    venue_address: String(f.get("venueAddress") || "").trim() || null,
+    venue_city: String(f.get("venueCity") || "").trim() || null,
+    venue_postal_code: String(f.get("venuePostal") || "").trim() || null,
+  };
+  try {
+    const { client } = await getUclAuth();
+    const result = await client.from("director_applications").insert(input);
+    if (result.error) throw result.error;
+    await refreshRealAccount();
+    showEntry("account", "Application submitted. Your director role is pending approval.");
+  } catch (error) {
+    showEntry("apply", error?.message || "Unable to submit application.");
+  } finally {
+    entryBusy = false;
+  }
+}
+async function decideDirectorApplication(id, decision) {
+  if (entryBusy || !realAccount) return;
+  if (!["approved", "rejected"].includes(decision)) return;
+  const note = window.prompt(
+    decision === "approved" ? "Approval note (optional):" : "Reason for rejection (optional):",
+    ""
+  );
+  if (note === null) return;
+  entryBusy = true;
+  try {
+    const { client } = await getUclAuth();
+    const result = await client.rpc("review_director_application", {
+      p_application_id: id,
+      p_decision: decision,
+      p_note: note.trim() || null,
+    });
+    if (result.error) throw result.error;
+    await refreshRealAccount();
+    showEntry("account", "Director application " + decision + ".");
+  } catch (error) {
+    showEntry("account", error?.message || "Review unsuccessful.");
+  } finally {
+    entryBusy = false;
+  }
+}
+async function submitLeagueEventDraft(e) {
+  e.preventDefault();
+  if (
+    entryBusy ||
+    entryMode !== "account" ||
+    !realAccount ||
+    !realDraftWorkspace?.organizations?.length
+  )
+    return;
+  const f = e.currentTarget,
+    values = new FormData(f),
+    button = f.querySelector('button[type="submit"]');
+  const status = f.querySelector("#uclEventDraftStatus"),
+    actor = realAccount.user.id;
+  const date = new Date(String(values.get("startsAt") || ""));
+  if (!Number.isFinite(date.getTime())) {
+    if (status) status.textContent = "Choose a valid start date and time.";
+    return;
+  }
+  entryBusy = true;
+  if (button) button.disabled = true;
+  if (status) status.textContent = "Saving draft…";
+  let created = false;
+  try {
+    const { client } = await getUclAuth();
+    await createLeagueEventDraft(client, {
+      organizationId: String(values.get("organizationId") || ""),
+      name: values.get("name"),
+      venue: values.get("venue"),
+      city: values.get("city"),
+      stateCode: String(values.get("stateCode") || ""),
+      startsAt: date.toISOString(),
+    });
+    created = true;
+    if (realAccount?.user.id !== actor || entryMode !== "account") return;
+    entryDirectorIntent = false;
+    await refreshRealAccount();
+    if (realAccount?.user.id === actor && entryMode === "account")
+      showEntry("account", "Event draft saved to UCL staging. It is not published.");
+  } catch (error) {
+    if (realAccount?.user.id === actor && entryMode === "account") {
+      if (created)
+        showEntry(
+          "account",
+          "Draft saved, but the list could not be refreshed. Use Refresh Account before retrying."
+        );
+      else if (status)
+        status.textContent =
+          error?.message || "Unable to save event draft. Refresh before retrying.";
+    }
+  } finally {
+    entryBusy = false;
+    if (button) button.disabled = false;
+  }
+}
+async function refreshEventWorkspace() {
+  if (entryBusy || !realAccount) return;
+  entryBusy = true;
+  entryDirectorIntent = false;
+  try {
+    await refreshRealAccount();
+  } catch (error) {
+    showEntry("account", error?.message || "Unable to refresh account.");
+  } finally {
+    entryBusy = false;
+  }
+}
+async function signOutReal() {
+  pendingFavorite = null;
+  try {
+    const { accounts } = await getUclAuth();
+    await accounts.signOut();
+  } catch (error) {
+    showEntry("account", error?.message || "Sign-out failed.");
+    return;
+  }
+  ++accountLoadSeq;
+  realAccount = null;
+  clearAccountFavorites();
+  realDirectorRoles = [];
+  realApplications = [];
+  realDraftWorkspace = null;
+  entryDirectorIntent = false;
+  showEntry("landing");
+}
+
+function authView() {
+  return (
+    '<section class="panel demo-auth"><h1>' +
+    (authMode === "register" ? "Create demo account" : "Sign in to UCL") +
+    "</h1><p>Local demo profiles only. No password or secure authentication is provided.</p>" +
+    (authMode === "register"
+      ? '<form id="demoSignup"><input class="field" name="name" placeholder="Display name" required maxlength="80"><button class="action primary" type="submit">Create account</button></form>'
+      : accounts
+          .map(
+            (a) =>
+              '<button class="demo-account-option" data-action="login:' +
+              safe(a.id) +
+              '">' +
+              safe(a.name) +
+              " · " +
+              safe(a.role) +
+              "</button>"
+          )
+          .join("")) +
+    '<button class="action ghost" data-action="authmode:' +
+    (authMode === "register" ? "login" : "register") +
+    '">' +
+    (authMode === "register" ? "Back to sign in" : "Create account") +
+    "</button></section>"
+  );
+}
+function favoriteOwner() {
+  if (entryMode === "demo" && accounts.some((a) => a.id === accountId)) return "demo:" + accountId;
+  if (
+    realAccount?.user?.id &&
+    !directorAwaitingAccess() &&
+    (entryMode === "account" || (entryMode === "browse" && browserAudience === "member"))
+  )
+    return "member:" + realAccount.user.id;
+  return null;
+}
+function favoriteTarget(kind, id) {
+  id = String(id);
+  if (kind === "player") {
+    const p = searchableRoster(players, isPublicView() ? [] : accounts).find(
+      (p) => String(p.id) === id
+    );
+    return p
+      ? {
+          ...p,
+          kind,
+          id,
+          name: p.name,
+          detail: [p.city, p.state].filter(Boolean).join(", "),
+          route: "playerdetail:" + id,
+        }
+      : null;
+  }
+  const groups = isPublicView() ? publicGroups() : state.eventGroups;
+  if (kind === "event") {
+    const g = groups?.find((x) => String(x.id) === id);
+    return g
+      ? {
+          kind,
+          id,
+          name: g.name,
+          detail: [g.venue, g.city].filter(Boolean).join(" · "),
+          route: "eventgroup:" + id,
+        }
+      : null;
+  }
+  if (kind === "tournament") {
+    const t = event(id);
+    return t && groups?.some((g) => childTournaments(state, g.id).some((x) => String(x.id) === id))
+      ? {
+          kind,
+          id,
+          name: t.name,
+          detail: [t.format, t.city].filter(Boolean).join(" · "),
+          route: "event:" + id,
+        }
+      : null;
+  }
+  return null;
+}
+function clearAccountFavorites() {
+  favoriteStore = { owner: null, rows: [], ready: false, error: null, service: null };
+  favoriteBusy = false;
+  pendingRemoval = null;
+  const dialog = $("#favoriteRemoveDialog");
+  if (dialog?.open) dialog.close();
+}
+async function loadAccountFavorites(client, owner) {
+  if (favoriteStore.owner === owner && favoriteStore.ready) return;
+  const store = {
+    owner,
+    rows: [],
+    ready: false,
+    error: null,
+    service: createAccountFavorites(client),
+  };
+  favoriteStore = store;
+  try {
+    store.rows = await store.service.load(owner);
+    store.ready = true;
+  } catch (error) {
+    store.error = error.message;
+  }
+}
+function favoriteRows() {
+  const owner = favoriteOwner();
+  if (!owner) return [];
+  if (owner.startsWith("demo:")) return readFavorites(localStorage, owner);
+  return favoriteStore.owner === realAccount?.user?.id && favoriteStore.ready
+    ? favoriteStore.rows
+    : [];
+}
+const hasFavorite = (kind, id) => isFavorite(favoriteRows(), kind, id);
+function favoritesPage() {
+  const owner = favoriteOwner();
+  if (!owner)
+    return (
+      '<div class="spectator-shell"><h1>Favorites</h1><p>Sign in to save players, events and tournaments.</p>' +
+      btn("Sign In", "entryaccount", "primary") +
+      "</div>"
+    );
+  if (owner.startsWith("member:") && !favoriteStore.ready)
+    return (
+      '<div class="spectator-shell favorites-page"><header class="discovery-heading"><h1>Favorites</h1></header><div class="public-empty"><p>' +
+      safe(favoriteStore.error || "Loading your Favorites…") +
+      "</p>" +
+      btn("Try Again", "favoriteretry", "primary") +
+      "</div></div>"
+    );
+  const rows = favoriteRows()
+    .map((r) => favoriteTarget(r.kind, r.id))
+    .filter(Boolean);
+  return renderFavorites(rows, favoriteTab);
+}
+async function retryFavorites() {
+  const actor = realAccount?.user?.id;
+  if (!actor || favoriteBusy) return;
+  favoriteBusy = true;
+  try {
+    const { client } = await getUclAuth();
+    await loadAccountFavorites(client, actor);
+    if (realAccount?.user?.id === actor) {
+      render();
+      if (favoriteStore.error) favoriteToast(favoriteStore.error);
+    }
+  } catch {
+    favoriteToast("Unable to load your Favorites. Please try again.");
+  } finally {
+    favoriteBusy = false;
+  }
+}
+function favoriteToast(message) {
+  const status = $("#favoriteStatus");
+  status.textContent = message;
+  status.classList.add("visible");
+  clearTimeout(favoriteToastTimer);
+  favoriteToastTimer = setTimeout(() => status.classList.remove("visible"), 2000);
+}
+function updateFavoriteButtons(kind, id, saved) {
+  const action = "savefavorite:" + kind + ":" + id;
+  for (const button of document.querySelectorAll(".favorite-heart"))
+    if (button.dataset.action === action) {
+      button.classList.toggle("is-saved", saved);
+      button.setAttribute("aria-pressed", String(saved));
+      button.setAttribute(
+        "aria-label",
+        (saved ? "Remove " : "Save ") +
+          button.dataset.favoriteName +
+          (saved ? " from Favorites" : " to Favorites")
+      );
+      if (saved) {
+        button.classList.remove("heart-pop");
+        void button.offsetWidth;
+        button.classList.add("heart-pop");
+      }
+    }
+}
+function savePreviewFavorite(kind, id) {
+  const target = favoriteTarget(kind, id);
+  if (!target) return;
+  const owner = favoriteOwner();
+  if (!owner) {
+    pendingFavorite = { kind, id };
+    $("#favoriteAuthDialog").showModal();
+    return;
+  }
+  if (favoriteBusy) return;
+  if (owner.startsWith("member:") && !favoriteStore.ready) {
+    favoriteToast("Unable to load your Favorites. Open Favorites to retry.");
+    return;
+  }
+  if (hasFavorite(kind, id)) {
+    pendingRemoval = { kind, id, owner };
+    $("#favoriteRemoveMessage").textContent = "Remove " + target.name + " from your Favorites?";
+    $("#favoriteRemoveDialog").showModal();
+    return;
+  }
+  void applyFavorite(kind, id, true, owner);
+}
+async function applyFavorite(kind, id, saved, owner) {
+  if (favoriteOwner() !== owner || favoriteBusy) return;
+  const store = favoriteStore;
+  favoriteBusy = true;
+  try {
+    if (owner.startsWith("demo:")) {
+      if (hasFavorite(kind, id) !== saved) toggleFavorite(localStorage, owner, kind, id);
+    } else {
+      if (!store.ready || store.owner !== realAccount?.user?.id)
+        throw Error("Unable to load your Favorites. Please try again.");
+      await store.service.save(store.owner, kind, id, saved);
+      store.rows = saved
+        ? [{ kind, id: String(id) }, ...store.rows.filter((r) => !isFavorite([r], kind, id))]
+        : store.rows.filter((r) => !isFavorite([r], kind, id));
+    }
+    if (favoriteOwner() === owner) {
+      if (page === "favorites") render();
+      else updateFavoriteButtons(kind, id, saved);
+      favoriteToast(saved ? "Saved to Favorites" : "Removed from Favorites");
+    }
+  } catch (error) {
+    if (favoriteOwner() === owner) favoriteToast(error?.message || "Unable to update Favorites.");
+  } finally {
+    if (favoriteStore === store) favoriteBusy = false;
+  }
+}
+function cancelFavoriteRemoval() {
+  pendingRemoval = null;
+  const dialog = $("#favoriteRemoveDialog");
+  if (dialog.open) dialog.close();
+}
+$("#favoriteRemoveCancel").addEventListener("click", cancelFavoriteRemoval);
+$("#favoriteRemoveDialog").addEventListener("cancel", (e) => {
+  e.preventDefault();
+  cancelFavoriteRemoval();
+});
+$("#favoriteRemoveDialog").addEventListener("click", (e) => {
+  if (e.target === e.currentTarget) cancelFavoriteRemoval();
+});
+$("#favoriteRemoveConfirm").addEventListener("click", () => {
+  const target = pendingRemoval;
+  cancelFavoriteRemoval();
+  if (target) void applyFavorite(target.kind, target.id, false, target.owner);
+});
+function resumeFavorite() {
+  const target = pendingFavorite;
+  pendingFavorite = null;
+  entryMode = "browse";
+  browserAudience = "member";
+  accountId = null;
+  if (!target || !favoriteTarget(target.kind, target.id)) {
+    page = "spectatorhome";
+    render();
+    return;
+  }
+  if (target.kind === "player") {
+    playerDetailId = target.id;
+    resetDashboard();
+    page = "publicplayer";
+  } else if (target.kind === "event") {
+    eventGroupId = target.id;
+    eventGroupTab = "overview";
+    page = "eventgroup";
+  } else {
+    eventId = target.id;
+    tournamentTab = "bracket";
+    page = "event";
+  }
+  render();
+  if (!hasFavorite(target.kind, target.id)) savePreviewFavorite(target.kind, target.id);
+  window.scrollTo({ top: 0, behavior: "instant" });
+}
+function dismissFavoritePrompt() {
+  const dialog = $("#favoriteAuthDialog");
+  if (dialog.open) dialog.close();
+  pendingFavorite = null;
+}
+$("#favoriteAuthClose").addEventListener("click", dismissFavoritePrompt);
+$("#favoriteAuthDialog").addEventListener("cancel", (e) => {
+  e.preventDefault();
+  dismissFavoritePrompt();
+});
+$("#favoriteAuthDialog").addEventListener("click", (e) => {
+  if (e.target === e.currentTarget) dismissFavoritePrompt();
+});
+document.addEventListener(
+  "error",
+  (e) => {
+    if (e.target.matches?.(".league-player-avatar img")) e.target.hidden = true;
+  },
+  true
+);
+const mobileNavMedia = window.matchMedia("(max-width: 780px)");
+function closeDrawer(restoreFocus = false) {
+  const drawer = $("#mobileNavDrawer");
+  publicMenuOpen = false;
+  if (drawer?.open) drawer.close();
+  document.body.classList.remove("public-menu-open");
+  $("#publicMenuToggle")?.setAttribute("aria-expanded", "false");
+  if (restoreFocus) $("#publicMenuToggle")?.focus();
+}
+function placeNavigation() {
+  const nav = $("#nav"),
+    drawer = $("#mobileNavDrawer");
+  if (isPublicView() && mobileNavMedia.matches && !settingsOrigin) {
+    drawer.querySelector(".drawer-inner").append(nav);
+  } else {
+    closeDrawer();
+    $(".topin").insertBefore(nav, $(".header-actions"));
+  }
+}
+mobileNavMedia.addEventListener?.("change", () => {
+  closeDrawer();
+  render();
+});
+$("#drawerClose").addEventListener("click", () => closeDrawer(true));
+$("#mobileNavDrawer").addEventListener("cancel", (e) => {
+  e.preventDefault();
+  closeDrawer(true);
+});
+$("#mobileNavDrawer").addEventListener("click", (e) => {
+  if (e.target === e.currentTarget) closeDrawer(true);
+});
+function openDrawer() {
+  const drawer = $("#mobileNavDrawer");
+  if (!mobileNavMedia.matches || !isPublicView() || drawer.open) return;
+  publicMenuOpen = true;
+  document.body.classList.add("public-menu-open");
+  $("#publicMenuToggle").setAttribute("aria-expanded", "true");
+  drawer.showModal();
+  $("#drawerClose").focus();
+}
+function settingsPage() {
+  return (
+    '<section class="settings-page"><button type="button" class="settings-back" data-action="settingsback">← Back</button><h1>Settings</h1><section class="panel settings-card"><h2>Appearance</h2><fieldset><legend class="appearance-visually-hidden">Color Theme</legend>' +
+    [
+      ["light", "Light", "Always use light appearance"],
+      ["dark", "Dark", "Always use dark appearance"],
+      ["system", "System", "Follow your device appearance"],
+    ]
+      .map(
+        ([v, l, d]) =>
+          '<label class="theme-option"><span><strong>' +
+          l +
+          "</strong><small>" +
+          d +
+          '</small></span><input type="radio" name="uclTheme" value="' +
+          v +
+          '"></label>'
+      )
+      .join("") +
+    "</fieldset></section></section>"
+  );
+}
+function snapshotDashboard(kind) {
+  return {
+    kind,
+    page,
+    playerDetailId: page === "stats" ? playerId : playerDetailId,
+    playerHistoryKind,
+    playerHistoryQuery,
+    playerHistoryPage,
+    playerHistoryFilters: structuredClone(playerHistoryFilters),
+    dashboardCards: structuredClone(dashboardCards),
+    hiddenProgressionSeries: [...hiddenProgressionSeries],
+    dashboardGroup,
+    dashboardGroupMetric,
+    dashboardGroupSort,
+    dashboardGroupPage,
+    dashboardTrendMetric,
+    dashboardProgressionRange: structuredClone(dashboardProgressionRange),
+    statsOpponentQuery,
+    statsPartnerQuery,
+    scroll: window.scrollY,
+  };
+}
+function pushStatsReturn(kind) {
+  statsReturnStack.push(snapshotDashboard(kind));
+  history.pushState({ uclStatsDrill: true }, "", location.href);
+}
+function restoreStatsReturn() {
+  const s = statsReturnStack.pop();
+  if (!s) return;
+  ({
+    page,
+    playerDetailId,
+    playerHistoryKind,
+    playerHistoryQuery,
+    playerHistoryPage,
+    playerHistoryFilters,
+    dashboardCards,
+    hiddenProgressionSeries,
+    dashboardGroup,
+    dashboardGroupMetric,
+    dashboardGroupSort,
+    dashboardGroupPage,
+    dashboardTrendMetric,
+    dashboardProgressionRange,
+    statsOpponentQuery,
+    statsPartnerQuery,
+  } = s);
+  render();
+  requestAnimationFrame(() => window.scrollTo({ top: s.scroll, behavior: "instant" }));
+}
+function returnFromSettings() {
+  const y = settingsOrigin?.scroll || 0;
+  settingsOrigin = null;
+  render();
+  requestAnimationFrame(() => window.scrollTo({ top: y, behavior: "instant" }));
+}
+window.addEventListener("popstate", () => {
+  if (settingsOrigin) returnFromSettings();
+  else if (statsReturnStack.length) restoreStatsReturn();
+});
+function selectChartPoint(target) {
+  const svg = target.closest("svg"),
+    line = svg.querySelector(".chart-crosshair"),
+    x = target.dataset.chartX;
+  line.setAttribute("x1", x);
+  line.setAttribute("x2", x);
+  line.setAttribute("visibility", "visible");
+  svg.querySelectorAll(".chart-point").forEach((p) => p.classList.toggle("selected", p === target));
+  svg
+    .querySelectorAll(".chart-dot")
+    .forEach((p) =>
+      p.classList.toggle("selected", Math.abs(+p.getAttribute("cx") - Number(x)) < 0.1)
+    );
+  const readout = svg.closest(".dashboard-chart").querySelector(".chart-readout");
+  readout.querySelector(".progression-date").textContent = target.dataset.chartDate;
+  for (const el of readout.querySelectorAll("[data-chart-value]")) {
+    const v = target.getAttribute("data-value-" + el.dataset.chartValue.toLowerCase()) || "—";
+    el.querySelector("strong").textContent = v;
+    if (el.dataset.chartValue === "dpr")
+      el.dataset.dprSign = Number(v) > 0 ? "positive" : Number(v) < 0 ? "negative" : "neutral";
+  }
+}
+function bindStatCharts() {
+  for (const button of document.querySelectorAll("[data-chart-toggle]"))
+    button.addEventListener("click", () => {
+      const key = button.dataset.chartToggle,
+        on = button.getAttribute("aria-pressed") !== "true";
+      hiddenProgressionSeries = on
+        ? hiddenProgressionSeries.filter((k) => k !== key)
+        : [...new Set([...hiddenProgressionSeries, key])];
+      button.setAttribute("aria-pressed", String(on));
+      const chart = button.closest(".progression-chart");
+      for (const el of chart.querySelectorAll("[data-chart-series]"))
+        if (el.dataset.chartSeries === key) el.toggleAttribute("hidden", !on);
+      for (const el of chart.querySelectorAll("[data-chart-value]"))
+        if (el.dataset.chartValue === key) el.toggleAttribute("data-series-off", !on);
+      const shade = chart.querySelector("[data-chart-differential]");
+      if (shade) {
+        const hide =
+          hiddenProgressionSeries.includes("ppr") ||
+          hiddenProgressionSeries.includes("opponentPpr");
+        shade.toggleAttribute("hidden", hide);
+        chart.querySelector('[data-chart-value="dpr"]').toggleAttribute("data-series-off", hide);
+      }
+    });
+  for (const svg of document.querySelectorAll(".interactive-progression")) {
+    const points = [...svg.querySelectorAll(".chart-point")];
+    let dragging = null;
+    const scrub = (e) => {
+      const matrix = svg.getScreenCTM();
+      if (!matrix) return;
+      const x = new DOMPoint(e.clientX, e.clientY).matrixTransform(matrix.inverse()).x;
+      const nearest = points.reduce(
+        (best, p) =>
+          !best || Math.abs(+p.dataset.chartX - x) < Math.abs(+best.dataset.chartX - x) ? p : best,
+        null
+      );
+      if (nearest) selectChartPoint(nearest);
+    };
+    svg.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      dragging = e.pointerId;
+      try {
+        svg.setPointerCapture(e.pointerId);
+      } catch {}
+      scrub(e);
+    });
+    svg.addEventListener("pointermove", (e) => {
+      if (dragging === e.pointerId) scrub(e);
+    });
+    const end = (e) => {
+      if (dragging === e.pointerId) dragging = null;
+    };
+    svg.addEventListener("pointerup", end);
+    svg.addEventListener("pointercancel", end);
+    svg.addEventListener("lostpointercapture", end);
+    svg.addEventListener("click", (e) => {
+      if (e.detail !== 0) scrub(e);
+    });
+    svg.addEventListener("keydown", (e) => {
+      if (!e.target.matches(".chart-point")) return;
+      const i = points.indexOf(e.target);
+      if (["ArrowLeft", "ArrowRight", "Home", "End", "Enter", " "].includes(e.key)) {
+        e.preventDefault();
+        const j =
+          e.key === "ArrowLeft"
+            ? Math.max(0, i - 1)
+            : e.key === "ArrowRight"
+              ? Math.min(points.length - 1, i + 1)
+              : e.key === "Home"
+                ? 0
+                : e.key === "End"
+                  ? points.length - 1
+                  : i;
+        points[j].focus();
+        selectChartPoint(points[j]);
+      }
+    });
+  }
+}
+function render() {
+  // A native select/date picker must not retain focus on a detached element during a render.
+  if (document.activeElement?.matches('select,input[type="date"],input[type="month"]'))
+    document.activeElement.blur();
+  document.body.classList.toggle("settings-screen", Boolean(settingsOrigin));
+  if (settingsOrigin) {
+    closeDrawer();
+    $("#nav").innerHTML = "";
+    $("#view").innerHTML = settingsPage();
+    applyTheme();
+    return;
+  }
+  placeNavigation();
+  const gate = entryMode !== "browse" && entryMode !== "demo";
+  document.body.classList.toggle("entry-screen", gate);
+  document.body.classList.toggle("entry-browser", entryMode === "browse");
+  document.body.classList.toggle("entry-demo", entryMode === "demo");
+  const member = isPublicView() && browserAudience === "member" && realAccount;
+  const demo = entryMode === "demo";
+  const name = demo
+    ? accounts.find((a) => a.id === accountId)?.name
+    : member
+      ? realAccount.profile?.display_name
+      : "";
+  const avatar = document.querySelector(".top .avatar");
+  if (avatar) {
+    avatar.hidden = !name;
+    avatar.textContent = name
+      ? name
+          .trim()
+          .split(/\s+/)
+          .slice(0, 2)
+          .map((n) => n[0]?.toUpperCase())
+          .join("")
+      : "";
+  }
+  const accountButton = document.querySelector(".top button.account");
+  accountButton?.setAttribute(
+    "aria-label",
+    demo ? "Demo profile" : member ? "My UCL account" : "Sign In to UCL"
+  );
+  const accountLabel = document.querySelector(".top .accountlabel");
+  if (accountLabel) accountLabel.textContent = demo ? "Profile" : member ? "My Account" : "Sign In";
+  const menuToggle = $("#publicMenuToggle");
+  if (menuToggle) {
+    menuToggle.hidden = !isPublicView();
+    menuToggle.setAttribute("aria-expanded", String(publicMenuOpen));
+  }
+  document.body.classList.toggle("public-menu-open", isPublicView() && publicMenuOpen);
+  const publicHomeLabel = isPublicView() ? "Spectator Home" : "UCL Home";
+  document.querySelector(".top .brand")?.setAttribute("aria-label", publicHomeLabel);
+  document.querySelector(".top .homeicon")?.setAttribute("aria-label", publicHomeLabel);
+  if (gate) {
+    if (batteryReporterStop) {
+      batteryReporterStop();
+      batteryReporterStop = null;
+      batteryReporterStation = null;
+    }
+    if (batteryViewTimer != null) {
+      window.clearInterval?.(batteryViewTimer);
+      batteryViewTimer = null;
+    }
+    $("#nav").innerHTML = "";
+    $("#view").innerHTML =
+      entryMode === "account"
+        ? accountView({
+            profile: realAccount?.profile,
+            roles: realDirectorRoles,
+            applications: realApplications,
+            message: entryMessage,
+            draftWorkspace: realDraftWorkspace,
+          })
+        : entryMode === "mystats"
+          ? '<div class="spectator-shell my-analytics"><div class="history-heading"><h1>My Statistics</h1><p>' +
+            safe(realAccount?.profile?.display_name || "UCL Member") +
+            '</p></div><section class="dashboard-panel"><h2>Competition Statistics</h2><p>Your authenticated competition records are not connected to this dashboard yet. Demo player results are not attributed to your account.</p>' +
+            btn("Back to Account", "page:account", "primary") +
+            "</section></div>"
+          : entryMode === "pending"
+            ? directorPendingView({ applications: realApplications, message: entryMessage })
+            : entryMode === "apply"
+              ? directorApplicationView(entryMessage, realDirectorRoles)
+              : entryView(entryMode, entryMessage, entryDirectorIntent);
+    bindPasswordToggles($("#view"));
+    const confirm = $("#uclAuthForm [name=confirmPassword]");
+    if (confirm) {
+      const pw = $("#uclAuthForm [name=password]");
+      const validate = () =>
+        confirm.setCustomValidity(
+          confirm.value && confirm.value !== pw.value ? "Passwords must match." : ""
+        );
+      confirm.addEventListener("input", validate);
+      pw.addEventListener("input", validate);
+    }
+    $("#uclAuthForm")?.addEventListener("submit", submitEntryAuth);
+    $("#uclResetForm")?.addEventListener("submit", submitEntryReset);
+    $("#uclUpdatePasswordForm")?.addEventListener("submit", submitEntryUpdatePassword);
+    $("#uclDirectorApplyForm")?.addEventListener("submit", submitDirectorApplication);
+    $("#uclEventDraftForm")?.addEventListener("submit", submitLeagueEventDraft);
+    return;
+  }
+  if (page !== "boardcenter" && batteryViewTimer != null) {
+    window.clearInterval?.(batteryViewTimer);
+    batteryViewTimer = null;
+  }
+  if (page !== "boardtablet" && batteryReporterStop) {
+    batteryReporterStop();
+    batteryReporterStop = null;
+    batteryReporterStation = null;
+  }
+  if (!isPublicView() && !accounts.some((a) => a.id === accountId)) {
+    document.body.classList.remove("in-tournament");
+    $("#nav").innerHTML = "";
+    $("#view").innerHTML = authView();
+    $("#demoSignup")?.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const name = String(new FormData(e.currentTarget).get("name") || "").trim();
+      if (!name) return;
+      const id = "demo-" + Date.now();
+      accounts.push({ id, name, role: "player", playerId: 1 });
+      localStorage.setItem(accountKey, JSON.stringify(accounts));
+      accountId = id;
+      localStorage.setItem(sessionKey, id);
+      page = "home";
+      render();
+    });
+    return;
+  }
+  document.body.classList.toggle("scoreboard-active", page === "game" && Boolean(practice));
+  document.body.classList.toggle("in-tournament", page === "event");
+  document.body.classList.toggle("bracket-mode", page === "event" && tournamentTab === "bracket");
+  document.body.classList.toggle("board-kiosk", page === "boardtablet");
+  const tabs =
+    page === "event" && event(eventId)?.status === "Upcoming"
+      ? [["bracket", "Roster"]]
+      : page === "event"
+        ? [
+            ["bracket", "Bracket"],
+            ["scores", "Scores"],
+            ["stats", "Stats"],
+            ["standings", "Standings"],
+          ]
+        : [
+            ["home", "Dashboard"],
+            ["events", "Tournaments"],
+            ["players", "Players"],
+            ["stats", "Statistics"],
+            ["favorites", "Favorites"],
+          ];
+  $("#nav").innerHTML = isPublicView()
+    ? publicHeaderNav(page, { mobile: mobileNavMedia.matches, member: Boolean(favoriteOwner()) })
+    : tabs
+        .map(
+          ([id, t]) =>
+            '<button class="' +
+            ((
+              page === "event"
+                ? tournamentTab === id
+                : page === id ||
+                  (id === "events" && ["eventgroup", "mytournaments"].includes(page)) ||
+                  (id === "players" && ["publicplayer", "leaderboard"].includes(page))
+            )
+              ? "active"
+              : "") +
+            '" data-action="' +
+            (page === "event" ? "tournamenttab:" : "page:") +
+            id +
+            '">' +
+            t +
+            "</button>"
+        )
+        .join("") + (page !== "event" && page !== "boardtablet" ? equipmentMenu(page) : "");
+  $("#view").innerHTML =
+    page === "favorites"
+      ? favoritesPage()
+      : page === "equipmentbags"
+        ? renderBags(equipmentFilters())
+        : page === "equipmentcompany"
+          ? renderCompany(equipmentCompanyId, equipmentFilters())
+          : page === "equipmentboards"
+            ? renderBoards()
+            : isPublicView() && ["spectatorhome", "events", "players"].includes(page)
+              ? publicDiscovery()
+              : page === "home" && !isPublicView()
+                ? home()
+                : page === "events"
+                  ? isPublicView()
+                    ? spectatorEvents(publicGroups(), {
+                        status: spectatorStatus,
+                        query: spectatorQuery,
+                      })
+                    : tournamentsPage()
+                  : page === "mytournaments"
+                    ? myTournamentPage()
+                    : page === "event"
+                      ? isPublicView()
+                        ? publicTournamentPage()
+                        : eventPage()
+                      : page === "stats"
+                        ? stats()
+                        : page === "profile"
+                          ? profile()
+                          : page === "matchhistory"
+                            ? matchHistoryPage()
+                            : page === "leaderboard"
+                              ? leaderboardPage()
+                              : page === "players"
+                                ? playersDashboard()
+                                : page === "eventgroup"
+                                  ? eventGroupPage()
+                                  : page === "boardcenter"
+                                    ? boardCenter()
+                                    : page === "boardtablet"
+                                      ? tabletView()
+                                      : page === "directorcorrections"
+                                        ? directorCorrectionsPage()
+                                        : page === "tournamentstudio"
+                                          ? tournamentStudioPage()
+                                          : page === "boardflex"
+                                            ? directorBoardFlexPage()
+                                            : page === "publicplayerhistory"
+                                              ? publicPlayerProfile(true)
+                                              : page === "publicplayer"
+                                                ? publicPlayerProfile()
+                                                : page === "director"
+                                                  ? director()
+                                                  : page === "match"
+                                                    ? matchPage()
+                                                    : page === "game"
+                                                      ? gameMode()
+                                                      : page === "practice"
+                                                        ? practiceDashboard()
+                                                        : page === "practicestats"
+                                                          ? practiceStats()
+                                                          : page === "practicesessions"
+                                                            ? practiceSessions()
+                                                            : page === "practicedetail"
+                                                              ? practiceSessionDetail(
+                                                                  practiceHistory.find(
+                                                                    (p) => p.id === practiceDetailId
+                                                                  )
+                                                                )
+                                                              : isPublicView()
+                                                                ? tournamentsPage()
+                                                                : home();
+  if (isPublicView() && !page.startsWith("equipment"))
+    $("#view").insertAdjacentHTML(
+      "beforeend",
+      publicNotice(browserAudience === "member" && Boolean(realAccount))
+    );
+  if (isPublicView()) {
+    for (const node of $("#view").querySelectorAll("[data-action]")) {
+      const [type, ...rest] = String(node.dataset.action || "").split(":");
+      if (!publicActionAllowed(type, rest.join(":"))) node.remove();
+    }
+    for (const form of $("#view").querySelectorAll("form")) {
+      if (!form.id || !["directoryFilterForm", "hubFilterForm"].includes(form.id))
+        form.querySelector('button[type="submit"]')?.remove();
+    }
+  }
+  for (const control of document.querySelectorAll("[data-card-filter]"))
+    control.addEventListener("change", (e) => {
+      const [card, key] = control.dataset.cardFilter.split(":");
+      dashboardCards[card] = { ...dashboardCards[card], [key]: e.target.value };
+      if (card === "compare") dashboardGroupPage = 1;
+      const y = window.scrollY;
+      render();
+      window.scrollTo({ top: y, behavior: "instant" });
+    });
+  bindStatCharts();
+  for (const [id, k] of [
+    ["#statsProgressFrom", "from"],
+    ["#statsProgressTo", "to"],
+  ])
+    $(id)?.addEventListener("change", (e) => {
+      const v = e.target.value;
+      if (!/^\d{4}-\d{2}$/.test(v)) return;
+      dashboardProgressionRange = {
+        ...progressionWindow(dashboardData, dashboardProgressionRange),
+        [k]: v,
+      };
+      if (dashboardProgressionRange.from > dashboardProgressionRange.to)
+        dashboardProgressionRange[k === "from" ? "to" : "from"] = v;
+      const y = window.scrollY;
+      render();
+      window.scrollTo({ top: y, behavior: "instant" });
+    });
+  for (const [id, k] of [
+    ["#historyFrom", "from"],
+    ["#historyTo", "to"],
+    ["#historyFormat", "format"],
+    ["#historyResult", "result"],
+  ])
+    $(id)?.addEventListener("change", (e) => {
+      playerHistoryFilters = { ...playerHistoryFilters, [k]: e.target.value };
+      if (
+        playerHistoryFilters.from &&
+        playerHistoryFilters.to &&
+        playerHistoryFilters.from > playerHistoryFilters.to
+      )
+        playerHistoryFilters[k === "from" ? "to" : "from"] = e.target.value;
+      playerHistoryPage = 1;
+      render();
+    });
+  for (const [id, set] of [
+    ["#statsGroupBy", (v) => (dashboardGroup = v)],
+    ["#statsGroupMetric", (v) => (dashboardGroupMetric = v)],
+    ["#statsGroupSort", (v) => (dashboardGroupSort = v)],
+    ["#statsTrendMetric", (v) => (dashboardTrendMetric = v)],
+  ])
+    $(id)?.addEventListener("change", (e) => {
+      set(e.target.value);
+      if (id !== "#statsTrendMetric") dashboardGroupPage = 1;
+      const y = window.scrollY;
+      render();
+      window.scrollTo({ top: y, behavior: "instant" });
+    });
+  for (const [selector, set] of [
+    ["#scoreSearch", (v) => (scoreSearch = v)],
+    ["#statsSearch", (v) => (statsSearch = v)],
+    ["#myTournamentSearch", (v) => (myTournamentSearch = v)],
+    ["#matchHistorySearch", (v) => (matchHistorySearch = v)],
+    [
+      "#leaderboardSearch",
+      (v) => {
+        leaderboardQuery = v;
+        leaderboardLimit = 25;
+      },
+    ],
+    [
+      "#hubPlayerSearch",
+      (v) => {
+        playersHubQuery = v;
+        spectatorPlayerPage = 1;
+      },
+    ],
+    ["#eventScoresSearch", (v) => (eventScoresSearch = v)],
+    [
+      "#spectatorEventSearch",
+      (v) => {
+        spectatorQuery = v;
+        spectatorEventPage = 1;
+      },
+    ],
+    ["#equipmentSearch", (v) => (equipmentQuery = v)],
+    [
+      "#spectatorOrigin",
+      (v) => {
+        spectatorOrigin = v;
+        spectatorEventPage = 1;
+      },
+    ],
+    [
+      "#playerHistorySearch",
+      (v) => {
+        playerHistoryQuery = v;
+        playerHistoryPage = 1;
+      },
+    ],
+    [
+      "#historyLocation",
+      (v) => {
+        playerHistoryFilters.location = v;
+        playerHistoryPage = 1;
+      },
+    ],
+    ["#statsOpponentSearch", (v) => (statsOpponentQuery = v)],
+    ["#statsPartnerSearch", (v) => (statsPartnerQuery = v)],
+  ]) {
+    $(selector)?.addEventListener("input", (e) => {
+      set(e.target.value);
+      const n = e.target.selectionStart;
+      render();
+      const field = $(selector);
+      field?.focus();
+      field?.setSelectionRange(n, n);
+    });
+  }
+  for (const [id, key] of [
+    ["#practiceThrowerA", "throwerA"],
+    ["#practiceThrowerB", "throwerB"],
+  ])
+    $(id)?.addEventListener("change", (e) => {
+      practiceEntry[key] = e.target.value === "" ? null : Number(e.target.value);
+    });
+  for (const [id, key] of [
+    ["#directorySearch", "tournamentDirectoryQuery"],
+    ["#directoryCity", "tournamentDirectoryCity"],
+    ["#directoryDate", "tournamentDirectoryDate"],
+    ["#directoryStatus", "tournamentDirectoryStatus"],
+    ["#directorySort", "tournamentDirectorySort"],
+    ["#directoryLimit", "tournamentDirectoryLimit"],
+  ])
+    $(id)?.addEventListener(
+      id === "#directorySearch" || id === "#directoryCity" ? "input" : "change",
+      (e) => {
+        const v = e.target.value;
+        if (key === "tournamentDirectoryQuery") tournamentDirectoryQuery = v;
+        else if (key === "tournamentDirectoryCity") tournamentDirectoryCity = v;
+        else if (key === "tournamentDirectoryDate") tournamentDirectoryDate = v;
+        else if (key === "tournamentDirectoryStatus") tournamentDirectoryStatus = v;
+        else if (key === "tournamentDirectorySort") tournamentDirectorySort = v;
+        else tournamentDirectoryLimit = Number(v);
+        tournamentDirectoryPage = 0;
+        const pos = e.target.selectionStart;
+        render();
+        const next = $(id);
+        if (next && (id === "#directorySearch" || id === "#directoryCity")) {
+          next.focus();
+          next.setSelectionRange(pos, pos);
+        }
+      }
+    );
+  $("#practiceStatsFormat")?.addEventListener("change", (e) => {
+    practiceStatsFormat = e.target.value;
+    render();
+  });
+  $("#statsFormat")?.addEventListener("change", (e) => {
+    statsFormat = e.target.value;
+    render();
+  });
+  for (const [id, set] of [
+    [
+      "#spectatorRadius",
+      (v) => {
+        spectatorRadius = v;
+        spectatorEventPage = 1;
+      },
+    ],
+    [
+      "#publicPlayerState",
+      (v) => {
+        publicPlayerState = v;
+        publicPlayerCity = "all";
+        spectatorPlayerPage = 1;
+      },
+    ],
+    [
+      "#publicPlayerCity",
+      (v) => {
+        publicPlayerCity = v;
+        spectatorPlayerPage = 1;
+      },
+    ],
+    ["#equipmentSlow", (v) => (equipmentSlow = v)],
+    ["#equipmentFast", (v) => (equipmentFast = v)],
+    ["#equipmentMaterial", (v) => (equipmentMaterial = v)],
+  ])
+    $(id)?.addEventListener("change", (e) => {
+      set(e.target.value);
+      render();
+    });
+  $("#leaderboardState")?.addEventListener("change", (e) => {
+    leaderboardState = e.target.value;
+    leaderboardCity = "all";
+    leaderboardLimit = 25;
+    render();
+  });
+  $("#leaderboardCity")?.addEventListener("change", (e) => {
+    leaderboardCity = e.target.value;
+    leaderboardLimit = 25;
+    render();
+  });
+  document.querySelectorAll('input[name="mode"]').forEach((el) =>
+    el.addEventListener("change", () => {
+      const f = $("#opponentField");
+      if (f) f.hidden = document.querySelector('input[name="mode"]:checked')?.value === "solo";
+    })
+  );
+  document.querySelectorAll("#practiceNames .guest-choice input").forEach((c) =>
+    c.addEventListener("change", () => {
+      const parent = c.closest(".practice-name");
+      parent.querySelector(".guest-name").hidden = !c.checked;
+      parent.querySelector(".player-search").hidden = c.checked;
+    })
+  );
+  function updatePracticeFields() {
+    const mode = document.querySelector('input[name="mode"]:checked')?.value || "versus";
+    document.querySelectorAll(".practice-name").forEach((el, i) => {
+      el.hidden = mode === "solo" ? i > 0 : mode === "versus" ? i > 1 : false;
+      el.querySelector(".guest-name").hidden = !el.querySelector(".guest-choice input").checked;
+      el.querySelector(".player-search").hidden = el.querySelector(".guest-choice input").checked;
+    });
+  }
+  document
+    .querySelectorAll('input[name="mode"]')
+    .forEach((el) => el.addEventListener("change", updatePracticeFields));
+  updatePracticeFields();
+  document.querySelectorAll(".player-search").forEach((input) =>
+    input.addEventListener("input", () => {
+      let box = input.parentElement.querySelector(".player-suggestions");
+      if (!box) {
+        box = document.createElement("div");
+        box.className = "player-suggestions";
+        input.after(box);
+      }
+      const q = input.value.trim().toLowerCase();
+      box.innerHTML = q
+        ? players
+            .filter((p) => p.name.toLowerCase().includes(q))
+            .slice(0, 6)
+            .map(
+              (p) =>
+                '<button type="button" data-player-name="' +
+                safe(p.name) +
+                '">' +
+                safe(p.name) +
+                "</button>"
+            )
+            .join("")
+        : "";
+      box.querySelectorAll("button").forEach((b) =>
+        b.addEventListener("click", () => {
+          input.value = b.dataset.playerName;
+          box.innerHTML = "";
+        })
+      );
+    })
+  );
+  $("#practiceForm")?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const d = new FormData(e.target),
+      mode = String(d.get("mode") || "versus"),
+      count = mode === "solo" ? 1 : mode === "doubles" ? 4 : 2;
+    const names = [];
+    const ids = [];
+    for (let i = 0; i < count; i++) {
+      const guest = d.get("guest" + i) === "on",
+        typed = String(d.get("playerSearch" + i) || "").trim(),
+        found = players.find((p) => p.name.toLowerCase() === typed.toLowerCase()),
+        id = guest ? null : found?.id,
+        name = guest ? String(d.get("guestname" + i) || "").trim() : found?.name;
+      if (!name) return alert("Choose a registered player from search, or select Guest write-in");
+      names.push(name);
+      ids.push(id);
+    }
+    practice = {
+      id: "practice-" + Date.now(),
+      created: Date.now(),
+      completed: false,
+      mode,
+      a: mode === "doubles" ? names.slice(0, 2).join(" / ") : names[0],
+      b: mode === "doubles" ? names.slice(2).join(" / ") : names[1] || "",
+      playerIds: ids,
+      playerNames: names,
+      first: null,
+      rounds: [],
+    };
+    practiceEntry = { a: null, b: null, side: null, chooseFirst: mode !== "solo", view: 1 };
+    syncPractice();
+    render();
+  });
+  $("#practiceRound")?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const d = new FormData(e.target),
+      a = Number(d.get("a")),
+      b = Number(d.get("b"));
+    if (!Number.isInteger(a) || !Number.isInteger(b) || a < 0 || b < 0 || a > 12 || b > 12)
+      return alert("Enter scores from 0 to 12");
+    practice.rounds.push({ a, b });
+    render();
+  });
+  $("#eventSearch")?.addEventListener("input", (e) => {
+    filter = e.target.value;
+    const n = e.target.selectionStart;
+    render();
+    $("#eventSearch")?.focus();
+    $("#eventSearch")?.setSelectionRange(n, n);
+  });
+  $("#bracketZoomSlider")?.addEventListener("input", (e) => {
+    bracketZoom = Number(e.target.value) / 100;
+    const map = document.querySelector(".spatialmap");
+    if (map) map.style.transform = "scale(" + bracketZoom + ")";
+    const label = e.target.nextElementSibling;
+    if (label) label.textContent = Math.round(bracketZoom * 100) + "%";
+  });
+  const lookup = $("#bracketPlayerSearch"),
+    suggestions = $("#playerSuggestions");
+  if (lookup) {
+    lookup.addEventListener("input", (e) => {
+      bracketSearch = e.target.value;
+      followedPlayer = null;
+      const q = bracketSearch.toLowerCase().trim();
+      suggestions.innerHTML = q
+        ? event(eventId)
+            .ids.filter((id) => person(id).toLowerCase().includes(q))
+            .map(
+              (id) => '<button data-action="follow:' + id + '">' + safe(person(id)) + "</button>"
+            )
+            .join("")
+        : "";
+    });
+  }
+  $("#playerFilter")?.addEventListener("change", (e) => {
+    const id = Number(e.target.value);
+    if (id) follow(id);
+  });
+  $("#floorEventSelect")?.addEventListener("change", (e) => {
+    floorEventId = e.target.value;
+    render();
+  });
+  $("#boardRoundForm")?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const d = new FormData(e.target);
+    try {
+      const result = submitStationRound(state, {
+        stationId: String(d.get("stationId") || ""),
+        matchId: String(d.get("matchId") || ""),
+        expectedRound: Number(d.get("expectedRound")),
+        aIn: Number(d.get("aIn")),
+        aOn: Number(d.get("aOn")),
+        bIn: Number(d.get("bIn")),
+        bOn: Number(d.get("bOn")),
+        throwerA: d.get("throwerA"),
+        throwerB: d.get("throwerB"),
+      });
+      save();
+      render();
+      if (result.completed) alert("Match complete. Bracket advanced; board is now available.");
+    } catch (err) {
+      alert(err.message);
+    }
+  });
+  $("#correctionTournamentSelect")?.addEventListener("change", (e) => {
+    correctionTournamentId = e.target.value;
+    correctionMatchId = null;
+    correctionRound = 1;
+    correctionNotice = "";
+    render();
+  });
+  $("#correctionMatchSelect")?.addEventListener("change", (e) => {
+    correctionMatchId = e.target.value;
+    correctionRound = 1;
+    correctionNotice = "";
+    render();
+  });
+  $("#correctionKindSelect")?.addEventListener("change", (e) => {
+    correctionKind = e.target.value;
+    correctionRound = 1;
+    correctionNotice = "";
+    render();
+  });
+  $("#correctionRoundSelect")?.addEventListener("change", (e) => {
+    correctionRound = Number(e.target.value);
+    render();
+  });
+  $("#directorCorrectionForm")?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const d = new FormData(e.target);
+    const type = correctionKind,
+      cmd = {
+        type,
+        matchId: correctionMatchId,
+        actor: accounts.find((a) => a.id === accountId)?.name || "Demo Director",
+        reason: String(d.get("reason") || ""),
+      };
+    if (type === "result") {
+      cmd.scoreA = Number(d.get("scoreA"));
+      cmd.scoreB = Number(d.get("scoreB"));
+    } else if (type === "forfeit") {
+      cmd.winnerSide = String(d.get("winnerSide") || "");
+    } else if (type === "round") {
+      cmd.roundNumber = Number(d.get("roundNumber"));
+      for (const f of ["aIn", "aOn", "bIn", "bOn"]) cmd[f] = Number(d.get(f));
+      for (const f of ["throwerA", "throwerB"]) if (d.get(f) != null) cmd[f] = Number(d.get(f));
+    } else if (type === "matchup") {
+      cmd.teamA = String(d.get("teamA") || "");
+      cmd.teamB = String(d.get("teamB") || "");
+    } else if (type === "swap") {
+      cmd.otherMatchId = String(d.get("otherMatchId") || "");
+      cmd.sideA = String(d.get("sideA") || "");
+      cmd.sideB = String(d.get("sideB") || "");
+    } else if (
+      type === "reopen" &&
+      !confirm(
+        "Reopen and clear this match and saved rounds? This action is audited and cannot change dependent matches already in progress."
+      )
+    )
+      return;
+    try {
+      const outcome = directorCorrectMatch(state, cmd);
+      save();
+      correctionNotice =
+        "Correction saved and audited (" +
+        outcome.audit.id +
+        ")." +
+        (outcome.affected?.length
+          ? " " + outcome.affected.length + " dependent matches recalculated."
+          : "");
+      render();
+    } catch (err) {
+      correctionNotice = "Correction not applied: " + err.message;
+      render();
+    }
+  });
+
+  $("#studioEventSelect")?.addEventListener("change", (e) => {
+    studioParentId = e.target.value;
+    studioTournamentId = null;
+    studioDoorDate = null;
+    render();
+  });
+  $("#studioDoorDay")?.addEventListener("change", (e) => {
+    studioDoorDate = e.target.value;
+    render();
+  });
+  $("#studioTournamentSelect")?.addEventListener("change", (e) => {
+    studioTournamentId = e.target.value;
+    render();
+  });
+  $("#studioDoorFeeForm")?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const d = new FormData(e.target);
+    try {
+      setEventDoorFee(state, studioParentId, {
+        amount: Number(d.get("amount")),
+        scope: String(d.get("scope")),
+      });
+      save();
+      render();
+    } catch (err) {
+      alert(err.message);
+    }
+  });
+  $("#studioTournamentForm")?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const d = new FormData(e.target);
+    try {
+      const t = createConfiguredTournament(state, {
+        parentId: studioParentId,
+        name: String(d.get("name") || ""),
+        format: String(d.get("format") || "singles"),
+        elimination: String(d.get("elimination") || "double"),
+        seeding: String(d.get("seeding") || "random"),
+        partnerMode: String(d.get("partnerMode") || "top-bottom"),
+        rounders: Number(d.get("rounders")),
+        roundLimit: Number(d.get("roundLimit")),
+        feeAmount: Number(d.get("feeAmount")),
+      });
+      studioTournamentId = t.id;
+      save();
+      render();
+    } catch (err) {
+      alert(err.message);
+    }
+  });
+  $("#studioSignupForm")?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const d = new FormData(e.target),
+      typed = String(d.get("playerQuery") || "").trim(),
+      roster = directorRoster();
+    const player = roster.find((p) => typed.toLowerCase() === (p.name + " #" + p.id).toLowerCase());
+    try {
+      if (!player) throw Error("Choose a player from the matching roster options");
+      addSignup(state, studioTournamentId, player.id, roster);
+      save();
+      render();
+    } catch (err) {
+      alert(err.message);
+    }
+  });
+  $("#studioTeamForm")?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const d = new FormData(e.target);
+    try {
+      addFixedTeam(state, studioTournamentId, d.get("a"), d.get("b"));
+      save();
+      render();
+    } catch (err) {
+      alert(err.message);
+    }
+  });
+  $("#studioMetricsForm")?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const d = new FormData(e.target);
+    try {
+      setPlayerSeedMetrics(state, d.get("playerId"), {
+        points: d.get("points"),
+        stateRank: d.get("stateRank"),
+        nationalRank: d.get("nationalRank"),
+      });
+      save();
+      render();
+    } catch (err) {
+      alert(err.message);
+    }
+  });
+  $("#studioFlexForm")?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const d = new FormData(e.target),
+      station = state.boardStations.find((x) => x.id === flexStationId);
+    if (
+      station?.matchId &&
+      !confirm(
+        "Reassign this occupied board? An unscored game will be released. Games with saved rounds cannot be displaced."
+      )
+    )
+      return;
+    try {
+      flexBoard(state, {
+        stationId: flexStationId,
+        matchId: String(d.get("matchId") || ""),
+        actor: accounts.find((a) => a.id === accountId)?.name || "Demo Director",
+      });
+      save();
+      floorEventId = station.parentEventId;
+      page = "boardcenter";
+      render();
+    } catch (err) {
+      alert(err.message);
+    }
+  });
+  $("#directorEventForm")?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const d = new FormData(e.target);
+    try {
+      createDirectorEvent(state, {
+        name: String(d.get("name") || ""),
+        venue: String(d.get("venue") || ""),
+        city: String(d.get("city") || ""),
+        date: String(d.get("date") || ""),
+      });
+      save();
+      render();
+    } catch (err) {
+      alert(err.message);
+    }
+  });
+  $("#directorTournamentForm")?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const d = new FormData(e.target);
+    try {
+      const t = addDirectorTournament(state, {
+        parentId: String(d.get("parentId") || ""),
+        name: String(d.get("name") || ""),
+        format: String(d.get("format") || "Singles"),
+        size: Number(d.get("size")),
+      });
+      save();
+      eventId = t.id;
+      tournamentTab = "bracket";
+      page = "event";
+      render();
+    } catch (err) {
+      alert(err.message);
+    }
+  });
+  $("#scoreForm")?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const d = new FormData(e.target);
+    try {
+      state.matches = recordResult(state.matches, matchId, d.get("a"), d.get("b"));
+      save();
+      render();
+    } catch (err) {
+      alert(err.message);
+    }
+  });
+  $("#roundForm")?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const d = new FormData(e.target);
+    try {
+      state.rounds = addRound(state.rounds, {
+        matchId,
+        playerId: Number(d.get("player")),
+        bags: [1, 2, 3, 4].map((i) => Number(d.get("bag" + i))),
+      });
+      save();
+      render();
+    } catch (err) {
+      alert(err.message);
+    }
+  });
+  $("#bagForm")?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const d = new FormData(e.target),
+      bags = Number(d.get("bags")),
+      points = Number(d.get("points"));
+    if (
+      !Number.isInteger(bags) ||
+      bags < 4 ||
+      bags % 4 ||
+      !Number.isInteger(points) ||
+      points < 0 ||
+      points > bags * 3
+    )
+      return alert("Enter valid bags (multiple of four) and points (0–3 per bag).");
+    state.logs.push({ matchId, playerId: Number(d.get("player")), bags, points });
+    save();
+    render();
+  });
+}
+function follow(id) {
+  followedPlayer = id;
+  bracketSearch = person(id);
+  const all = state.matches.filter((m) => m.eventId === eventId && (m.a === id || m.b === id));
+  if (!all.length) return;
+  highlight = all.find((m) => m.status !== "Final")?.id || all.at(-1).id;
+  bracketTab = "overview";
+  tournamentTab = "bracket";
+  page = "event";
+  render();
+  document.querySelectorAll(".game").forEach((el) => {
+    const m = state.matches.find((x) => x.id === el.id.slice(5));
+    if (m && (m.a === id || m.b === id)) el.classList.add("tracked");
+  });
+  requestAnimationFrame(() =>
+    document
+      .getElementById("game-" + highlight)
+      ?.scrollIntoView({ behavior: "smooth", block: "center", inline: "center" })
+  );
+}
+
+window.addEventListener("storage", (e) => {
+  if (e.key === BOARD_BATTERY_KEY) {
+    if (page === "boardcenter") render();
+    return;
+  }
+  if (e.key !== key || !e.newValue) return;
+  try {
+    const next = JSON.parse(e.newValue);
+    if (next?.events && next?.matches && next?.boardStations) {
+      state = next;
+      render();
+    }
+  } catch {}
+});
+document.addEventListener("pointerdown", (e) => {
+  for (const menu of document.querySelectorAll(".equipment-menu[open]"))
+    if (!menu.contains(e.target)) menu.open = false;
+  for (const picker of document.querySelectorAll(".stats-picker[open]"))
+    if (!picker.contains(e.target)) picker.open = false;
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    for (const menu of document.querySelectorAll(
+      ".equipment-menu[open],.appearance-settings[open],.stats-picker[open]"
+    )) {
+      menu.open = false;
+      menu.querySelector("summary")?.focus();
+    }
+  }
+});
+document.addEventListener("click", (e) => {
+  const t = e.target.closest("[data-action]");
+  if (!t) return;
+  e.stopPropagation();
+  const raw = t.dataset.action;
+  const [action, ...rest] = raw.split(":");
+  const value = rest.join(":");
+  if (action === "favoriteauth" && pendingFavorite && ["login", "register"].includes(value)) {
+    if ($("#favoriteAuthDialog").open) $("#favoriteAuthDialog").close();
+    entryDirectorIntent = false;
+    if (realAccount && !directorAwaitingAccess()) {
+      resumeFavorite();
+      return;
+    }
+    showEntry(value === "register" ? "register" : "login");
+    return;
+  }
+  if (action === "savefavorite" && (entryMode === "browse" || entryMode === "demo")) {
+    const [kind, ...parts] = rest;
+    savePreviewFavorite(kind, parts.join(":"));
+    return;
+  }
+  if (action === "favoriteretry" && page === "favorites" && favoriteOwner()) {
+    void retryFavorites();
+    return;
+  }
+  if (
+    action === "favoritefilter" &&
+    page === "favorites" &&
+    favoriteOwner() &&
+    ["all", "player", "event", "tournament"].includes(value)
+  ) {
+    favoriteTab = value;
+    render();
+    return;
+  }
+  if (action === "settings") {
+    if (!settingsOrigin) {
+      settingsOrigin = { scroll: window.scrollY };
+      history.pushState({ uclSettings: true }, "", location.href);
+      render();
+      window.scrollTo({ top: 0, behavior: "instant" });
+    }
+    return;
+  }
+  if (action === "settingsback" && settingsOrigin) {
+    if (history.state?.uclSettings) history.back();
+    else returnFromSettings();
+    return;
+  }
+  if (directorAwaitingAccess() && entryMode === "pending") {
+    if (action === "entryrefresh") {
+      void refreshRealAccount().catch(() =>
+        showEntry("pending", "Unable to refresh status. Please try again.")
+      );
+    } else if (action === "entrysignout") {
+      void signOutReal();
+    }
+    return;
+  }
+  if (action === "publicmenu" && isPublicView()) {
+    openDrawer();
+    return;
+  }
+  if (publicMenuOpen) closeDrawer();
+  if (action === "entrywelcome") {
+    pendingFavorite = null;
+    if (isPublicView() && t.matches(".brand,.homeicon")) {
+      page = "spectatorhome";
+      spectatorTab = "players";
+      render();
+      window.scrollTo({ top: 0, behavior: "instant" });
+      return;
+    }
+    ++accountLoadSeq;
+    entryDirectorIntent = false;
+    showEntry("landing");
+    return;
+  }
+  if (action === "entrylogin") {
+    entryDirectorIntent = false;
+    showEntry(realAccount ? "account" : "login");
+    return;
+  }
+  if (action === "entryregister") {
+    entryDirectorIntent = false;
+    showEntry(realAccount ? "account" : "register");
+    return;
+  }
+  if (action === "entryforgot") {
+    showEntry("forgot");
+    return;
+  }
+  if (action === "entrydirector") {
+    pendingFavorite = null;
+    entryDirectorIntent = true;
+    showEntry("director");
+    return;
+  }
+  if (action === "entrydirectorlogin") {
+    entryDirectorIntent = true;
+    showEntry(realAccount ? (realDirectorRoles.length ? "account" : "apply") : "login");
+    return;
+  }
+  if (action === "entrydirectorregister") {
+    entryDirectorIntent = true;
+    showEntry(realAccount ? (realDirectorRoles.length ? "account" : "apply") : "register");
+    return;
+  }
+  if (action === "entryspectate") {
+    pendingFavorite = null;
+    entryMode = "browse";
+    browserAudience = "spectator";
+    accountId = null;
+    playersHubTab = "discover";
+    spectatorStatus = "all";
+    spectatorQuery = "";
+    spectatorPlayerPage = 1;
+    spectatorEventPage = 1;
+    spectatorTab = "players";
+    page = "spectatorhome";
+    render();
+    return;
+  }
+  if (action === "entrydemo") {
+    pendingFavorite = null;
+    entryMode = "demo";
+    accountId = "player-demo";
+    page = "home";
+    render();
+    return;
+  }
+  if (action === "entryaccount") {
+    if (entryMode === "demo") {
+      page = "profile";
+      render();
+      return;
+    }
+    entryDirectorIntent = false;
+    if (realAccount) {
+      showEntry("account");
+      return;
+    }
+    showEntry("login");
+    return;
+  }
+  if (action === "entrymystats" && realAccount && !directorAwaitingAccess()) {
+    showEntry("mystats");
+    return;
+  }
+  if (action === "entryapply") {
+    if (realAccount) showEntry("apply");
+    else {
+      entryDirectorIntent = true;
+      showEntry("login");
+    }
+    return;
+  }
+  if (action === "entryreview") {
+    void decideDirectorApplication(rest[0], rest[1]);
+    return;
+  }
+  if (action === "entryrefresh" && entryMode === "account") {
+    void refreshEventWorkspace();
+    return;
+  }
+  if (action === "entrysignout") {
+    void signOutReal();
+    return;
+  }
+  if (action === "entrybackbrowse") {
+    entryMode = "browse";
+    browserAudience = realAccount ? "member" : "spectator";
+    accountId = null;
+    page = "spectatorhome";
+    render();
+    return;
+  }
+  if (
+    action === "page" &&
+    value === "account" &&
+    ["apply", "mystats"].includes(entryMode) &&
+    realAccount
+  ) {
+    showEntry("account");
+    return;
+  }
+  if (action === "page" && entryMode === "account" && PUBLIC_PAGES.has(value)) {
+    entryMode = "browse";
+    browserAudience = "member";
+    accountId = null;
+    playersHubTab = "discover";
+    spectatorTab = value === "events" ? "events" : "players";
+    page = value;
+    render();
+    return;
+  }
+  if (entryMode !== "browse" && entryMode !== "demo") return;
+  if (entryMode === "browse" && !publicActionAllowed(action, value)) return;
+  if (action === "spectatorplayerpage" && isPublicView()) {
+    spectatorPlayerPage = Math.max(1, Number(value) || 1);
+    render();
+    return;
+  }
+  if (action === "spectatoreventpage" && isPublicView()) {
+    spectatorEventPage = Math.max(1, Number(value) || 1);
+    render();
+    return;
+  }
+  if (action === "leaderboardmore") {
+    leaderboardLimit = Math.min(100, leaderboardLimit + 25);
+    render();
+    return;
+  }
+  if (action === "statszoom" && dashboardData) {
+    const base = progressionWindow(dashboardData),
+      months = dashboardData.options.month
+        .map((v) => v.id)
+        .filter((x) => /^\d{4}-\d{2}$/.test(x))
+        .sort();
+    const to = base.to;
+    dashboardProgressionRange =
+      value === "all"
+        ? { from: months[0] || base.from, to }
+        : { from: monthShift(to, -(Number(value) || 12) + 1), to };
+    render();
+    return;
+  }
+  if (action === "statsback" && statsReturnStack.length) {
+    if (history.state?.uclStatsDrill) history.back();
+    else restoreStatsReturn();
+    return;
+  }
+  if (action === "statsdrill" && dashboardData) {
+    const [kind, id, format, tier] = rest;
+    if (!["opponent", "partner"].includes(kind) || !players.some((p) => String(p.id) === id))
+      return;
+    pushStatsReturn("matches");
+    if (page === "stats") playerDetailId = playerId;
+    playerHistoryKind = "matches";
+    playerHistoryQuery = "";
+    playerHistoryPage = 1;
+    playerHistoryFilters = {
+      from: "",
+      to: "",
+      location: "",
+      result: "all",
+      format: ["all", "singles", "doubles"].includes(format) ? format : "all",
+      tier: tier || "all",
+      [kind + "Id"]: id,
+    };
+    page = "publicplayerhistory";
+    render();
+    window.scrollTo({ top: 0, behavior: "instant" });
+    return;
+  }
+  if (action === "statsprofile" && players.some((p) => String(p.id) === value)) {
+    pushStatsReturn("profile");
+    playerDetailId = value;
+    resetDashboard();
+    page = "publicplayer";
+    render();
+    window.scrollTo({ top: 0, behavior: "instant" });
+    return;
+  }
+  if (action === "historyreset") {
+    playerHistoryQuery = "";
+    playerHistoryFilters = { from: "", to: "", location: "", format: "all", result: "all" };
+    playerHistoryPage = 1;
+    render();
+    return;
+  }
+  if (action === "statsgrouppage") {
+    dashboardGroupPage = Math.max(1, Number(value) || 1);
+    render();
+    return;
+  }
+
+  if (action === "spectatortab" && isPublicView() && ["players", "events"].includes(value)) {
+    spectatorTab = value;
+    page = "spectatorhome";
+    render();
+    return;
+  }
+  if (
+    action === "playerhistory" &&
+    ["stats", "matches", "events"].includes(value) &&
+    playerDetailId != null
+  ) {
+    if (value === "stats" && statsReturnStack.at(-1)?.kind === "matches") {
+      if (history.state?.uclStatsDrill) history.back();
+      else restoreStatsReturn();
+      return;
+    }
+    playerHistoryKind = value;
+    playerHistoryQuery = "";
+    playerHistoryFilters = { from: "", to: "", location: "", format: "all", result: "all" };
+    playerHistoryPage = 1;
+    page = "publicplayerhistory";
+    render();
+    window.scrollTo({ top: 0, behavior: "instant" });
+    return;
+  }
+  if (action === "playerhistorypage" && page === "publicplayerhistory") {
+    playerHistoryPage = Math.max(1, Number(value) || 1);
+    render();
+    window.scrollTo({ top: 0, behavior: "instant" });
+    return;
+  }
+  if (action === "leaderboardmetric" && ["csr", "ppr", "winpct"].includes(value)) {
+    leaderboardMetric = value;
+    leaderboardLimit = 25;
+    render();
+    return;
+  }
+  if (
+    action === "spectatorfilter" &&
+    isPublicView() &&
+    ["all", "live", "upcoming", "completed"].includes(value)
+  ) {
+    spectatorStatus = value;
+    spectatorEventPage = 1;
+    spectatorTab = "events";
+    page = "spectatorhome";
+    render();
+    window.scrollTo({ top: 0, behavior: "instant" });
+    return;
+  }
+  if (action === "equipmentcompany" && equipmentCompanies().some((c) => c.id === value)) {
+    equipmentCompanyId = value;
+    equipmentQuery = "";
+    equipmentSlow = equipmentFast = equipmentMaterial = "all";
+    page = "equipmentcompany";
+    render();
+    window.scrollTo({ top: 0, behavior: "instant" });
+    return;
+  }
+  if (
+    isPublicView() &&
+    action === "page" &&
+    ["events", "players", "spectatorhome"].includes(value)
+  ) {
+    spectatorTab = value === "events" ? "events" : "players";
+    page = "spectatorhome";
+    render();
+    window.scrollTo({ top: 0, behavior: "instant" });
+    return;
+  }
+
+  if (action === "page" && value === "equipmentbags") {
+    equipmentQuery = "";
+    equipmentSlow = equipmentFast = equipmentMaterial = "all";
+  }
+
+  if (action === "login") {
+    accountId = value;
+    localStorage.setItem(sessionKey, value);
+    page = "home";
+    render();
+    return;
+  }
+  if (action === "logout") {
+    if (entryMode === "demo") {
+      accountId = "";
+      localStorage.removeItem(sessionKey);
+      showEntry("landing");
+      return;
+    }
+    showEntry("landing");
+    return;
+  }
+  if (action === "authmode") {
+    authMode = value;
+    render();
+    return;
+  }
+  if (action === "practicehome") {
+    syncPractice();
+    practice = null;
+    practiceEntry = null;
+    page = "practice";
+    render();
+    return;
+  }
+  if (action === "practicefinish" && practice) {
+    if (!confirm("Submit this completed game?")) return;
+    practice.completed = true;
+    syncPractice();
+    practice = null;
+    practiceEntry = null;
+    page = "practice";
+    render();
+    return;
+  }
+  if (action === "practiceend" && practice) {
+    practiceDialog = "end";
+    render();
+    return;
+  }
+  if (action === "practiceendchoice" && practice) {
+    if (value === "cancel") {
+      practiceDialog = null;
+      render();
+      return;
+    }
+    if (value === "discard") {
+      practiceHistory = practiceHistory.filter((p) => p.id !== practice.id);
+      persistPractice();
+    } else {
+      practice.completed = true;
+      syncPractice();
+    }
+    practiceDialog = null;
+    practice = null;
+    practiceEntry = null;
+    page = "practice";
+    render();
+    return;
+  }
+  if (action === "practicenew") {
+    practice = null;
+    practiceEntry = null;
+    page = "game";
+    render();
+    return;
+  }
+  if (action === "practicefilter") {
+    practiceFilter = value;
+    practicePage = 0;
+    render();
+    return;
+  }
+  if (action === "practicepage") {
+    practicePage = Math.max(0, Number(value));
+    render();
+    return;
+  }
+  if (action === "practiceopen") {
+    practice = structuredClone(practiceHistory.find((p) => p.id === value));
+    if (!practice) return;
+    practiceEntry = { a: null, b: null, side: null, view: practice.rounds.length + 1 };
+    practiceDetailId = practice.id;
+    page = practice.completed ? "practicedetail" : "game";
+    render();
+    return;
+  }
+  if (action === "practicemenu") {
+    practiceEntry = { ...(practiceEntry || {}), menu: !practiceEntry?.menu };
+    render();
+    return;
+  }
+  if (action === "practicecancel") {
+    practiceEntry.side = null;
+    practiceEntry.options = null;
+    render();
+    return;
+  }
+  if (action === "practicefirst" && practice) {
+    practice.first = value;
+    practiceEntry.chooseFirst = false;
+    syncPractice();
+    render();
+    return;
+  }
+  if (action === "practiceround" && practice) {
+    practiceEntry = { a: null, b: null, side: null, view: Number(value) };
+    render();
+    requestAnimationFrame(() =>
+      document
+        .querySelector(".round-history.selected")
+        ?.scrollIntoView({ block: "nearest", inline: "center" })
+    );
+    return;
+  }
+  if (action === "practicepick" && practice) {
+    const idx = (practiceEntry?.view ?? practice.rounds.length + 1) - 1,
+      r = practice.rounds[idx];
+    practiceEntry = {
+      ...(practiceEntry || {}),
+      side: "both",
+      throwerA: r?.throwerA ?? null,
+      throwerB: r?.throwerB ?? null,
+      a: r ? { points: r.a, holes: r.aIn, on: r.aOn } : null,
+      b: r ? { points: r.b, holes: r.bIn, on: r.bOn } : null,
+      options: null,
+    };
+    render();
+    return;
+  }
+  if (action === "practicenumber" && practiceEntry?.side) {
+    const [k, n] = value.split(":"),
+      points = Number(n),
+      opts = bagOptions(points);
+    practiceEntry[k] = { points, holes: null, on: null };
+    if (opts.length === 1) {
+      practiceEntry[k] = { points, ...opts[0] };
+      practiceEntry.options = null;
+    } else practiceEntry.options = { side: k, values: opts };
+    render();
+    return;
+  }
+  if (action === "practicebags" && practiceEntry?.side) {
+    const [k, n] = value.split(":"),
+      o = practiceEntry.options?.values?.[Number(n)];
+    if (o) {
+      practiceEntry[k] = { points: 3 * o.holes + o.on, ...o };
+      practiceEntry.options = null;
+    }
+    render();
+    return;
+  }
+  if (
+    action === "practicecommit" &&
+    practice &&
+    practiceEntry?.a &&
+    (practice.mode === "solo" || practiceEntry?.b)
+  ) {
+    if (
+      practice.mode === "doubles" &&
+      (!Number.isInteger(practiceEntry.throwerA) || !Number.isInteger(practiceEntry.throwerB))
+    ) {
+      alert("Choose one thrower from each team before submitting.");
+      return;
+    }
+    const a = practiceEntry.a.points,
+      b = practice.mode === "solo" ? 0 : practiceEntry.b.points,
+      diff = a - b,
+      old = practiceTotals(),
+      row = {
+        a,
+        b,
+        aIn: practiceEntry.a.holes,
+        aOn: practiceEntry.a.on,
+        bIn: practiceEntry.b?.holes || 0,
+        bOn: practiceEntry.b?.on || 0,
+        scoreA: old.a + Math.max(0, diff),
+        scoreB: old.b + Math.max(0, -diff),
+      };
+    const idx = (practiceEntry.view ?? practice.rounds.length + 1) - 1;
+    row.throwerA = practice.mode === "doubles" ? practiceEntry.throwerA : null;
+    row.throwerB = practice.mode === "doubles" ? practiceEntry.throwerB : null;
+    if (idx < practice.rounds.length) {
+      row.editedAt = Date.now();
+      row.editHistory = [
+        ...(practice.rounds[idx].editHistory || []),
+        { at: row.editedAt, previous: practice.rounds[idx] },
+      ];
+      practice.rounds[idx] = row;
+    } else practice.rounds.push(row);
+    if (diff !== 0 && practice.mode !== "solo") practice.first = diff > 0 ? "a" : "b";
+    syncPractice();
+    practiceEntry = { a: null, b: null, side: null, view: practice.rounds.length + 1 };
+    render();
+    requestAnimationFrame(() => {
+      const el = document.querySelector(".scoreboard-rounds");
+      el?.scrollTo({ left: el.scrollWidth, behavior: "smooth" });
+    });
+    return;
+  }
+  if (action === "boardflexscreen") {
+    flexStationId = value;
+    page = "boardflex";
+    render();
+    return;
+  }
+  if (action === "holdtournament") {
+    try {
+      toggleTournamentHold(state, value, accounts.find((a) => a.id === accountId)?.name);
+      save();
+      render();
+    } catch (err) {
+      alert(err.message);
+    }
+    return;
+  }
+  if (action === "holdmatch") {
+    try {
+      toggleMatchHold(state, value, accounts.find((a) => a.id === accountId)?.name);
+      save();
+      render();
+    } catch (err) {
+      alert(err.message);
+    }
+    return;
+  }
+  if (action === "studiolaunch") {
+    try {
+      launchTournament(state, value);
+      save();
+      studioTournamentId = value;
+      render();
+    } catch (err) {
+      alert(err.message);
+    }
+    return;
+  }
+  if (action === "studioadvance") {
+    try {
+      advanceSwapToBracket(state, value);
+      save();
+      studioTournamentId = value;
+      render();
+    } catch (err) {
+      alert(err.message);
+    }
+    return;
+  }
+  if (action === "entrypaid") {
+    const [t, id] = value.split(":");
+    try {
+      const ev = state.events.find((x) => x.id === t),
+        row = ev?.registration?.find((x) => String(x.playerId) === id);
+      if (!row) throw Error("Signup not found");
+      setEntryPaid(state, t, id, !row.paid);
+      save();
+      render();
+    } catch (err) {
+      alert(err.message);
+    }
+    return;
+  }
+  if (action === "doorpaid") {
+    const [parent, id] = value.split(":");
+    try {
+      const ev = state.eventGroups.find((x) => x.id === parent);
+      if (!ev) throw Error("Event not found");
+      const key =
+        id +
+        (ev.doorFee?.scope === "day"
+          ? ":" + String(studioDoorDate || ev.date || "date-unspecified")
+          : "");
+      markDoorPaid(state, parent, id, {
+        date: studioDoorDate || ev.date,
+        paid: !ev.doorPayments?.[key],
+      });
+      save();
+      render();
+    } catch (err) {
+      alert(err.message);
+    }
+    return;
+  }
+  if (action === "directorcorrect") {
+    const match = state.matches.find((m) => m.id === value);
+    if (!match) return;
+    correctionTournamentId = match.eventId;
+    correctionMatchId = match.id;
+    correctionKind = "result";
+    correctionRound = 1;
+    correctionNotice = "";
+    page = "directorcorrections";
+    render();
+    return;
+  }
+  if (action === "boardtablet") {
+    stationId = value;
+    page = "boardtablet";
+    render();
+    return;
+  }
+  if (action === "boardadd") {
+    try {
+      addStation(state, floorEventId);
+      save();
+      render();
+    } catch (err) {
+      alert(err.message);
+    }
+    return;
+  }
+  if (action === "boardassign") {
+    try {
+      assignNextMatch(state, value);
+      save();
+      render();
+    } catch (err) {
+      alert(err.message);
+    }
+    return;
+  }
+  if (action === "boardrelease") {
+    try {
+      releaseBoard(state, value);
+      save();
+      render();
+    } catch (err) {
+      alert(err.message);
+    }
+    return;
+  }
+  if (action === "playerstab") {
+    playersHubTab = ["discover", "following", "rankings"].includes(value) ? value : "discover";
+    render();
+    return;
+  }
+  if (action === "toggleplayerfollow") {
+    const id = String(value),
+      list = playerFollows();
+    state.playerFollows[accountId] = list.includes(id)
+      ? list.filter((n) => n !== id)
+      : [...list, id];
+    save();
+    render();
+    return;
+  }
+  if (action === "eventgroup" || action === "eventgroupscores") {
+    eventGroupId = value;
+    eventGroupTab = action === "eventgroupscores" ? "scores" : "overview";
+    eventScoresSearch = "";
+    page = "eventgroup";
+    render();
+    window.scrollTo({ top: 0, behavior: "instant" });
+    return;
+  }
+  if (action === "eventgrouptab") {
+    eventGroupTab = value === "scores" ? "scores" : "overview";
+    render();
+    return;
+  }
+  if (action === "leaderboardformat") {
+    leaderboardFormat = value === "doubles" ? "doubles" : "singles";
+    leaderboardLimit = 25;
+    render();
+    return;
+  }
+  if (action === "leaderboardclear") {
+    leaderboardQuery = "";
+    leaderboardState = "all";
+    leaderboardCity = "all";
+    leaderboardLimit = 25;
+    render();
+    return;
+  }
+  if (action === "playerdetail") {
+    statsReturnStack = [];
+    playerDetailId = value;
+    resetDashboard();
+    page = "publicplayer";
+    render();
+    window.scrollTo({ top: 0, behavior: "instant" });
+    return;
+  }
+  if (action === "myfilter") {
+    myTournamentFilter = value;
+    render();
+    return;
+  }
+  if (action === "mytournamentclear") {
+    myTournamentSearch = "";
+    render();
+    $("#myTournamentSearch")?.focus();
+    return;
+  }
+  if (action === "matchhistoryclear") {
+    matchHistorySearch = "";
+    render();
+    $("#matchHistorySearch")?.focus();
+    return;
+  }
+  if (action === "sort") {
+    if (tournamentSort === value) tournamentSortDir = tournamentSortDir === "desc" ? "asc" : "desc";
+    else {
+      tournamentSort = value;
+      tournamentSortDir = value === "player" ? "asc" : "desc";
+    }
+    render();
+    return;
+  }
+  if (action === "directorypage") {
+    tournamentDirectoryPage = Math.max(0, Number(value));
+    render();
+    return;
+  }
+  if (action === "directorystatus") {
+    tournamentDirectoryStatus = value;
+    tournamentDirectoryPage = 0;
+    render();
+    return;
+  }
+  if (action === "directoryadvanced") {
+    tournamentDirectoryAdvanced = !tournamentDirectoryAdvanced;
+    render();
+    return;
+  }
+  if (action === "directoryclear") {
+    tournamentDirectoryQuery = "";
+    tournamentDirectoryCity = "";
+    tournamentDirectoryDate = "";
+    tournamentDirectoryStatus = "all";
+    tournamentDirectoryPage = 0;
+    render();
+    return;
+  }
+  if (action === "register") {
+    const ev = event(value);
+    if (ev && ev.status === "Upcoming") {
+      ev.registeredIds ??= [...ev.ids];
+      if (!ev.registeredIds.some((id) => Number(id) === 1)) {
+        ev.registeredIds.push(1);
+        if (ev.stage === "signup") {
+          ev.registration ??= [];
+          ev.registration.push({ playerId: 1, paid: false, createdAt: new Date().toISOString() });
+        }
+      }
+      save();
+    }
+    render();
+    return;
+  }
+  if (action === "unregister") {
+    const ev = event(value);
+    if (ev && ev.status === "Upcoming") {
+      ev.registeredIds = (ev.registeredIds || ev.ids).filter((id) => Number(id) !== 1);
+      if (ev.stage === "signup")
+        ev.registration = (ev.registration || []).filter((r) => Number(r.playerId) !== 1);
+      save();
+    }
+    render();
+    return;
+  }
+  if (action === "page") {
+    page = value === "leaderboard" && !isPublicView() ? "players" : value;
+    if (value === "leaderboard") playersHubTab = "rankings";
+    filter = "";
+    highlight = null;
+    if (value === "profile" || value === "stats") playerId = 1;
+    if (value === "stats") resetDashboard();
+  }
+  if (action === "event") {
+    eventId = value;
+    page = "event";
+    followedPlayer = null;
+    bracketSearch = "";
+    scoreSearch = "";
+    statsSearch = "";
+    tournamentTab = "bracket";
+    bracketTab = "overview";
+    highlight = null;
+  }
+  if (action === "follow") {
+    follow(Number(value));
+    return;
+  }
+  if (action === "zoom") {
+    bracketZoom =
+      value === "reset"
+        ? 1
+        : Math.max(0.3, Math.min(1.6, bracketZoom + (value === "in" ? 0.15 : -0.15)));
+    render();
+    return;
+  }
+  if (action === "scorefilter") {
+    scoreFilter = value;
+    tournamentTab = "scores";
+    render();
+    return;
+  }
+  if (action === "tournamenttab") {
+    if (value === "scores" && !isPublicView()) {
+      const parent = parentForTournament(state, eventId);
+      if (parent) {
+        eventGroupId = parent.id;
+        eventGroupTab = "scores";
+        page = "eventgroup";
+        eventScoresSearch = "";
+        render();
+        return;
+      }
+    }
+    tournamentTab = value;
+    page = "event";
+  }
+  if (action === "match") {
+    matchFromPlayerHistory =
+      page === "publicplayerhistory" || (page === "match" && matchFromPlayerHistory);
+    matchId = value;
+    page = "match";
+  }
+  if (action === "player") {
+    const id = Number(value);
+    if (id) {
+      playerId = id;
+      follow(id);
+    }
+    return;
+  }
+  if (action === "path") {
+    const id = Number(value);
+    const m = state.matches.find((x) => x.id === matchId);
+    if (m) eventId = m.eventId;
+    follow(id);
+    return;
+  }
+  if (action === "favorite") {
+    state.favorites = state.favorites.includes(value)
+      ? state.favorites.filter((x) => x !== value)
+      : [...state.favorites, value];
+    save();
+  }
+  if (action === "director") {
+    state.director = !state.director;
+    save();
+  }
+  if (action === "export" && value === "rounds") {
+    const blob = new Blob([exportRoundsCSV(state.rounds)], { type: "text/csv;charset=utf-8" }),
+      url = URL.createObjectURL(blob),
+      link = document.createElement("a");
+    link.href = url;
+    link.download = "ucl-throw-data.csv";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    return;
+  }
+  if (action === "bracket") bracketTab = value;
+  if (action === "clear") {
+    highlight = null;
+    followedPlayer = null;
+    bracketSearch = "";
+    document.querySelectorAll(".tracked").forEach((el) => el.classList.remove("tracked"));
+  }
+  render();
+  if (["page", "event", "match"].includes(action)) window.scrollTo({ top: 0, behavior: "instant" });
+});
+function showStartupError(error) {
+  console.error("UCL startup error", error);
+  const view = document.querySelector("#view");
+  if (view)
+    view.innerHTML =
+      '<section class="panel" style="margin:24px auto;max-width:650px;text-align:center"><h2>Unable to load dashboard</h2><p>Your saved practice sessions have not been deleted.</p><p style="overflow-wrap:anywhere;color:#a70f32;font-weight:700">' +
+      safe(error?.message || String(error)) +
+      '</p><button class="action primary" id="retryDashboard">Retry</button></section>';
+  document.querySelector("#retryDashboard")?.addEventListener("click", () => location.reload());
+}
+window.addEventListener("error", (e) => {
+  if (!document.querySelector("#view")?.children.length)
+    showStartupError(e.error || new Error(e.message));
+});
+window.addEventListener("unhandledrejection", (e) => {
+  if (!document.querySelector("#view")?.children.length) showStartupError(e.reason);
+});
+try {
+  render();
+} catch (error) {
+  showStartupError(error);
+}
 // Restore a real session only on the welcome page; spectators can browse even if
 // the auth CDN is unreachable. Never treat local demo identities as secure sessions.
-getUclAuth().then(({client})=>{
- client.auth.onAuthStateChange((event)=>{
-   if(event==="PASSWORD_RECOVERY")showEntry("updatepassword");
-   if(event==="SIGNED_OUT"&&realAccount){++accountLoadSeq;realAccount=null;clearAccountFavorites();realDirectorRoles=[];realApplications=[];realDraftWorkspace=null;if(entryMode==="account"||entryMode==="apply"||entryMode==="pending")showEntry("landing");else if(entryMode==="browse"){browserAudience="spectator";render();}}
- });
- return client.auth.getSession();
-}).then(({data,error})=>{
- if(!error&&data?.session&&entryMode==="landing"&&!window.location.hash.includes("type=recovery"))
-   return refreshRealAccount({autoRestore:true});
-}).catch(()=>{});
-
+getUclAuth()
+  .then(({ client }) => {
+    client.auth.onAuthStateChange((event) => {
+      if (event === "PASSWORD_RECOVERY") showEntry("updatepassword");
+      if (event === "SIGNED_OUT" && realAccount) {
+        ++accountLoadSeq;
+        realAccount = null;
+        clearAccountFavorites();
+        realDirectorRoles = [];
+        realApplications = [];
+        realDraftWorkspace = null;
+        if (entryMode === "account" || entryMode === "apply" || entryMode === "pending")
+          showEntry("landing");
+        else if (entryMode === "browse") {
+          browserAudience = "spectator";
+          render();
+        }
+      }
+    });
+    return client.auth.getSession();
+  })
+  .then(({ data, error }) => {
+    if (
+      !error &&
+      data?.session &&
+      entryMode === "landing" &&
+      !window.location.hash.includes("type=recovery")
+    )
+      return refreshRealAccount({ autoRestore: true });
+  })
+  .catch(() => {});
