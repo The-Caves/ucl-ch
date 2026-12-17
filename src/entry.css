@@ -1436,3 +1436,133 @@ html[data-theme="dark"] .admin-surface {
     margin-inline: 4px;
   }
 }
+
+/* Director workspace shares the administration shell without sharing its privileges. */
+.director-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 16px;
+  margin-bottom: 20px;
+}
+.director-welcome {
+  text-align: center;
+}
+.director-switch {
+  border: 1px solid #a4b9ce;
+  border-radius: 7px;
+}
+.director-surface .entry-league-drafts {
+  background: var(--admin-panel);
+  color: var(--admin-ink);
+}
+.director-surface .entry-league-drafts h2,
+.director-surface .entry-league-drafts h3 {
+  color: var(--admin-ink);
+  text-align: center;
+}
+.director-review {
+  width: min(640px, calc(100% - 24px));
+  min-height: 0;
+  max-height: 90dvh;
+  padding: 0;
+  border: 1px solid var(--admin-edge);
+  border-radius: 14px;
+  background: var(--admin-panel);
+  color: var(--admin-ink);
+  overflow: auto;
+}
+.director-review::backdrop {
+  background: #071421b8;
+}
+.director-review header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 20px;
+  background: var(--ucl-navy);
+  color: white;
+  border-bottom: 3px solid var(--ucl-red);
+}
+.director-review header h2 {
+  margin: 0;
+  color: white;
+  font-size: 1.2rem;
+  flex: 1;
+  text-align: center;
+}
+.director-review header button {
+  background: transparent;
+  border: 0;
+  color: white;
+  font-size: 1.8rem;
+  cursor: pointer;
+}
+.director-review-body {
+  padding: 20px;
+}
+.director-review-body h3 {
+  text-align: center;
+  color: var(--admin-ink);
+}
+.director-review dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.director-review dl div {
+  border-bottom: 1px solid var(--admin-edge);
+  padding: 8px 0;
+}
+.director-review dt {
+  font-size: 0.82rem;
+  color: var(--admin-muted);
+}
+.director-review dd {
+  margin: 4px 0;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+.director-review .director-statement {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.director-review label {
+  display: grid;
+  gap: 8px;
+  font-weight: 650;
+}
+.director-review textarea {
+  background: var(--admin-bg);
+  border: 1px solid var(--admin-edge);
+  border-radius: 8px;
+  color: var(--admin-ink);
+  padding: 12px;
+  font: inherit;
+  width: 100%;
+  resize: vertical;
+}
+.director-review footer {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  padding: 14px 20px;
+  border-top: 1px solid var(--admin-edge);
+}
+@media (max-width: 420px) {
+  .director-review-body {
+    padding: 14px;
+  }
+  .director-review footer {
+    padding: 12px;
+  }
+  .director-review footer .entry-button {
+    padding: 10px 6px;
+  }
+}
+.player-account-workspace .entry-workspace-head {
+  text-align: center;
+}
+.player-account-workspace .entry-workspace-head .entry-button {
+  margin-top: 12px;
+}
