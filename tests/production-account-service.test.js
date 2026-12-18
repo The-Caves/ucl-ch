@@ -232,3 +232,30 @@ test("director signup requests local or state review without granting privileges
   assert.equal(meta.requested_director_role, "local");
   assert.equal("role" in meta, false);
 });
+
+test("scoped account verification rejects access from a different server identity", async () => {
+  const sdk = mockSupabase();
+  const service = createProductionAccountService(sdk);
+  let supplied;
+  const getUser = sdk.auth.getUser;
+  sdk.auth.getUser = async (token) => {
+    supplied = token;
+    return getUser();
+  };
+  const account = await service.loadMyAccount({
+    client: sdk,
+    accessToken: "test-bearer",
+    expectedUserId: "user-1",
+  });
+  assert.equal(account.user.id, "user-1");
+  assert.equal(supplied, "test-bearer");
+  await assert.rejects(
+    service.loadMyAccount({ client: sdk, accessToken: "test-bearer", expectedUserId: "other" }),
+    /Account changed/
+  );
+  const other = { ...sdk, rpc: async () => ({ data: { user_id: "other", platform_admin: true } }) };
+  await assert.rejects(
+    service.loadMyAccount({ client: other, accessToken: "test-bearer", expectedUserId: "user-1" }),
+    /Account changed/
+  );
+});

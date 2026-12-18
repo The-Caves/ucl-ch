@@ -4,6 +4,7 @@ const ids = {
   player: "a1111111-1111-4111-8111-111111111111",
   partner: "a2222222-2222-4222-8222-222222222222",
   director: "a3333333-3333-4333-8333-333333333333",
+  secondDirector: "a9999999-9999-4999-8999-999999999999",
   event: "a4444444-4444-4444-8444-444444444444",
   singles: "a5555555-5555-4555-8555-555555555555",
   doubles: "a6666666-6666-4666-8666-666666666666",
@@ -139,10 +140,13 @@ function backend() {
     denyDirector() {
       directorDenied = true;
     },
-    async rpc(actor, name, args) {
-      calls.push({ actor, name, args });
+    async rpc(actor, name, args, version) {
+      calls.push({ actor, name, args, version });
+      if (name === "get_my_access") return { data: { user_id: actor } };
       if (name === "get_my_director_roles")
-        return { data: actor === ids.director ? [{ role: "national" }] : [] };
+        return {
+          data: [ids.director, ids.secondDirector].includes(actor) ? [{ role: "national" }] : [],
+        };
       if (name === "my_player_registrations") return { data: rows(actor) };
       if (name === "player_registration_options") {
         return {
@@ -244,7 +248,10 @@ function backend() {
           tournament.revision++;
           return { error: { code: "40001", message: "Tournament revision changed" } };
         }
-        if (actor !== ids.director || args.p_revision !== tournament.revision)
+        if (
+          ![ids.director, ids.secondDirector].includes(actor) ||
+          args.p_revision !== tournament.revision
+        )
           return { error: { code: "42501" } };
         tournament.player_registration_enabled = args.p_enabled;
         tournament.revision++;
@@ -260,23 +267,49 @@ function backend() {
     },
   };
 }
+// Mock only the SDK/HTTP transport. Exercise production getUclAuth, account
+// verification, identity-bound accessToken callback and workspace reconciliation.
 async function install(page, server, actor = ids.player, { signed = true } = {}) {
-  await page.route("**/src/ucl-auth-client.js", (r) =>
+  await page.route(/https:\/\/esm\.sh\/@supabase\/supabase-js@2\.120\.1\?bundle/, (r) =>
     r.fulfill({
       contentType: "text/javascript",
+      headers: { "Access-Control-Allow-Origin": "*" },
       body: `
-    const actor=${JSON.stringify(actor)}, signed=${signed};
-    const account={user:{id:actor,emailConfirmed:true},profile:{id:actor,display_name:actor==="${ids.partner}"?"Taylor Partner":"QA Player",account_kind:"player"},access:{}};
-    const query={select:()=>query,eq:()=>query,order:()=>query,limit:async()=>({data:[]})};
-    const client={auth:{onAuthStateChange:()=>({}),getSession:async()=>({data:{session:signed?{user:{id:actor}}:null}})},from:()=>query,rpc:async(name,args={})=>await (await fetch("/qa-registration-rpc",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name,args})})).json()};
-    const accounts={loadMyAccount:async()=>signed?account:null,signOut:async()=>{}};
-    export async function getUclAuth(){return{client,accounts}};
+    const key="qa-registration-session";
+    const makeSession=(actor,version=1)=>actor?{user:{id:actor},access_token:"qa."+btoa(JSON.stringify({sub:actor,role:"authenticated",version})).replaceAll("+","-").replaceAll("/","_").replaceAll("=","")+".unsigned-test"}:null;
+    if(localStorage.getItem(key)===null)localStorage.setItem(key,JSON.stringify(makeSession(${signed ? JSON.stringify(actor) : "null"})));
+    const session=()=>JSON.parse(localStorage.getItem(key));
+    const claims=token=>token?JSON.parse(atob(token.split(".")[1].replaceAll("-","+").replaceAll("_","/"))):{};
+    const profile=actor=>({id:actor,display_name:actor==="${ids.partner}"?"Taylor Partner":actor==="${ids.secondDirector}"?"Second Director":"QA Player",account_kind:"player"});
+    const listeners=[];
+    const emit=(event,s)=>{window.qaLastAuthEvent={event,actor:s?.user?.id||null};for(const fn of listeners)fn(event,s)};
+    addEventListener("storage",e=>{if(e.key===key&&!window.qaSuppressAuthEvents){const s=session();emit(s?(JSON.parse(e.oldValue)?.user?.id===s.user.id?"TOKEN_REFRESHED":"SIGNED_IN"):"SIGNED_OUT",s)}});
+    window.qaSetIdentity=(actor,version=1,event="SIGNED_IN")=>{const s=makeSession(actor,version);localStorage.setItem(key,JSON.stringify(s));emit(event,s)};
+    window.qaEmitCurrent=()=>emit("SIGNED_IN",session());
+    const auth={
+      onAuthStateChange(fn){listeners.push(fn);return{}},
+      getSession:async()=>({data:{session:session()}}),
+      getUser:async(token)=>{const a=claims(token||session()?.access_token).sub;return{data:{user:a?{id:a,email_confirmed_at:"2030-01-01"}:null}}},
+      signUp:async()=>({}), signInWithPassword:async()=>({}),signOut:async()=>{window.qaSetIdentity(null,1,"SIGNED_OUT");return{}}
+    };
+    export function createClient(_url,_key,options={}){
+      const token=async()=>options.accessToken?await options.accessToken():session()?.access_token;
+      const query=table=>{let expected;const q={select:()=>q,eq:(_k,v)=>{expected=v;return q},order:()=>q,limit:async()=>({data:[]}),single:async()=>{const a=claims(await token()).sub;return a===expected&&table==="profiles"?{data:profile(a)}:{error:{code:"42501"}}}};return q};
+      return{auth,from:query,rpc:async(name,args={})=>{
+        if(window.qaHoldBeforeBearer===name){window.qaHoldBeforeBearer=null;await new Promise(resolve=>{window.qaReleaseBearer=resolve})}
+        const c=claims(await token());
+        try{return await (await (options.global?.fetch||fetch)("/qa-registration-rpc",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name,args,actor:c.sub||null,version:c.version||null})})).json()}finally{(window.qaCompletedRpc||=[]).push({name,actor:c.sub||null})}
+      }};
+    }
   `,
     })
   );
   await page.route("**/qa-registration-rpc", async (r) => {
-    const { name, args } = r.request().postDataJSON();
-    await r.fulfill({ contentType: "application/json", json: await server.rpc(actor, name, args) });
+    const { name, args, actor: authenticatedActor, version } = r.request().postDataJSON();
+    await r.fulfill({
+      contentType: "application/json",
+      json: await server.rpc(authenticatedActor, name, args, version),
+    });
   });
 }
 test("player searches open tournaments, reviews fees and capacity, and registers with reviewed token", async ({
@@ -497,4 +530,250 @@ test("a regular player cannot obtain director controls by editing the route", as
       (c) => c.name === "competition_record" || c.name === "set_player_registration"
     )
   ).toBe(false);
+});
+
+// Both tabs share storage and the SDK's Auth change notifications. No real
+// credentials or server roles are supplied by browser tests.
+async function secondTab(page, server, route = "/#player/events") {
+  const other = await page.context().newPage();
+  await install(other, server);
+  await other.goto(new URL(route, page.url()).href);
+  await expect.poll(() => other.evaluate(() => typeof window.qaSetIdentity)).toBe("function");
+  if (route === path)
+    await expect(other.getByRole("button", { name: "Enable Player Registration" })).toBeVisible();
+  else await expect(card(other, "Open Singles")).toBeVisible();
+  return other;
+}
+const writes = (server, name = "player_register") => server.calls.filter((c) => c.name === name);
+const reviewSingles = (page) =>
+  card(page, "Open Singles").getByRole("button", { name: "Review & Register" }).click();
+async function selectPartner(page) {
+  await card(page, "Fixed Doubles").getByRole("button", { name: "Review & Register" }).click();
+  await page.getByRole("searchbox", { name: "Partner Name or State" }).fill("Taylor");
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  await page.getByRole("button", { name: "Select Taylor Partner" }).click();
+}
+
+test("cross-tab account switch removes reviewed doubles terms and partner; new account must review again", async ({
+  page,
+}) => {
+  const server = backend();
+  await install(page, server);
+  await page.goto("/#player/events");
+  await selectPartner(page);
+  await expect(page.getByRole("button", { name: "Confirm Team Registration" })).toBeEnabled();
+  const other = await secondTab(page, server);
+  await other.evaluate((id) => window.qaSetIdentity(id), ids.partner);
+  await expect(page.getByRole("heading", { name: "Review Registration" })).toHaveCount(0);
+  await expect(card(page, "Open Singles")).toBeVisible();
+  expect(writes(server)).toHaveLength(0);
+  await reviewSingles(page);
+  await page.getByRole("button", { name: "Confirm Registration", exact: true }).click();
+  await expect(card(page, "Open Singles")).toContainText("Registered");
+  expect(writes(server).map((c) => c.actor)).toEqual([ids.partner]);
+  await other.close();
+});
+
+test("identity changes before bearer resolution reject a pending player mutation without relying on Auth event delivery", async ({
+  page,
+}) => {
+  const server = backend();
+  await install(page, server);
+  await page.goto("/#player/events");
+  await reviewSingles(page);
+  const other = await secondTab(page, server);
+  await page.evaluate(() => {
+    window.qaSuppressAuthEvents = true;
+    window.qaHoldBeforeBearer = "player_register";
+  });
+  await page.getByRole("button", { name: "Confirm Registration", exact: true }).click();
+  await expect.poll(() => page.evaluate(() => typeof window.qaReleaseBearer)).toBe("function");
+  await other.evaluate((id) => window.qaSetIdentity(id), ids.partner);
+  await page.evaluate(() => window.qaReleaseBearer());
+  await expect(page.getByRole("heading", { name: "Review Registration" })).toHaveCount(0);
+  await expect(card(page, "Open Singles")).toBeVisible();
+  expect(writes(server)).toHaveLength(0);
+  await reviewSingles(page);
+  await page.getByRole("button", { name: "Confirm Registration", exact: true }).click();
+  await expect(card(page, "Open Singles")).toContainText("Registered");
+  expect(writes(server).map((c) => c.actor)).toEqual([ids.partner]);
+  await other.close();
+});
+
+test("an already dispatched registration stays with its original bearer and delayed receipt is not shown to new account", async ({
+  page,
+}) => {
+  const server = backend();
+  const rpc = server.rpc.bind(server);
+  let release;
+  server.rpc = async (actor, name, args, version) => {
+    if (name === "player_register") {
+      const result = await rpc(actor, name, args, version);
+      await new Promise((r) => {
+        release = r;
+      });
+      return result;
+    }
+    return rpc(actor, name, args, version);
+  };
+  await install(page, server);
+  await page.goto("/#player/events");
+  await reviewSingles(page);
+  const other = await secondTab(page, server);
+  await page.getByRole("button", { name: "Confirm Registration", exact: true }).click();
+  await expect.poll(() => typeof release).toBe("function");
+  expect(writes(server).map((c) => c.actor)).toEqual([ids.player]);
+  await other.evaluate((id) => window.qaSetIdentity(id), ids.partner);
+  await expect(
+    card(page, "Open Singles").getByRole("button", { name: "Review & Register" })
+  ).toBeVisible();
+  const response = page.waitForResponse(
+    (r) =>
+      r.url().endsWith("/qa-registration-rpc") &&
+      r.request().postDataJSON().name === "player_register"
+  );
+  release();
+  await response;
+  await expect
+    .poll(() =>
+      page.evaluate(
+        (id) => window.qaCompletedRpc?.some((c) => c.name === "player_register" && c.actor === id),
+        ids.player
+      )
+    )
+    .toBe(true);
+  await mineTab(page).click();
+  await expect(page.getByText("You have no tournament registrations yet.")).toBeVisible();
+  await expect(page.getByText("Registration confirmed by UCL.")).toHaveCount(0);
+  expect(writes(server).map((c) => c.actor)).toEqual([ids.player]);
+  await other.close();
+});
+
+test("delayed private history and notices from previous sessions cannot populate the new account", async ({
+  page,
+}) => {
+  const server = backend();
+  const rpc = server.rpc.bind(server);
+  let hold = null,
+    release;
+  server.rpc = async (actor, name, args, version) => {
+    if (name === hold && actor === ids.player) {
+      hold = null;
+      await new Promise((r) => {
+        release = r;
+      });
+      return {
+        data: [
+          {
+            ...baseOption,
+            id: ids.notice,
+            tournament_name: "Previous Private Record",
+            actor_name: "Previous Private Sender",
+            registration_status: "registered",
+            read_at: null,
+          },
+        ],
+      };
+    }
+    return rpc(actor, name, args, version);
+  };
+  await install(page, server);
+  await page.goto("/#player/events");
+  await expect(card(page, "Open Singles")).toBeVisible();
+  const other = await secondTab(page, server);
+  for (const [name, label] of [
+    ["my_player_registrations", "My Tournaments"],
+    ["my_registration_notices", "Notifications"],
+  ]) {
+    release = null;
+    hold = name;
+    await page.getByRole("button", { name: label, exact: true }).click();
+    await expect.poll(() => typeof release).toBe("function");
+    await other.evaluate((id) => window.qaSetIdentity(id), ids.partner);
+    await expect(card(page, "Open Singles")).toBeVisible();
+    await page.getByRole("button", { name: label, exact: true }).click();
+    await expect(
+      page.getByText(
+        label === "My Tournaments"
+          ? "You have no tournament registrations yet."
+          : "No partner registration notifications yet."
+      )
+    ).toBeVisible();
+    const previousCompletions = await page.evaluate(
+      ({ name, id }) =>
+        (window.qaCompletedRpc || []).filter((c) => c.name === name && c.actor === id).length,
+      { name, id: ids.player }
+    );
+    const response = page.waitForResponse(
+      (r) =>
+        r.url().endsWith("/qa-registration-rpc") &&
+        r.request().postDataJSON().name === name &&
+        r.request().postDataJSON().actor === ids.player
+    );
+    release();
+    await response;
+    await expect
+      .poll(() =>
+        page.evaluate(
+          ({ name, id }) =>
+            (window.qaCompletedRpc || []).filter((c) => c.name === name && c.actor === id).length,
+          { name, id: ids.player }
+        )
+      )
+      .toBe(previousCompletions + 1);
+    await expect(page.getByText("Previous Private Record")).toHaveCount(0);
+    await expect(page.getByText("Previous Private Sender")).toHaveCount(0);
+    await other.evaluate((id) => window.qaSetIdentity(id), ids.player);
+    await expect(card(page, "Open Singles")).toBeVisible();
+    await expect(card(other, "Open Singles")).toBeVisible();
+  }
+  await other.close();
+});
+
+test("same-account token refresh preserves review and selected partner while using refreshed bearer", async ({
+  page,
+}) => {
+  const server = backend();
+  await install(page, server);
+  await page.goto("/#player/events");
+  await selectPartner(page);
+  const other = await secondTab(page, server);
+  await other.evaluate((id) => window.qaSetIdentity(id, 2, "TOKEN_REFRESHED"), ids.player);
+  await expect
+    .poll(() => page.evaluate(() => window.qaLastAuthEvent))
+    .toEqual({ event: "TOKEN_REFRESHED", actor: ids.player });
+  await expect(page.getByRole("button", { name: "Confirm Team Registration" })).toBeEnabled();
+  await expect(page.locator(".player-reg-selected")).toContainText("Taylor Partner");
+  await page.getByRole("button", { name: "Confirm Team Registration" }).click();
+  await expect(card(page, "Fixed Doubles")).toContainText("Registered");
+  expect(writes(server).map((c) => [c.actor, c.version])).toEqual([[ids.player, 2]]);
+  await other.close();
+});
+
+test("pending director setting cannot pick up another authorized director's session", async ({
+  page,
+}) => {
+  const server = backend();
+  await install(page, server, ids.director);
+  await page.goto(path);
+  const enable = page.getByRole("button", { name: "Enable Player Registration" });
+  await expect(enable).toBeVisible();
+  const other = await secondTab(page, server, path);
+  await page.evaluate(() => {
+    window.qaSuppressAuthEvents = true;
+    window.qaHoldBeforeBearer = "set_player_registration";
+  });
+  await enable.click();
+  await expect.poll(() => page.evaluate(() => typeof window.qaReleaseBearer)).toBe("function");
+  await other.evaluate((id) => window.qaSetIdentity(id), ids.secondDirector);
+  await page.evaluate(() => window.qaReleaseBearer());
+  await expect(enable).toBeEnabled();
+  expect(writes(server, "set_player_registration")).toHaveLength(0);
+  expect(server.tournament.revision).toBe(1);
+  await enable.click();
+  await expect(page.getByRole("button", { name: "Disable Player Registration" })).toBeVisible();
+  expect(writes(server, "set_player_registration").map((c) => c.actor)).toEqual([
+    ids.secondDirector,
+  ]);
+  await other.close();
 });

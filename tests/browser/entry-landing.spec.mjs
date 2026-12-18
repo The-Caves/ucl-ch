@@ -297,9 +297,9 @@ test("confirmed pending director gets only status, reference and signout (mocked
  let signed=false;
  const app={id:"qa-reference-123",applicant_user_id:"qa-user",requested_role:"local",state_code:"NC",status:"pending",created_at:"2026-12-16"};
  const account={user:{id:"qa-user",email:"qa@example.invalid"},profile:{id:"qa-user",display_name:"QA Director",account_kind:"director"},access:{}};
- const client={auth:{onAuthStateChange:()=>({}),getSession:async()=>({data:{session:null}})},rpc:async()=>({data:[],error:null}),from:()=>({select:()=>({order:()=>({limit:async()=>({data:[app],error:null})})})})};
+ const client={auth:{onAuthStateChange:()=>({}),getSession:async()=>({data:{session:signed?{user:{id:account.user.id}}:null}})},rpc:async()=>({data:[],error:null}),from:()=>({select:()=>({order:()=>({limit:async()=>({data:[app],error:null})})})})};
  const accounts={signIn:async()=>{signed=true;return{authenticated:true}},loadMyAccount:async()=>signed?account:null,signOut:async()=>{signed=false;return true}};
- export async function getUclAuth(){return{accounts,client}}
+ export async function getUclAuth(){return{accounts,client,bindIdentity:()=>({client,loadMyAccount:()=>accounts.loadMyAccount()})}}
  `,
     })
   );
@@ -512,9 +512,9 @@ test("guest hearts prompt for a player account; server Favorites isolate account
       body: `
  let signed=sessionStorage.getItem("qa-favorite-account")||"";
  const request=async(method,actor,kind,id)=>{const r=await fetch("/__qa/favorites",{method,headers:{"Content-Type":"application/json"},body:JSON.stringify({actor,kind,id})});return r.json()};
- const client={auth:{onAuthStateChange:()=>({}),getSession:async()=>({data:{session:null}})},rpc:async()=>({data:[],error:null}),from:table=>table==="preview_favorites"?{select:()=>({eq:(_k,actor)=>({order:()=>({limit:()=>request("PUT",actor)})})}),insert:r=>request("POST",r.user_id,r.kind,r.target_key),delete:()=>({eq:(_k,actor)=>({eq:(_k,kind)=>({eq:(_k,id)=>request("DELETE",actor,kind,id)})})})}:({select:()=>({order:()=>({limit:async()=>({data:[],error:null})})})})};
+ const client={auth:{onAuthStateChange:()=>({}),getSession:async()=>({data:{session:signed?{user:{id:signed}}:null}})},rpc:async()=>({data:[],error:null}),from:table=>table==="preview_favorites"?{select:()=>({eq:(_k,actor)=>({order:()=>({limit:()=>request("PUT",actor)})})}),insert:r=>request("POST",r.user_id,r.kind,r.target_key),delete:()=>({eq:(_k,actor)=>({eq:(_k,kind)=>({eq:(_k,id)=>request("DELETE",actor,kind,id)})})})}:({select:()=>({order:()=>({limit:async()=>({data:[],error:null})})})})};
  const accounts={signIn:async(email)=>{signed=typeof email==="string"?email:email.email;sessionStorage.setItem("qa-favorite-account",signed);return{authenticated:true}},loadMyAccount:async()=>signed?{user:{id:signed,email:signed},profile:{id:signed,display_name:"QA Player",account_kind:"player"},access:{}}:null,signOut:async()=>{signed="";sessionStorage.removeItem("qa-favorite-account");return true}};
- export async function getUclAuth(){return{accounts,client}}
+ export async function getUclAuth(){return{accounts,client,bindIdentity:()=>({client,loadMyAccount:()=>accounts.loadMyAccount()})}}
  `,
     })
   );
@@ -636,7 +636,7 @@ test("registration opens confirmation screen and allows resend", async ({ page }
       body: `
   const accounts={signUp:async()=>({emailConfirmationRequired:true}),resendConfirmation:async()=>true};
   const client={auth:{onAuthStateChange:()=>({}),getSession:async()=>({data:{session:null}})}};
-  export async function getUclAuth(){return {client,accounts}}
+  export async function getUclAuth(){return {client,accounts,bindIdentity:()=>({client,loadMyAccount:()=>accounts.loadMyAccount()})}}
   `,
     })
   );
@@ -694,9 +694,9 @@ test("confirmed administrator sees bounded database overview and no fixture name
     let signed=false;
     const account={user:{id:"admin-id",emailConfirmed:true},profile:{id:"admin-id",display_name:"QA Admin",account_kind:"player"},access:{platform_admin:true}};
     const query={select:()=>query,order:()=>query,eq:()=>query,limit:async()=>({data:[],error:null})};
-    const client={auth:{onAuthStateChange:()=>({}),getSession:async()=>({data:{session:null}})},rpc:async(name)=>({data:name==="get_platform_admin_overview"?{counts:{accounts:1,confirmed:1,pending:0,directors:0,organizations:0,events:0,tournaments:0,matches:0,escalations:0},escalations:[],profiles:[{display_name:"QA Admin",confirmed:true,admin:true}],directors:[],events:[]}:[],error:null}),from:()=>query};
+    const client={auth:{onAuthStateChange:()=>({}),getSession:async()=>({data:{session:signed?{user:{id:account.user.id}}:null}})},rpc:async(name)=>({data:name==="get_platform_admin_overview"?{counts:{accounts:1,confirmed:1,pending:0,directors:0,organizations:0,events:0,tournaments:0,matches:0,escalations:0},escalations:[],profiles:[{display_name:"QA Admin",confirmed:true,admin:true}],directors:[],events:[]}:[],error:null}),from:()=>query};
     const accounts={signIn:async()=>{signed=true;return {authenticated:true}},loadMyAccount:async()=>signed?account:null,signOut:async()=>{signed=false}};
-    export async function getUclAuth(){return {client,accounts}}
+    export async function getUclAuth(){return {client,accounts,bindIdentity:()=>({client,loadMyAccount:()=>accounts.loadMyAccount()})}}
   `,
     })
   );
@@ -782,7 +782,7 @@ test("director switches into player view, restores route, and reviews applicatio
       return {data:[]};
     }};
     const accounts={signIn:async()=>{sessionStorage.setItem("qa-signed","yes");return{authenticated:true}},loadMyAccount:async()=>sessionStorage.getItem("qa-signed")?account:null,signOut:async()=>sessionStorage.removeItem("qa-signed")};
-    export async function getUclAuth(){return{client,accounts}};
+    export async function getUclAuth(){return{client,accounts,bindIdentity:()=>({client,loadMyAccount:()=>accounts.loadMyAccount()})}};
   `,
     })
   );
@@ -1091,7 +1091,7 @@ async function mockCompetitionAuth(page, { multiStateVenues = false } = {}) {
       return{data:[]};
     }};
     const accounts={signIn:async()=>{sessionStorage.setItem("qa-signed","yes");return{authenticated:true}},loadMyAccount:async()=>sessionStorage.getItem("qa-signed")?account:null,signOut:async()=>sessionStorage.removeItem("qa-signed")};
-    export async function getUclAuth(){return{client,accounts}};
+    export async function getUclAuth(){return{client,accounts,bindIdentity:()=>({client,loadMyAccount:()=>accounts.loadMyAccount()})}};
   `,
     })
   );

@@ -35,6 +35,7 @@ export const PUBLIC_FILES = [
   "src/public-discovery-utils.js",
   "src/public-player-analytics.js",
   "src/ucl-auth-client.js",
+  "src/auth-identity.js",
   "src/ucl-public-config.js",
   "src/production-account-service.js",
   "src/entry.css",

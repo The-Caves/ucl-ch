@@ -474,8 +474,21 @@ test("published recent match cards fill desktop width and remain stacked on phon
   await page.locator('[data-action="playerdetail:1"]').click();
   const cards = page.locator(".recent-match-card");
   await expect(cards).toHaveCount(3);
+  // The navigation breakpoint must not detach/recreate the profile cards.
+  // A detached node may return all-zero geometry while the new DOM looks correct.
+  await cards.evaluateAll((nodes) => {
+    window.qaOriginalRecentCards = nodes;
+  });
   for (const width of [320, 390, 768, 900, 1280]) {
     await page.setViewportSize({ width, height: 844 });
+    await page.evaluate(
+      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    );
+    expect(
+      await cards.evaluateAll((nodes) =>
+        nodes.every((node, i) => node === window.qaOriginalRecentCards[i] && node.isConnected)
+      )
+    ).toBe(true);
     const layouts = await cards.evaluateAll((nodes) =>
       nodes.map((card) => {
         const rect = (el) => el.getBoundingClientRect();

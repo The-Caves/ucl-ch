@@ -261,7 +261,7 @@ export function createRegistrationWorkspace({ getClient, onChange, onRegistered 
     });
     emit();
     try {
-      const client = await getClient();
+      const client = await getClient(a);
       if (!current(g, a) || seq !== request) return;
       const rows =
         tab === "find"
@@ -310,7 +310,7 @@ export function createRegistrationWorkspace({ getClient, onChange, onRegistered 
     });
     emit();
     try {
-      const client = await getClient();
+      const client = await getClient(a);
       if (!current(g, a) || seq !== request) return;
       const result = await client.rpc("public_player_directory", { p_search: search });
       if (result.error || !Array.isArray(result.data)) throw Error("Unavailable");
@@ -348,7 +348,7 @@ export function createRegistrationWorkspace({ getClient, onChange, onRegistered 
     s.error = "";
     emit();
     try {
-      const client = await getClient();
+      const client = await getClient(a);
       if (!current(g, a)) return;
       const receipt = await registerAsPlayer(client, {
         eventId: r.event_id,
@@ -405,7 +405,7 @@ export function createRegistrationWorkspace({ getClient, onChange, onRegistered 
     s.message = "";
     emit();
     try {
-      const client = await getClient();
+      const client = await getClient(a);
       if (!current(g, a)) return;
       const receipt = await markRegistrationNoticeRead(client, id);
       if (current(g, a))
@@ -491,6 +491,8 @@ export function createRegistrationWorkspace({ getClient, onChange, onRegistered 
     if (action === "read") return markRead(value);
   }
   function bind(root) {
+    const g = generation,
+      a = actor;
     const focus = (selector) => {
       const node = root.querySelector(selector);
       if (!node) return;
@@ -499,9 +501,10 @@ export function createRegistrationWorkspace({ getClient, onChange, onRegistered 
     };
     root.querySelectorAll("[data-player-reg-action]").forEach((button) =>
       button.addEventListener("click", async () => {
+        if (!current(g, a) || !button.isConnected) return;
         const { playerRegAction: action, value } = button.dataset;
         await act(action, value);
-        if (!actor) return;
+        if (!current(g, a)) return;
         if (action === "confirm")
           focus(s.error ? ".player-reg-message.error" : ".player-reg-message.info");
         else if (action === "tab") focus(".player-reg-tabs button.active");
@@ -516,11 +519,13 @@ export function createRegistrationWorkspace({ getClient, onChange, onRegistered 
     root.querySelectorAll("[data-player-reg-search]").forEach((form) =>
       form.addEventListener("submit", async (e) => {
         e.preventDefault();
+        if (!current(g, a) || !form.isConnected) return;
         const term = String(new FormData(form).get("search") || "")
           .trim()
           .slice(0, 80);
         if (form.dataset.playerRegSearch === "partner") {
           await searchPartners(term);
+          if (!current(g, a)) return;
           focus(
             s.partners.length
               ? '[data-player-reg-action="partner"]'
@@ -528,6 +533,7 @@ export function createRegistrationWorkspace({ getClient, onChange, onRegistered 
           );
         } else if (!s.busy && !s.review) {
           await load({ tab: "find", offset: 0, search: term });
+          if (!current(g, a)) return;
           focus(".player-reg-panel h2");
         }
       })

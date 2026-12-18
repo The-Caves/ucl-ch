@@ -232,3 +232,65 @@ test("back from known stale terms refreshes discovery instead of reopening the o
   assert.equal(w.state().items[0].configuration_token, newToken);
   assert.equal(calls.filter(([n]) => n === "player_register").length, 1);
 });
+
+test("switching accounts during confirmation invalidates the review, selected partner and receipt", async () => {
+  let resolve;
+  const { workspace: w, calls } = harness((name) => {
+    if (name === "player_registration_options") return { data: [option] };
+    if (name === "public_player_directory")
+      return { data: [{ id: partner, display_name: "Partner" }] };
+    if (name === "player_register")
+      return new Promise((r) => {
+        resolve = r;
+      });
+    return { data: [] };
+  });
+  w.sync(actor);
+  await settle();
+  w.act("review", tournamentId);
+  await w.searchPartners("Partner");
+  w.act("partner", partner);
+  const pending = w.act("confirm");
+  await settle();
+  assert.equal(w.state().busy, true);
+  w.sync(partner);
+  assert.equal(w.state().review, null);
+  assert.equal(w.state().partner, null);
+  assert.equal(w.state().busy, false);
+  await settle();
+  resolve({ data: { changed: true, status: "registered", entry_id: entryId } });
+  await pending;
+  assert.equal(w.state().tab, "find");
+  assert.equal(w.state().message, "");
+  await w.act("confirm");
+  assert.equal(calls.filter(([n]) => n === "player_register").length, 1);
+});
+
+test("delayed private history and notices are discarded even after returning to the original account", async () => {
+  for (const [tab, rpcName] of [
+    ["mine", "my_player_registrations"],
+    ["notices", "my_registration_notices"],
+  ]) {
+    let resolve;
+    const { workspace: w } = harness((name) =>
+      name === rpcName
+        ? new Promise((r) => {
+            resolve = r;
+          })
+        : { data: [option] }
+    );
+    w.sync(actor);
+    await settle();
+    const pending = w.act("tab", tab);
+    await settle();
+    w.sync(partner);
+    w.sync(actor);
+    await settle();
+    resolve({
+      data: [{ tournament_name: "Old private record", actor_name: "Old private notice" }],
+    });
+    await pending;
+    assert.equal(w.state().tab, "find");
+    assert.doesNotMatch(renderRegistrationWorkspace(w.state()), /Old private/);
+  }
+});
