@@ -118,7 +118,9 @@ test("published directory, scoped pagination, event hub, match and withdrawal", 
     .toMatchObject({ p_search: "Winter", p_state: "NC", p_status: "live", p_offset: 0 });
   await expect(page.getByRole("heading", { name: "Published Winter Open" })).toBeVisible();
   await page.getByRole("button", { name: "Next", exact: true }).click();
-  await expect(page.getByText("No published events yet.")).toBeVisible();
+  await expect(
+    page.getByText("No events on this page. Return to the previous page.")
+  ).toBeVisible();
   await page.getByRole("button", { name: "Previous", exact: true }).click();
   await page.getByRole("link", { name: "View Event" }).click();
   await expect(page).toHaveURL(new RegExp(eventHash + "$"));

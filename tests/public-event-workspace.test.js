@@ -108,6 +108,8 @@ test("directory submits server-side state/status/name filters, server cursor, an
   assert.equal(venueDay(header.starts_at, header.time_zone), "2026-12-18");
   assert.equal(venueDay(header.starts_at, "UTC"), "2026-12-19");
   const html = renderPublicEventWorkspace(workspace.state());
+  assert.match(html, /aria-label="State"/);
+  assert.match(html, /aria-label="Status"/);
   assert.match(html, /Published &lt;Event&gt;/);
   assert.doesNotMatch(html, /Published <Event>/);
   workspace.page("next");

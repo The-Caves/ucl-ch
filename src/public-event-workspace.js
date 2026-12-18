@@ -366,10 +366,10 @@ function directoryView(s) {
   return (
     '<section class="spectator-directory"><form data-spectator-filters class="spectator-filters"><label class="spectator-query">Search Events<input name="search" type="search" maxlength="80" placeholder="Event, city or venue" value="' +
     esc(f.search) +
-    '"></label><label>State<select name="state">' +
+    '"></label><label>State<select name="state" aria-label="State">' +
     option("", "All States", f.state) +
     STATES.map((x) => option(x, x, f.state)).join("") +
-    '</select></label><label>Status<select name="status">' +
+    '</select></label><label>Status<select name="status" aria-label="Status">' +
     [
       ["", "All Events"],
       ["live", "Live"],
@@ -406,7 +406,9 @@ function directoryView(s) {
           ? empty(
               s.data.items.length
                 ? "No events match the dates on this page. Try another page or reset dates."
-                : "No published events yet."
+                : s.offset > 0
+                  ? "No events on this page. Return to the previous page."
+                  : "No published events yet."
             )
           : "") +
         pageControls(s, 25)
@@ -426,7 +428,7 @@ function childCards(s) {
     esc(e.name) +
     "</h2>" +
     eventMeta(e) +
-    '</header><div class="spectator-section-heading"><h2>Tournaments</h2><label>Format (This Page)<select data-spectator-format>' +
+    '</header><div class="spectator-section-heading"><h2>Tournaments</h2><label>Format (This Page)<select data-spectator-format aria-label="Format (This Page)">' +
     option("", "All Formats", s.format) +
     Object.entries(FORMATS)
       .map(([v, l]) => option(v, l, s.format))
@@ -460,7 +462,9 @@ function childCards(s) {
       ? empty(
           s.data.items.length
             ? "No tournaments match this format on this page."
-            : "No published tournaments yet."
+            : s.offset > 0
+              ? "No tournaments on this page. Return to the previous page."
+              : "No published tournaments yet."
         )
       : "") +
     pageControls(s, 25)
@@ -560,7 +564,7 @@ function tournamentView(s) {
   );
   return (
     tournamentHeading(s) +
-    '<div class="spectator-section-heading"><h2>Scoreboard & Bracket Matches</h2><label>Match Status (This Page)<select data-spectator-match-filter>' +
+    '<div class="spectator-section-heading"><h2>Scoreboard & Bracket Matches</h2><label>Match Status (This Page)<select data-spectator-match-filter aria-label="Match Status (This Page)">' +
     [
       ["", "All Matches"],
       ["live", "On Boards"],
@@ -576,7 +580,9 @@ function tournamentView(s) {
       ? empty(
           s.data.items.length
             ? "No matches with this status on this page."
-            : "No published matches yet."
+            : s.offset > 0
+              ? "No matches on this page. Return to the previous page."
+              : "No published matches yet."
         )
       : "") +
     pageControls(s, 64)
