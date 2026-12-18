@@ -22,7 +22,7 @@ from generate_series(301,304) n join public.events e
  on e.id=case when n=302 then 'f0c24100-0000-4000-8000-000000000202'::uuid else 'f0c24100-0000-4000-8000-000000000201'::uuid end;
 set local role anon;
 insert into doubles_qa values('Private profile remains hidden from public',
-  not exists(select 1 from public.profiles where id='f0c24100-0000-4000-8000-000000000004'));
+  not exists(select 1 from public.public_player_directory('Fixed Doubles Test') where id='f0c24100-0000-4000-8000-000000000004'));
 reset role;
 set local role authenticated;
 set local request.jwt.claim.sub='f0c24100-0000-4000-8000-000000000001';

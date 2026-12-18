@@ -2706,15 +2706,7 @@ async function loadStagingPlayers(search = "") {
   render();
   try {
     const { client } = await getUclAuth();
-    let query = client
-      .from("profiles")
-      .select("id,display_name,city,state")
-      .eq("discoverable", true);
-    if (stagingSearch) {
-      const term = stagingSearch.replace(/[%_\\]/g, "");
-      if (term) query = query.ilike("display_name", "%" + term + "%");
-    }
-    const result = await query.order("display_name").order("id").limit(25);
+    const result = await client.rpc("public_player_directory", { p_search: stagingSearch });
     if (result.error) throw result.error;
     if (seq === stagingRequestSeq) stagingPlayers = result.data || [];
   } catch {

@@ -663,14 +663,21 @@ test("normal spectator directory reads staging instead of simulator", async ({ p
     route.fulfill({
       contentType: "text/javascript",
       body: `
-  const query={select:()=>query,eq:()=>query,ilike:()=>query,order:()=>query,limit:async()=>({data:[{id:"real-id",display_name:"Staging Player",city:"Raleigh",state:"NC"}],error:null})};
-  const client={auth:{onAuthStateChange:()=>({}),getSession:async()=>({data:{session:null}})},from:()=>query};
+  const client={auth:{onAuthStateChange:()=>({}),getSession:async()=>({data:{session:null}})},from:()=>{throw Error("Public directory must not query profiles")},rpc:async(name,args)=>{if(name!=="public_player_directory")return{data:[]};sessionStorage.setItem("directory-search",args.p_search);return {data:[{id:"real-id",display_name:"Staging Player",city:"Private QA City",state:"NC"}]}}};
   export async function getUclAuth(){return {client,accounts:{}}}
   `,
     })
   );
   await page.goto("/");
   await page.locator('[data-action="entryspectate"]').click();
+  await expect(page.getByText("Staging Player", { exact: true })).toBeVisible();
+  await expect(page.locator(".staging-directory .entry-application-item")).toContainText("NC");
+  await expect(page.locator(".staging-directory")).not.toContainText("Private QA City");
+  await page.locator("#uclStagingSearch [name=search]").fill("NC");
+  await page.locator("#uclStagingSearch").getByRole("button", { name: "Search" }).click();
+  await expect
+    .poll(() => page.evaluate(() => sessionStorage.getItem("directory-search")))
+    .toBe("NC");
   await expect(page.getByText("Staging Player", { exact: true })).toBeVisible();
   await expect(page.getByText("Jordan Matthews", { exact: true })).toHaveCount(0);
   await page.locator('[data-action="entrystaging:events"]').click();
@@ -759,6 +766,7 @@ test("director switches into player view, restores route, and reviews applicatio
     const profiles={select:()=>profiles,order:()=>profiles,eq:()=>profiles,ilike:()=>profiles,limit:async()=>({data:[{id:"player-id",display_name:"Real Staging Player",city:"Raleigh",state:"NC"}],error:null})};
     const saved={select:()=>saved,order:()=>saved,eq:()=>saved,limit:async()=>({data:[{kind:"player",target_key:"1"}],error:null})};
     const client={auth:{onAuthStateChange:()=>({}),getSession:async()=>({data:{session:sessionStorage.getItem("qa-signed")?{user:{id:"director"}}:null}})},from:table=>table==="profiles"?profiles:table==="preview_favorites"?saved:query,rpc:async(name,args)=>{
+      if(name==="public_player_directory") return {data:[{id:"player-id",display_name:"Real Staging Player",city:"Private QA City",state:"NC"}]};
       if(name==="player_competition_summary") return {data:[{tournament_name:"Real QA Tournament",event_name:"QA Event",city:"Raleigh",state:"NC",starts_at:"2026-12-17",registration_status:"registered"}]};
       if(name==="get_my_director_roles") return {data:[{role:"national"}]};
       if(name==="get_director_workspace") return {data:{directors:[{role:"state",state_code:"NC",display_name:"QA State Director"}],applications:[application]}};
@@ -805,6 +813,8 @@ test("director switches into player view, restores route, and reviews applicatio
   await expect(page).toHaveURL(/#player\/players$/);
   await page.reload();
   await expect(page.getByText("Real Staging Player", { exact: true })).toBeVisible();
+  await expect(page.locator(".member-player-card")).toContainText("NC");
+  await expect(page.locator(".member-player-card")).not.toContainText("Private QA City");
   await page.locator('input[name="search"]').fill("Staging");
   await page.getByRole("button", { name: "Search", exact: true }).click();
   await expect(page.getByText("Real Staging Player", { exact: true })).toBeVisible();

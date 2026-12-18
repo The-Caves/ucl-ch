@@ -211,3 +211,6 @@ The [consolidated roadmap](DEVELOPMENT_ROADMAP.md) is authoritative for current 
 - [x] 3.8: separate Auth-issued sessions, positive private socket delivery, conflicting concurrent assignment/scoring, duplicate receipts and spectator disconnect/recovery tested over the real staging network. 27 direct network checks and 33 partition-enabled SQL assertions; extended outage/venue testing remains separate.
 - [x] 3.9: measured 64/128-entry workload (572 generated matches, two venues, 18 active boards, 53 rollback-only assertions), optimized bracket/dispatch queries and verified unchanged outputs. Not a concurrent venue soak or nationwide capacity test; see [Staging Reliability and Capacity](STAGING_RELIABILITY_AND_CAPACITY.md).
 - [ ] Owner-led physical pilot (Milestone 6); official rating publication (Milestone 7) remain deferred.
+
+### December 18 stabilization gate
+PR #59 merged. Follow the prioritized S1–S6 stabilization gate in [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md) before player self-registration. Corrective branches are forward-only, independently reviewed, and not automatically merged.

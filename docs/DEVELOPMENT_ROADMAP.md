@@ -1,5 +1,5 @@
 # UCL Cornhole Hub — Consolidated development roadmap
-Updated December 17, 2026. Owner-approved development order and handoff reference. This checklist consolidates the older chronological plans in PROJECT_ROADMAP.md; a checked item means staging implementation, not commercial readiness. Keep this file and PROJECT_ROADMAP.md updated in every feature PR. Deferred items are not blockers for other development.
+Updated December 18, 2026. Owner-approved development order and handoff reference. This checklist consolidates the older chronological plans in PROJECT_ROADMAP.md; a checked item means staging implementation, not commercial readiness. Keep this file and PROJECT_ROADMAP.md updated in every feature PR. Deferred items are not blockers for other development.
 
 ## 1 — Database and authentication
 - [x] Isolated UCL staging database, persistent relational schema, account registration/authentication and profile privacy.
@@ -52,10 +52,23 @@ Updated December 17, 2026. Owner-approved development order and handoff referenc
 - [ ] 4.4 Player self-registration, doubles partner selection and notifications (business policy: one player registers the team; do not require extra opt-in unless subsequently requested).
 - [ ] 4.5 High-density registration/check-in, dedicated seeding/team formation, board management dashboard, device status, full-width pan/zoom brackets and audit/dispute management. Align registration capacity and verified launch sizes; keep actual bracket cap visible.
 - [ ] 4.6 Entry/door fee, refund and payout management; paid markers are not payment processing.
-- [ ] 4.7 Player dashboard/profile, advanced stats and understandable rating history; final public stat depth/city visibility policy not decided. Account email, phone, passwords/auth never exposed.
+- [ ] 4.7 Player dashboard/profile, advanced stats and understandable rating history; final public stat depth policy not decided; player city is private except to the owner and authorized directors/administrators. Account email, phone, passwords/auth never exposed.
 - [ ] 4.8 Operations Center and admin dashboard polish; responsive desktop/tablet/mobile review.
 
-**Milestone 4 first batch:** 4.1–4.3 implemented pending PR review and merge. Original UCL layouts, server-provided totals and existing authorized RPCs; no schema or policy changes. Creation/editing review is in-page, not an autosave or separate publishing wizard. Self-registration and notifications are the next distinct feature; registration policy, official ratings and physical pilot are unchanged.
+**Milestone 4 first batch:** 4.1–4.3 merged in PR #59 after independent review and locked-jurisdiction venue correction. Original UCL layouts, server-provided totals and existing authorized RPCs; no schema or policy changes. Creation/editing review is in-page, not an autosave or separate publishing wizard. Self-registration and notifications are the next distinct feature; registration policy, official ratings and physical pilot are unchanged.
+
+### Stabilization gate — required before 4.4
+
+Owner-approved independent audit follow-up, in priority order. All corrective PRs must build forward from the merged code, remain unmerged until independent review, and record actual database/browser validation. No reversal of completed features.
+
+- [ ] S1 Public player directory and scoped profile access; confirm Auth password protection setting. Restricted directory and database access regression implemented in the S1 review branch. 22/22 actual staging database assertions passed in a rollback-only transaction; persistent migration and matching UI deployment remain gated on review. Discoverability preferences and hidden QA identities are preserved. Independent review corrective change: application detail now uses the same city helper independently of application jurisdiction; expanded role/decision/privacy regressions and effective RPC audit are pending CI and re-review.
+- [ ] S2 Derived operational event status across director counts, event cards, filters and details without changing lifecycle/registration rules for sibling tournaments.
+- [ ] S3 Align registration, entry formation and elimination launch capacities across formats; exercise boundary and concurrent writes.
+- [ ] S4 Ten completed games for both singles and doubles preview eligibility, without changing rating methodology or official publication.
+- [ ] S5 Validate all five independent Auth identities and their role/session isolation, score synchronization and fixture cleanup.
+- [ ] S6 Disposable database migration/RLS/RPC integration CI, distinct from unit, mock browser and simulation checks; retain physical-device and load gates.
+
+Do not resume self-registration until stabilization is validated. The managed Auth leaked-password protection advisory is reviewed separately from SQL; it is a hosted Auth setting and may require an eligible plan. No billing change without owner approval.
 
 ## 5 — Public spectator platform
 - [ ] Nationwide live event directory with search/filters, public event hubs and event-wide scoreboards.

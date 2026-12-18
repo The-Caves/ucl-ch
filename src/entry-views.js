@@ -617,10 +617,10 @@ function renderStagingPlayers({ players = [], search = "", loading = false, erro
   const rows = players
     .map(
       (p) =>
-        `<article class="member-player-card"><div class="member-person">${renderPlayerAvatar({ name: p.display_name })}<div><strong>${escapeHtml(p.display_name)}</strong><p>${escapeHtml([p.city, p.state].filter(Boolean).join(", "))}</p></div></div></article>`
+        `<article class="member-player-card"><div class="member-person">${renderPlayerAvatar({ name: p.display_name })}<div><strong>${escapeHtml(p.display_name)}</strong><p>${escapeHtml(p.state || "State not provided")}</p></div></div></article>`
     )
     .join("");
-  return `<section class="panel member-panel"><h2>Search Players</h2><form id="uclStagingSearch" class="member-search"><label>Player Name<input class="field" name="search" maxlength="80" value="${escapeHtml(search)}" placeholder="Player Name"></label><button class="public-link primary" type="submit">Search</button></form></section><section class="panel member-panel"><h2>Players</h2>${loading ? '<p role="status">Loading players…</p>' : error ? `<p role="alert">${escapeHtml(error)}</p>` : rows || '<p class="hub-empty">No discoverable players found.</p>'}${players.length === 25 ? '<p class="hub-empty">Showing 25 results. Search to narrow your results.</p>' : ""}</section>`;
+  return `<section class="panel member-panel"><h2>Search Players</h2><form id="uclStagingSearch" class="member-search"><label>Player Name or State<input class="field" name="search" maxlength="80" value="${escapeHtml(search)}" placeholder="Name or State"></label><button class="public-link primary" type="submit">Search</button></form></section><section class="panel member-panel"><h2>Players</h2>${loading ? '<p role="status">Loading players…</p>' : error ? `<p role="alert">${escapeHtml(error)}</p>` : rows || '<p class="hub-empty">No discoverable players found.</p>'}${players.length === 25 ? '<p class="hub-empty">Showing 25 results. Search to narrow your results.</p>' : ""}</section>`;
 }
 export function directorApplicationView(message = "", roles = []) {
   const rolesLabel = roles.length
@@ -1204,7 +1204,7 @@ export function stagingDirectoryView({
         '<article class="entry-application-item"><div><strong>' +
         escapeHtml(p.display_name) +
         "</strong><small>" +
-        escapeHtml([p.city, p.state].filter(Boolean).join(", ")) +
+        escapeHtml(p.state || "State not provided") +
         "</small></div></article>"
     )
     .join("");
@@ -1220,9 +1220,9 @@ export function stagingDirectoryView({
     '<section class="panel entry-account-panel admin-list">' +
     (tab === "events"
       ? '<h2>Events</h2><p class="entry-empty">No published events yet. Private event drafts are not visible to spectators.</p>'
-      : '<h2>Players</h2><form class="entry-form" id="uclStagingSearch"><label>Player Name<input maxlength="80" name="search" value="' +
+      : '<h2>Players</h2><form class="entry-form" id="uclStagingSearch"><label>Player Name or State<input maxlength="80" name="search" value="' +
         escapeHtml(search) +
-        '" placeholder="Search By Name"></label><button class="entry-button primary" type="submit">Search</button></form>' +
+        '" placeholder="Name or State"></label><button class="entry-button primary" type="submit">Search</button></form>' +
         (loading
           ? '<p role="status">Loading players…</p>'
           : error
