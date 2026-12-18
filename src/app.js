@@ -4393,6 +4393,9 @@ function placeNavigation() {
 }
 mobileNavMedia.addEventListener?.("change", () => {
   closeDrawer();
+  // Director/admin navigation is CSS-responsive. Re-rendering this workspace on a
+  // breakpoint change would discard unsaved form values (including during screenshots).
+  if (entryMode === "account" && !settingsOrigin && (directorMode() || isPlatformAdmin())) return;
   render();
 });
 $("#drawerClose").addEventListener("click", () => closeDrawer(true));

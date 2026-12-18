@@ -2525,6 +2525,11 @@ body.entry-screen.entry-player > .entry-settings-trigger {
   border-radius: 8px;
   color: var(--admin-muted);
   font-size: 13px;
+  text-decoration: none;
+}
+.director-hub-total:is(:hover, :focus-visible) {
+  outline: 1px solid var(--director-upcoming);
+  color: var(--admin-ink);
 }
 .director-hub-total strong {
   color: var(--admin-ink);
@@ -2768,10 +2773,14 @@ body.entry-screen.entry-player > .entry-settings-trigger {
   border-radius: 8px;
   padding: 12px;
 }
-@media (min-width: 850px) and (min-height: 950px) {
+@media (min-width: 951px) and (min-height: 650px) {
   .director-setup-summary {
     position: sticky;
     top: 12px;
+  }
+  .director-summary-card {
+    max-height: calc(100dvh - 24px);
+    overflow-y: auto;
   }
 }
 @media (max-width: 950px) {
@@ -2827,4 +2836,20 @@ body.entry-screen.entry-player > .entry-settings-trigger {
   border-left: 3px solid var(--director-upcoming);
   border-radius: 6px;
   background: var(--admin-soft);
+}
+
+.director-surface .comp-hero:has(+ .director-status-metrics),
+.director-surface .comp-hero:has(+ .comp-page-form .director-setup-layout) {
+  padding: 20px 16px;
+  margin: 10px 0 16px;
+}
+.director-surface .comp-hero:has(+ .director-status-metrics) h1,
+.director-surface .comp-hero:has(+ .comp-page-form .director-setup-layout) h1 {
+  font-size: clamp(23px, 2.6vw, 32px);
+}
+.director-surface .comp-hero:has(+ .director-status-metrics) .competition-actions {
+  margin-top: 12px;
+}
+.comp-filter.portfolio-search input::placeholder {
+  font-weight: 400;
 }

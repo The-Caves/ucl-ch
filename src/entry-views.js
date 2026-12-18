@@ -930,7 +930,7 @@ export function directorWorkspaceView({
     );
   else
     content = `<div class="director-hub">
-      <section class="director-hub-actions"><div><h2>Competition Operations</h2><p>${escapeHtml(scope)} · ${escapeHtml(counts.events ?? "—")} Events in Scope</p></div><div class="director-hub-buttons"><a class="entry-button secondary comp-link" href="#director/competition" data-action="entrydirectorpage:competition">Manage Events</a>${draftWorkspace?.organizations?.length && draftWorkspace?.stateCodes?.length ? '<a class="entry-button primary comp-link" href="#director/competition/new" data-action="entrycompetition:/new">+ Create Event</a>' : ""}</div></section>
+      <section class="director-hub-actions"><div><h2>Competition Operations</h2><p>${escapeHtml(scope)} · ${escapeHtml(counts.events ?? "—")} ${counts.events === 1 ? "Event" : "Events"} in Scope</p></div><div class="director-hub-buttons"><a class="entry-button secondary comp-link" href="#director/competition" data-action="entrydirectorpage:competition">Manage Events</a>${draftWorkspace?.organizations?.length && draftWorkspace?.stateCodes?.length ? '<a class="entry-button primary comp-link" href="#director/competition/new" data-action="entrycompetition:/new">+ Create Event</a>' : ""}</div></section>
       ${eventStatusMetrics(counts)}
       <div class="director-hub-grid">
         <section class="admin-data-panel panel director-hub-events"><h2>Competition Activity</h2><div class="director-portfolio-list">${
@@ -940,8 +940,8 @@ export function directorWorkspaceView({
             .join("") || empty("No events in your scope yet. Create an event draft to get started.")
         }</div>${link("View All Events", "competition")}</section>
         <div class="director-hub-side">
-          ${canReview ? panel("Your Approval Queue", `<div class="director-hub-total"><strong>${escapeHtml(counts.pending ?? "—")}</strong><span>Pending Applications</span></div>` + (approvals.slice(0, 2).map(approvalRecord).join("") || empty("No pending applications in your approval scope.")) + link("View All Approvals", "approvals")) : ""}
-          ${panel("Director Network", `<div class="director-hub-total"><strong>${escapeHtml(counts.directors ?? "—")}</strong><span>Directors in Scope</span></div>` + (directors.slice(0, 2).map(directorRecord).join("") || empty("No active director appointments in your scope.")) + link("Open Director Directory", "directory"))}
+          ${canReview ? panel("Your Approval Queue", `<a class="director-hub-total" href="#director/approvals" data-action="entrydirectorpage:approvals"><strong>${escapeHtml(counts.pending ?? "—")}</strong><span>Pending Approvals</span></a>` + (approvals.slice(0, 2).map(approvalRecord).join("") || empty("No pending applications in your approval scope.")) + link("View All Approvals", "approvals")) : ""}
+          ${panel("Director Network", `<a class="director-hub-total" href="#director/directory" data-action="entrydirectorpage:directory"><strong>${escapeHtml(counts.directors ?? "—")}</strong><span>Directors in Scope</span></a>` + (directors.slice(0, 2).map(directorRecord).join("") || empty("No active director appointments in your scope.")) + link("Open Director Directory", "directory"))}
         </div>
       </div>
     </div>`;

@@ -1173,7 +1173,24 @@ test("director creates a private event, configures a tournament and restores its
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
     true
   );
+  // Director layouts are CSS-responsive; resizing must never discard unsaved configuration.
+  const originalViewport = page.viewportSize();
+  await page.setViewportSize({
+    width: originalViewport.width > 780 ? 700 : 1050,
+    height: originalViewport.height,
+  });
+  await page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+  );
+  await expect(form.locator("[name=name]")).toHaveValue("Friday QA Competition");
+  await expect(form.locator("[name=venue]")).toHaveValue("QA Hall");
+  await page.setViewportSize(originalViewport);
+  await page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+  );
+  await expect(form.locator("[name=starts_local]")).toHaveValue("2027-01-15T18:00");
   await snap(page, info, "event-creation-review");
+  await expect(form.locator("[name=name]")).toHaveValue("Friday QA Competition");
   await form.getByRole("button", { name: "Save Event Draft" }).click();
   await expect(page.getByRole("heading", { name: "Friday QA Competition" })).toBeVisible();
   await expect(page).toHaveURL(/#director\/competition\/[0-9a-f-]{36}$/);
