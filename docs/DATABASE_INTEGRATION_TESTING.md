@@ -8,4 +8,6 @@ This job is a separate development gate, not a substitute for the live staging n
 - The runner has a fixed loopback URL, explicit opt-in, fresh-database marker and no staging project credentials. The workflow destroys the local stack even when SQL or migration validation fails. Do not run committed race fixtures against a hosted database.
 - PR jobs use no hosted secrets. A green disposable database job verifies migration replay and database authorization/constraints with synthetic roles, not real Auth-issued tokens, browser Realtime synchronization, physical tablet capability or production load; the S5 network test and later readiness gates cover those separately.
 
-The initial workflow result must be observed before claiming this gate is validated. Existing PR checks remain independent.
+## Initial CI evidence — December 18, 2026
+
+[Run 50237531157](https://github.com/The-Caves/ucl-ch/actions/runs/50237531157) passed on commit `4622208d1b928f592e99b34e67ae5939c10d03f4`. All steps succeeded: fresh PostgreSQL 17 startup, full migration replay, database regression and four independent last-slot race scenarios, and stack cleanup. This is a disposable-stack result; it does not prove the stabilization migrations are deployed to UCL staging. The final main-targeted PR revision must pass CI after dependency review. Existing PR checks remain independent.

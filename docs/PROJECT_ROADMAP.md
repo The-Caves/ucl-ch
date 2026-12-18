@@ -213,4 +213,4 @@ The [consolidated roadmap](DEVELOPMENT_ROADMAP.md) is authoritative for current 
 - [ ] Owner-led physical pilot (Milestone 6); official rating publication (Milestone 7) remain deferred.
 
 ### December 18 stabilization gate
-PR #59 merged. Follow the prioritized S1–S6 stabilization gate in [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md) before player self-registration. Corrective branches are forward-only, independently reviewed, and not automatically merged.
+PR #59 merged. Follow the prioritized S1–S6 stabilization gate in [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md) before player self-registration. Corrective branches are forward-only, independently reviewed, and not automatically merged. PRs #60–#65 contain the six corresponding changes. The initial [S6 disposable database integration run](https://github.com/The-Caves/ucl-ch/actions/runs/50237531157) passed: full migration replay, database regression, four independent-connection registration races, and cleanup on commit `4622208`. Review each dependency in order, verify the main-targeted diffs and rerun applicable CI before merging; persistent staging rollout remains separately gated.
