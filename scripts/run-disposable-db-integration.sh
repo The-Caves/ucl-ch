@@ -54,11 +54,23 @@ wait_for_database() {
 }
 race() {
   local label="$1" idx="$2" count="$3" candidate_a="$4" candidate_b="$5" partner_a="${6:-}" partner_b="${7:-}"
-  local tid a b rc_a=0 rc_b=0 actual table_name expected_error app_a app_b gate pid_a pid_b
+  local tid a b rc_a=0 rc_b=0 actual table_name expected_error app_a app_b gate pid_a pid_b actor_a actor_b statement_a statement_b
   tid="$(tournament_id "$idx")"
   a="$(player_id "$candidate_a")"; b="$(player_id "$candidate_b")"
   [[ -z "$partner_a" ]] || partner_a="$(player_id "$partner_a")"
   [[ -z "$partner_b" ]] || partner_b="$(player_id "$partner_b")"
+  actor_a="$(player_id 1)"; actor_b="$(player_id 2)"
+  statement_a="$(registration_statement "$tid" "$a" "$partner_a")"
+  statement_b="$(registration_statement "$tid" "$b" "$partner_b")"
+  # New player commands share the same parent-first lock with director writes.
+  if [[ "$idx" == 7 || "$idx" == 8 ]]; then
+    actor_b="$b"
+    statement_b="select public.player_register('$event','$tid');"
+  fi
+  if [[ "$idx" == 8 ]]; then
+    actor_a="$a"
+    statement_a="select public.player_register('$event','$tid');"
+  fi
   app_a="ucl_capacity_a_$idx"; app_b="ucl_capacity_b_$idx"
   : >"$scratch/a.log"; : >"$scratch/b.log"
   # Keep connection A open on its private FIFO. It commits only when the
@@ -68,8 +80,8 @@ race() {
   PGAPPNAME="$app_a" timeout 60s psql -X -v ON_ERROR_STOP=1 -v VERBOSITY=verbose "$db" \
     <"$scratch/gate-$idx" >"$scratch/a.log" 2>&1 &
   pid_a=$!
-  printf '%s\n' "begin;" "set local role authenticated;" "set local request.jwt.claim.sub='$(player_id 1)';" \
-    "$(registration_statement "$tid" "$a" "$partner_a")" "select 'ucl_race_a_ready';" >&"$gate"
+  printf '%s\n' "begin;" "set local role authenticated;" "set local request.jwt.claim.sub='$actor_a';" \
+    "$statement_a" "select 'ucl_race_a_ready';" >&"$gate"
   if ! wait_for_database 'A completed the registration and is holding an open transaction' \
     "select exists(select 1 from pg_stat_activity where application_name='$app_a' and state='idle in transaction' and xact_start is not null and query like '%ucl_race_a_ready%')"; then
     printf '%s\n' 'rollback;' '\q' >&"$gate" || true
@@ -82,13 +94,13 @@ race() {
   PGAPPNAME="$app_b" timeout 60s psql -X -v ON_ERROR_STOP=1 -v VERBOSITY=verbose "$db" >"$scratch/b.log" 2>&1 <<SQL &
 begin;
 set local role authenticated;
-set local request.jwt.claim.sub='$(player_id 2)';
-$(registration_statement "$tid" "$b" "$partner_b")
+set local request.jwt.claim.sub='$actor_b';
+$statement_b
 commit;
 SQL
   pid_b=$!
   if ! wait_for_database 'B is actively waiting on a lock held by A' \
-    "select exists(select 1 from pg_stat_activity a cross join pg_stat_activity b where a.application_name='$app_a' and b.application_name='$app_b' and a.pid<>b.pid and a.state='idle in transaction' and a.xact_start is not null and b.xact_start is not null and b.state='active' and b.wait_event_type='Lock' and b.query like '%competition%registration_write%' and a.pid=any(pg_blocking_pids(b.pid)))"; then
+    "select exists(select 1 from pg_stat_activity a cross join pg_stat_activity b where a.application_name='$app_a' and b.application_name='$app_b' and a.pid<>b.pid and a.state='idle in transaction' and a.xact_start is not null and b.xact_start is not null and b.state='active' and b.wait_event_type='Lock' and (b.query like '%competition%registration_write%' or b.query like '%player_register%') and a.pid=any(pg_blocking_pids(b.pid)))"; then
     printf '%s\n' 'rollback;' '\q' >&"$gate" || true
     exec {gate}>&-
     kill "$pid_a" "$pid_b" 2>/dev/null || true
@@ -124,4 +136,6 @@ race 'Implicit singles cap' 3 128 130 131
 race 'Implicit fixed-doubles cap' 4 128 257 259 258 260
 race 'Implicit blind-draw player cap' 5 256 258 259
 race 'Explicit smaller singles cap' 6 2 4 5
-echo 'PASS: all four independent-connection registration races'
+race 'Director and player share final slot' 7 2 4 5
+race 'Two players share final slot' 8 2 4 5
+echo 'PASS: all six independent-connection registration races'

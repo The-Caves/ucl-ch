@@ -25,7 +25,7 @@ set local request.jwt.claim.sub='f0c46000-0000-4000-8000-000000000001';
 do $$
 declare e uuid:='f0c46000-0000-4001-8000-000000000002'; t uuid; n int; a uuid; b uuid; fmt text; capacity int; explicit_capacity int; fields jsonb; idx int;
 begin
- for idx,fmt,capacity,explicit_capacity in values(3,'singles',128,null::int),(4,'fixed_doubles',128,null),(5,'blind_draw_doubles',256,null),(6,'singles',2,2)
+ for idx,fmt,capacity,explicit_capacity in values(3,'singles',128,null::int),(4,'fixed_doubles',128,null),(5,'blind_draw_doubles',256,null),(6,'singles',2,2),(7,'singles',2,2),(8,'singles',2,2)
  loop
   t:=('f0c46000-0000-4001-8000-'||lpad(idx::text,12,'0'))::uuid;
   fields:=jsonb_build_object('name','Race Fixture '||idx,'format',fmt,'elimination','double','entry_capacity',explicit_capacity);
@@ -40,6 +40,7 @@ begin
     perform public.competition_registration_write(e,t,'register',a);
    end if;
   end loop;
+  if idx in (7,8) then perform public.set_player_registration(e,t,1,true); end if;
  end loop;
 end $$;
 commit;
