@@ -8,6 +8,7 @@ import { BRAND } from "./brand.js";
 import { CSR_LABEL, OPPR_LABEL } from "./metric-labels.js";
 import { renderPlayerAvatar } from "./favorites.js";
 import { formatLeagueDate } from "./public-discovery-utils.js";
+import { renderRegistrationWorkspace } from "./player-registration-workspace.js";
 // UCL entry and authenticated workspace UI. All data interpolated into HTML is escaped.
 // Browser-local tournament data is a separate preview; no official scores or roles are implied.
 const escapeHtml = (value) =>
@@ -380,6 +381,7 @@ export function accountView({
   directorDirectory = null,
   playerMode = false,
   playerCompetition = null,
+  registrationWorkspace = undefined,
   playerStagingStats = null,
   playerRatingCandidate = null,
   playerPage = "home",
@@ -425,6 +427,7 @@ export function accountView({
     applications,
     message,
     playerCompetition,
+    registrationWorkspace,
     playerStagingStats,
     playerRatingCandidate,
     page: playerPage,
@@ -489,6 +492,7 @@ export function playerWorkspaceView({
   applications = [],
   message = "",
   playerCompetition = null,
+  registrationWorkspace = undefined,
   playerStagingStats = null,
   playerRatingCandidate = null,
   page = "home",
@@ -510,7 +514,7 @@ export function playerWorkspaceView({
     items
       .map(
         (r) =>
-          `<article class="member-registration"><div><h3>${escapeHtml(r.tournament_name)}</h3><p>${escapeHtml(r.event_name)} · ${escapeHtml([r.city, r.state].filter(Boolean).join(", "))}</p><p>${escapeHtml(formatLeagueDate(String(r.starts_at || "").slice(0, 10)))}</p></div><span class="member-status">${escapeHtml(String(r.registration_status || "").replaceAll("_", " "))}</span></article>`
+          `<article class="member-registration"><div><h3>${escapeHtml(r.tournament_name)}</h3><p>${escapeHtml(r.event_name)}${r.partner_name ? " · Partner: " + escapeHtml(r.partner_name) : ""}</p><p>${escapeHtml(formatLeagueDate(String(r.starts_at || "").slice(0, 10)))}</p></div><span class="member-status">${escapeHtml(String(r.registration_status || "").replaceAll("_", " "))}</span></article>`
       )
       .join("");
   const myEvents = (items) =>
@@ -536,13 +540,7 @@ export function playerWorkspaceView({
   if (page === "players") {
     body = heading("Find Players") + renderStagingPlayers(directory);
   } else if (page === "events") {
-    body =
-      heading("Tournaments") +
-      panel("My Tournaments", myEvents(rows)) +
-      panel(
-        "Find Tournaments",
-        empty("Published event discovery and registration are not connected yet.")
-      );
+    body = heading("Tournaments") + renderRegistrationWorkspace(registrationWorkspace);
   } else if (page === "stats") {
     body =
       heading("My Statistics", name) +
@@ -581,7 +579,7 @@ export function playerWorkspaceView({
         "Profile Visibility",
         empty(
           profile?.discoverable
-            ? "Your name, city and state are visible in the player directory."
+            ? "Your name and state are visible in the public player directory. City visibility is restricted to authorized directors."
             : "Your profile is hidden from public player search."
         ) +
           `<div class="member-panel-actions">${action(profile?.discoverable ? "Hide My Public Profile" : "Show My Public Profile", "entrydiscoverability", "secondary")}</div>`

@@ -36,6 +36,9 @@ import {
   playerHeaderNav,
 } from "./entry-views.js";
 import { getUclAuth } from "./ucl-auth-client.js";
+import { createRegistrationWorkspace } from "./player-registration-workspace.js";
+import { createAuthIdentityBoundary, changedIdentityError } from "./auth-identity.js";
+import { loadMyPlayerRegistrations, setPlayerRegistration } from "./player-registration-service.js";
 import {
   spectatorHome,
   spectatorEvents,
@@ -2387,6 +2390,16 @@ let realAccount = null,
   stagingError = "",
   stagingRequestSeq = 0,
   accountLoadSeq = 0;
+const authIdentity = createAuthIdentityBoundary(reconcileAccountIdentity);
+let scopedAccount = null;
+async function accountConnection(actor, scope = authIdentity.capture(actor)) {
+  if (!authIdentity.current(scope) || scope.actor !== actor) throw changedIdentityError();
+  const auth = await getUclAuth();
+  if (!authIdentity.current(scope)) throw changedIdentityError();
+  if (scopedAccount?.scope !== scope)
+    scopedAccount = { scope, ...auth.bindIdentity(authIdentity, scope) };
+  return scopedAccount;
+}
 const isPublicView = () => entryMode === "browse";
 const publicActionAllowed = (action, value) =>
   PUBLIC_ACTIONS.has(action) &&
@@ -2417,6 +2430,22 @@ const memberWorkspace = () =>
   !isPlatformAdmin() &&
   !directorMode() &&
   !directorAwaitingAccess();
+const registrationWorkspace = createRegistrationWorkspace({
+  getClient: async (actor) => (await accountConnection(actor)).client,
+  onChange: () => render(),
+  onRegistered: async (client, actor) => {
+    const scope = authIdentity.capture(actor);
+    try {
+      const rows = await loadMyPlayerRegistrations(client);
+      if (authIdentity.current(scope) && realAccount?.user?.id === actor) {
+        playerCompetition = rows;
+        if (memberWorkspace() && playerRoute() === "home") render();
+      }
+    } catch {
+      if (authIdentity.current(scope) && realAccount?.user?.id === actor) playerCompetition = null;
+    }
+  },
+});
 const memberPreview = () => isPublicView() && browserAudience === "member" && Boolean(realAccount);
 const memberNavigation = () => isPublicView() || memberWorkspace();
 
@@ -2516,7 +2545,7 @@ function updateDirectorLiveSubscription() {
     })
     .catch(() => {});
 }
-async function loadDirectorOperations(client) {
+async function loadDirectorOperations() {
   if (!directorMode()) return;
   const seq = ++directorRequestSeq,
     actor = realAccount?.user?.id,
@@ -2529,7 +2558,8 @@ async function loadDirectorOperations(client) {
   directorOperations = { loading: true };
   if (entryMode === "account") render();
   try {
-    const connection = client || (await getUclAuth()).client;
+    const connection = (await accountConnection(actor)).client;
+    if (seq !== directorRequestSeq) return;
     const competition = parseCompetitionRoute(route);
     const eventId = competition?.eventId;
     if (liveInvite && (liveInvite.actor !== actor || liveInvite.route !== route)) liveInvite = null;
@@ -2750,7 +2780,8 @@ async function resendEntryConfirmation() {
 async function toggleProfileDiscovery() {
   if (!realAccount || entryBusy || directorAwaitingAccess() || isPlatformAdmin()) return;
   const discoverable = !realAccount.profile?.discoverable;
-  if (discoverable && !window.confirm("Show your name, city and state to spectators?")) return;
+  if (discoverable && !window.confirm("Show your name and state in the public player directory?"))
+    return;
   entryBusy = true;
   try {
     const { accounts } = await getUclAuth();
@@ -2774,27 +2805,79 @@ function showEntry(mode, message = "") {
   entryMessage = message;
   render();
 }
-async function refreshRealAccount({ autoRestore = false } = {}) {
-  const seq = ++accountLoadSeq;
-  const { client, accounts: service } = await getUclAuth();
-  const result = await service.loadMyAccount();
-  if (seq !== accountLoadSeq) return;
-  if (!result) {
-    realAccount = null;
-    qaProvision = null;
-    clearAccountFavorites();
-    realDirectorRoles = [];
-    directorOperations = null;
-    playerCompetition = null;
-    playerStagingStats = null;
-    playerRatingCandidate = null;
-    ++directorRequestSeq;
-    realApplications = [];
-    realDraftWorkspace = null;
-    realAdminOverview = null;
+function reconcileAccountIdentity(next, previous) {
+  ++accountLoadSeq;
+  ++directorRequestSeq;
+  ++stagingRequestSeq;
+  scopedAccount = null;
+  registrationWorkspace.sync(null);
+  realAccount = null;
+  qaProvision = null;
+  clearAccountFavorites();
+  realDirectorRoles = [];
+  realApplications = [];
+  realDraftWorkspace = null;
+  realDirectorDirectory = null;
+  realAdminOverview = null;
+  directorOperations = null;
+  teamRegistrationDraft = null;
+  liveInvite = null;
+  playerCompetition = null;
+  playerStagingStats = null;
+  playerRatingCandidate = null;
+  stagingPlayers = [];
+  stagingLoading = false;
+  stagingError = "";
+  resetDirectorFilters();
+  if (previous.actor) {
+    pendingFavorite = null;
+    pendingConfirmationEmail = "";
+    entryDirectorIntent = false;
+    entryBusy = false;
+    settingsOrigin = null;
+    browserAudience = "spectator";
+    $("#uclDirectorReview")?.remove();
+  }
+  if (!next.actor) {
+    if (hasAccountRoute()) history.replaceState(null, "", location.pathname + location.search);
+    if (["account", "apply", "pending", "restoring"].includes(entryMode)) showEntry("landing");
+    else render();
+    return;
+  }
+  // Never await an Auth SDK API inside onAuthStateChange: it holds the session lock.
+  // Invalidate and remove old UI now; obtain server-derived roles on the next task.
+  if (entryMode === "updatepassword" || entryMode === "demo") return;
+  if (entryMode !== "browse" || previous.actor) showEntry("restoring");
+  else render();
+  const seq = accountLoadSeq;
+  setTimeout(() => {
+    if (seq !== accountLoadSeq || !authIdentity.current(next) || entryMode === "updatepassword")
+      return;
+    void refreshRealAccount({ autoRestore: true, scope: next }).catch(() => {
+      if (authIdentity.current(next) && entryMode === "restoring")
+        showEntry("login", "Unable to restore your session. Please sign in again.");
+    });
+  }, 0);
+}
+async function refreshRealAccount({ autoRestore = false, scope = null } = {}) {
+  if (!scope) {
+    const before = authIdentity.snapshot();
+    const { client } = await getUclAuth();
+    const { data, error } = await client.auth.getSession();
+    if (before !== authIdentity.snapshot()) return;
+    if (error) throw error;
+    authIdentity.observe(data?.session);
+    scope = authIdentity.snapshot();
+  }
+  if (!authIdentity.current(scope)) {
     if (!autoRestore || entryMode === "restoring") showEntry("login", "Please sign in.");
     return;
   }
+  const seq = ++accountLoadSeq;
+  const { client, loadMyAccount } = await accountConnection(scope.actor, scope);
+  const result = await loadMyAccount();
+  if (seq !== accountLoadSeq || !authIdentity.current(scope)) return;
+  if (!result || result.user.id !== scope.actor) throw changedIdentityError();
   if (realAccount?.user?.id !== result.user.id || !result.access?.platform_admin)
     qaProvision = null;
   realAccount = result;
@@ -2855,7 +2938,9 @@ async function refreshRealAccount({ autoRestore = false } = {}) {
   if (!isPlatformAdmin() && !directorAwaitingAccess()) {
     try {
       const [response, stats, rating] = await Promise.all([
-        client.rpc("player_competition_summary"),
+        loadMyPlayerRegistrations(client)
+          .then((data) => ({ data }))
+          .catch(() => ({ error: true })),
         client.rpc("my_staging_competition_stats"),
         client.rpc("my_rating_candidate_history"),
       ]);
@@ -2975,6 +3060,7 @@ async function submitEntryUpdatePassword(e) {
     const result = await client.auth.updateUser({ password });
     if (result.error) throw result.error;
     await accounts.signOut();
+    authIdentity.observe(null);
     ++accountLoadSeq;
     realAccount = null;
     realDirectorRoles = [];
@@ -3867,12 +3953,65 @@ document.addEventListener("visibilitychange", () => {
   if (!document.hidden) directorLiveRefresh.request();
 });
 // Roster writes use only the authenticated server transaction; never cache a speculative entry.
-async function submitRegistration(e) {
+// A director opts in per tournament; the server validates the reviewed manager
+// revision and scope. Never automatically retry a stale setting change.
+async function submitPlayerRegistrationSetting(e, scope) {
   e.preventDefault();
   if (entryBusy || entryMode !== "account" || !directorMode() || !realAccount) return;
   const form = e.currentTarget,
     actor = realAccount.user.id,
     route = location.hash;
+  if (!form.isConnected || !authIdentity.current(scope) || scope.actor !== actor) return;
+  const { event: eventId, tournament: tournamentId, revision, enabled } = form.dataset;
+  const button = form.querySelector('button[type="submit"]'),
+    status = form.querySelector('[role="status"]');
+  const current = () =>
+    authIdentity.current(scope) &&
+    realAccount?.user?.id === actor &&
+    location.hash === route &&
+    entryMode === "account" &&
+    directorMode();
+  entryBusy = true;
+  button.disabled = true;
+  status.textContent = "Saving registration access…";
+  let requireRefresh = false;
+  try {
+    const { client } = await accountConnection(actor, scope);
+    if (!current()) return;
+    await setPlayerRegistration(client, {
+      eventId,
+      tournamentId,
+      revision: Number(revision),
+      enabled: enabled === "true",
+    });
+    if (!current()) return;
+    entryMessage =
+      enabled === "true"
+        ? "Player self-registration enabled. Eligible players can find the tournament during its registration window."
+        : "Player self-registration disabled. Existing registrations remain unchanged.";
+    await loadDirectorOperations(client);
+  } catch (error) {
+    requireRefresh = true;
+    if (current() && form.isConnected)
+      status.textContent =
+        error?.code === "40001"
+          ? "Tournament settings changed. Refresh and review before trying again."
+          : "Unable to confirm the registration setting. Refresh the tournament to verify current access.";
+  } finally {
+    if (authIdentity.current(scope)) {
+      entryBusy = false;
+      if (button.isConnected) button.disabled = requireRefresh;
+    }
+  }
+}
+
+async function submitRegistration(e, scope) {
+  e.preventDefault();
+  if (entryBusy || entryMode !== "account" || !directorMode() || !realAccount) return;
+  const form = e.currentTarget,
+    actor = realAccount.user.id,
+    route = location.hash;
+  if (!form.isConnected || !authIdentity.current(scope) || scope.actor !== actor) return;
   const {
     registrationCommand: command,
     event: eventId,
@@ -3899,7 +4038,7 @@ async function submitRegistration(e) {
   button.disabled = true;
   status.textContent = "Saving…";
   try {
-    const { client } = await getUclAuth();
+    const { client } = await accountConnection(actor, scope);
     const result = await client.rpc(
       isTeam ? "competition_team_registration_write" : "competition_registration_write",
       {
@@ -3913,7 +4052,12 @@ async function submitRegistration(e) {
     );
     if (result.error || !result.data?.status)
       throw new Error(result.error?.message || "Unable to save registration.");
-    if (realAccount?.user.id !== actor || location.hash !== route || entryMode !== "account")
+    if (
+      !authIdentity.current(scope) ||
+      realAccount?.user.id !== actor ||
+      location.hash !== route ||
+      entryMode !== "account"
+    )
       return;
     const subject = isTeam ? "Team" : "Player";
     const message =
@@ -3930,11 +4074,18 @@ async function submitRegistration(e) {
     else void loadDirectorOperations(client);
     entryMessage = message;
   } catch (error) {
-    if (realAccount?.user.id === actor && location.hash === route && form.isConnected)
+    if (
+      authIdentity.current(scope) &&
+      realAccount?.user.id === actor &&
+      location.hash === route &&
+      form.isConnected
+    )
       status.textContent = error.message || "Unable to save registration.";
   } finally {
-    entryBusy = false;
-    button.disabled = false;
+    if (authIdentity.current(scope)) {
+      entryBusy = false;
+      if (button.isConnected) button.disabled = false;
+    }
   }
 }
 
@@ -4085,6 +4236,7 @@ async function signOutReal() {
   try {
     const { accounts } = await getUclAuth();
     await accounts.signOut();
+    authIdentity.observe(null);
   } catch (error) {
     showEntry("account", error?.message || "Sign-out failed.");
     return;
@@ -4425,6 +4577,24 @@ mobileNavMedia.addEventListener?.("change", () => {
   // Director/admin navigation is CSS-responsive. Re-rendering this workspace on a
   // breakpoint change would discard unsaved form values (including during screenshots).
   if (entryMode === "account" && !settingsOrigin && (directorMode() || isPlatformAdmin())) return;
+  // Public content is CSS-responsive. Only the nav markup and its parent
+  // change at this breakpoint; replacing the profile DOM races layout reads
+  // and discards focus, chart selections and scroll state.
+  if (!settingsOrigin && isPublicView()) {
+    placeNavigation();
+    $("#nav").innerHTML = publicHeaderNav(page, {
+      mobile: mobileNavMedia.matches,
+      member: Boolean(favoriteOwner()),
+      memberHome: memberPreview(),
+    });
+    return;
+  }
+  // Player registration controls also retain unsaved search text and the
+  // current review while the navigation moves between desktop and mobile.
+  if (!settingsOrigin && memberWorkspace() && playerRoute() === "events") {
+    placeNavigation();
+    return;
+  }
   render();
 });
 $("#drawerClose").addEventListener("click", () => closeDrawer(true));
@@ -4646,6 +4816,9 @@ function bindStatCharts() {
   }
 }
 function render() {
+  registrationWorkspace.sync(
+    !settingsOrigin && memberWorkspace() && playerRoute() === "events" ? realAccount.user.id : null
+  );
   updateDirectorLiveSubscription();
   queueMicrotask(showDirectorLiveStatus);
   if (entryMode !== "account" || !(directorMode() || isPlatformAdmin()))
@@ -4749,6 +4922,7 @@ function render() {
             operations: directorOperations,
             directorFilters,
             playerCompetition,
+            registrationWorkspace: registrationWorkspace.state(),
             playerStagingStats,
             playerRatingCandidate,
             playerPage: playerRoute(),
@@ -4809,6 +4983,14 @@ function render() {
                 ? '<section class="entry-workspace" role="status"><h1>Restoring Your Session</h1><p>Please wait…</p></section>'
                 : entryView(entryMode, entryMessage, entryDirectorIntent);
     bindPasswordToggles($("#view"));
+    if (memberWorkspace() && playerRoute() === "events") registrationWorkspace.bind($("#view"));
+    document.querySelectorAll("form[data-player-reg-setting]").forEach((form) => {
+      const scope = authIdentity.capture(realAccount?.user?.id);
+      form.addEventListener("submit", (event) => submitPlayerRegistrationSetting(event, scope));
+    });
+    document
+      .querySelectorAll("[data-player-reg-director-refresh]")
+      .forEach((button) => button.addEventListener("click", () => void loadDirectorOperations()));
     const confirm = $("#uclAuthForm [name=confirmPassword]");
     if (confirm) {
       const pw = $("#uclAuthForm [name=password]");
@@ -4868,9 +5050,10 @@ function render() {
     document
       .querySelectorAll("form[data-seed-command]")
       .forEach((form) => form.addEventListener("submit", submitSeedPlan));
-    document
-      .querySelectorAll("form[data-registration-command]")
-      .forEach((form) => form.addEventListener("submit", submitRegistration));
+    document.querySelectorAll("form[data-registration-command]").forEach((form) => {
+      const scope = authIdentity.capture(realAccount?.user?.id);
+      form.addEventListener("submit", (event) => submitRegistration(event, scope));
+    });
     document
       .querySelectorAll("[data-team-select]")
       .forEach((button) =>
@@ -6904,45 +7087,23 @@ try {
 // Restore a real session only on the welcome page; spectators can browse even if
 // the auth CDN is unreachable. Never treat local demo identities as secure sessions.
 getUclAuth()
-  .then(({ client }) => {
-    client.auth.onAuthStateChange((event) => {
-      if (event === "PASSWORD_RECOVERY") showEntry("updatepassword");
-      if (event === "SIGNED_OUT" && realAccount) {
-        ++accountLoadSeq;
-        ++stagingRequestSeq;
-        realAccount = null;
-        clearAccountFavorites();
-        realDirectorRoles = [];
-        realApplications = [];
-        realDraftWorkspace = null;
-        realDirectorDirectory = null;
-        realAdminOverview = null;
-        $("#uclDirectorReview")?.remove();
-        if (hasAccountRoute()) history.replaceState(null, "", location.pathname + location.search);
-        if (
-          entryMode === "account" ||
-          entryMode === "apply" ||
-          entryMode === "pending" ||
-          entryMode === "restoring"
-        )
-          showEntry("landing");
-        else if (entryMode === "browse") {
-          browserAudience = "spectator";
-          render();
-        }
+  .then(async ({ client }) => {
+    const before = authIdentity.snapshot();
+    client.auth.onAuthStateChange((event, session) => {
+      if (event === "PASSWORD_RECOVERY") {
+        authIdentity.observe(session);
+        showEntry("updatepassword");
+        return;
       }
+      authIdentity.observe(session);
     });
-    return client.auth.getSession();
-  })
-  .then(({ data, error }) => {
-    if (
-      !error &&
-      data?.session &&
-      ["landing", "restoring"].includes(entryMode) &&
-      !window.location.hash.includes("type=recovery")
-    )
-      return refreshRealAccount({ autoRestore: true });
-    if (entryMode === "restoring") showEntry("login", "Please sign in to continue.");
+    const { data, error } = await client.auth.getSession();
+    // A newer Auth callback must win over a delayed initial snapshot.
+    if (before !== authIdentity.snapshot()) return;
+    if (error) throw error;
+    authIdentity.observe(data?.session);
+    if (!data?.session && entryMode === "restoring")
+      showEntry("login", "Please sign in to continue.");
   })
   .catch(() => {
     if (entryMode === "restoring")

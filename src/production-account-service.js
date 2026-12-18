@@ -219,14 +219,16 @@ export function createProductionAccountService(
       expect(await supabase.auth.signOut());
       return true;
     },
-    async loadMyAccount() {
+    async loadMyAccount({ client = supabase, accessToken, expectedUserId } = {}) {
       // getUser validates the current auth token against the auth server.
-      const result = await supabase.auth.getUser();
+      const result = await supabase.auth.getUser(accessToken);
       if (result.error) throw result.error;
       const user = result.data?.user;
+      if (expectedUserId && user?.id !== expectedUserId)
+        throw Error("Account changed. Sign in again.");
       if (!user) return null;
       const profile = expect(
-        await supabase
+        await client
           .from("profiles")
           .select(
             "id,display_name,first_name,last_name,account_kind,username,city,state,avatar_url,discoverable"
@@ -234,7 +236,9 @@ export function createProductionAccountService(
           .eq("id", user.id)
           .single()
       );
-      const access = expect(await supabase.rpc("get_my_access"));
+      const access = expect(await client.rpc("get_my_access"));
+      if (expectedUserId && (profile?.id !== expectedUserId || access?.user_id !== expectedUserId))
+        throw Error("Account changed. Sign in again.");
       return {
         user: {
           id: user.id,
