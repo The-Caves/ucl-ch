@@ -2401,3 +2401,455 @@ body.entry-screen.entry-player > .entry-settings-trigger {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* Milestone 4 director workspace: reusable, semantic UCL colors (not a second app theme). */
+.director-surface {
+  --director-upcoming: #215f99;
+  --director-draft: #91600b;
+  --director-complete: #52677d;
+  --director-live-bg: #e6f6ef;
+  --director-upcoming-bg: #e6eff9;
+  --director-draft-bg: #fff4d8;
+}
+:root[data-theme="dark"] .director-surface {
+  --director-upcoming: #a6d3f8;
+  --director-draft: #f3cb75;
+  --director-complete: #becbd8;
+  --director-live-bg: #203c35;
+  --director-upcoming-bg: #203951;
+  --director-draft-bg: #473c27;
+}
+.director-hub-actions {
+  background: var(--ucl-navy, #17334e);
+  border-radius: 10px;
+  border-bottom: 3px solid var(--ucl-red);
+  padding: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-bottom: 18px;
+  color: white;
+}
+.director-hub-actions h2 {
+  margin: 0 0 5px;
+  color: white;
+  font-size: 21px;
+}
+.director-hub-actions p {
+  margin: 0;
+  color: #dceaf7;
+  font-size: 13px;
+}
+.director-hub-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.director-hub-buttons .entry-button.secondary {
+  background: white;
+  color: #17334e;
+  border-color: white;
+}
+.director-status-metrics {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 18px;
+}
+.director-status-metric {
+  --metric-color: var(--admin-ink);
+  --metric-bg: var(--admin-soft);
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 15px 9px;
+  text-align: center;
+  border: 1px solid var(--admin-edge);
+  border-top: 3px solid var(--metric-color);
+  border-radius: 10px;
+  background: var(--admin-panel);
+  color: var(--metric-color);
+  text-decoration: none;
+  font-size: 13px;
+  font-weight: 700;
+}
+.director-status-metric strong {
+  color: var(--metric-color);
+  font-size: clamp(24px, 3vw, 30px);
+  font-variant-numeric: tabular-nums;
+}
+.director-status-metric.live {
+  --metric-color: var(--admin-positive);
+  --metric-bg: var(--director-live-bg);
+}
+.director-status-metric.scheduled {
+  --metric-color: var(--director-upcoming);
+  --metric-bg: var(--director-upcoming-bg);
+}
+.director-status-metric.draft {
+  --metric-color: var(--director-draft);
+  --metric-bg: var(--director-draft-bg);
+}
+.director-status-metric.completed {
+  --metric-color: var(--director-complete);
+}
+.director-status-metric:is(:hover, [aria-current]) {
+  background: var(--metric-bg);
+  border-color: var(--metric-color);
+}
+.director-status-metric:focus-visible,
+.director-status-tab:focus-visible {
+  outline: 2px solid var(--ucl-red);
+  outline-offset: 3px;
+}
+.director-hub-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(285px, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+.director-hub-grid > *,
+.director-hub-side {
+  min-width: 0;
+}
+.director-hub-total {
+  padding: 10px;
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  justify-content: center;
+  background: var(--admin-soft);
+  border-radius: 8px;
+  color: var(--admin-muted);
+  font-size: 13px;
+  text-decoration: none;
+}
+.director-hub-total:is(:hover, :focus-visible) {
+  outline: 1px solid var(--director-upcoming);
+  color: var(--admin-ink);
+}
+.director-hub-total strong {
+  color: var(--admin-ink);
+  font-size: 25px;
+}
+.director-hub .admin-data-panel h2 {
+  padding-bottom: 12px;
+  border-bottom: 2px solid var(--ucl-red);
+}
+.director-portfolio-toolbar {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.director-status-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.director-status-tab {
+  border: 1px solid var(--admin-edge);
+  background: var(--admin-panel);
+  color: var(--admin-ink);
+  text-decoration: none;
+  font-weight: 650;
+  font-size: 13px;
+  padding: 9px 12px;
+  border-radius: 7px;
+}
+.director-status-tab[aria-current="page"] {
+  background: var(--ucl-navy, #17334e);
+  color: white;
+  border-color: var(--ucl-navy, #17334e);
+  box-shadow: inset 0 -3px var(--ucl-red);
+}
+.comp-filter.portfolio-search {
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  margin: 0;
+}
+.director-portfolio-list {
+  display: grid;
+  gap: 10px;
+}
+.director-portfolio-row {
+  --row-accent: var(--admin-edge);
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(145px, 1fr) minmax(126px, auto);
+  align-items: center;
+  gap: 14px;
+  padding: 14px;
+  background: var(--admin-panel);
+  border: 1px solid var(--admin-edge);
+  border-left: 4px solid var(--row-accent);
+  border-radius: 9px;
+  min-width: 0;
+}
+.director-portfolio-row.live {
+  --row-accent: var(--admin-positive);
+}
+.director-portfolio-row.scheduled {
+  --row-accent: var(--director-upcoming);
+}
+.director-portfolio-row.draft {
+  --row-accent: var(--director-draft);
+}
+.director-portfolio-row.cancelled {
+  --row-accent: var(--admin-warn);
+}
+.director-portfolio-meta {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  align-items: center;
+  color: var(--admin-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.director-portfolio-identity h3 {
+  margin: 7px 0 4px;
+  font-size: 17px;
+  color: var(--admin-ink);
+  overflow-wrap: anywhere;
+}
+.director-portfolio-identity p {
+  font-size: 13px;
+  margin: 2px 0;
+  color: var(--admin-muted);
+  overflow-wrap: anywhere;
+}
+.director-portfolio-counts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  text-align: center;
+  margin: 0;
+}
+.director-portfolio-counts dt {
+  color: var(--admin-muted);
+  font-size: 11px;
+}
+.director-portfolio-counts dd {
+  margin: 4px 0 0;
+  color: var(--admin-ink);
+  font-weight: 750;
+  font-size: 20px;
+}
+.director-portfolio-actions {
+  display: grid;
+  gap: 6px;
+}
+.director-portfolio-actions .entry-button {
+  padding: 8px 12px;
+  min-height: 40px;
+  font-size: 13px;
+}
+.director-tournament-preview {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  border-top: 1px solid var(--admin-edge);
+  padding-top: 10px;
+}
+.director-tournament-preview span {
+  background: var(--admin-soft);
+  color: var(--admin-ink);
+  border-radius: 6px;
+  padding: 5px 8px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.director-surface .director-status.live {
+  color: var(--admin-positive);
+  background: var(--director-live-bg);
+}
+.director-surface .director-status.scheduled {
+  color: var(--director-upcoming);
+  background: var(--director-upcoming-bg);
+}
+.director-surface .director-status.draft {
+  color: var(--director-draft);
+  background: var(--director-draft-bg);
+}
+.director-surface .director-status.cancelled {
+  color: var(--admin-warn);
+  border: 1px solid currentColor;
+}
+.director-hub-events .director-portfolio-row {
+  grid-template-columns: minmax(0, 1fr) minmax(120px, 0.7fr);
+}
+.director-hub-events .director-portfolio-actions {
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(auto-fit, minmax(122px, 1fr));
+}
+.director-setup-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(265px, 310px);
+  gap: 18px;
+  align-items: start;
+}
+.director-setup-fields,
+.director-setup-summary {
+  min-width: 0;
+}
+.director-setup-fields .competition-form-section {
+  margin-bottom: 14px;
+}
+.director-setup-fields .competition-form-section > h2 {
+  background: var(--admin-panel);
+  color: var(--admin-ink);
+  border-bottom: 2px solid var(--ucl-red);
+  padding: 12px;
+  font-size: 17px;
+}
+.director-setup-fields .competition-field-grid {
+  padding: 18px;
+  gap: 12px;
+}
+.director-summary-card {
+  background: var(--admin-panel);
+  border: 1px solid var(--admin-edge);
+  border-top: 3px solid var(--ucl-red);
+  border-radius: 10px;
+  padding: 17px;
+  color: var(--admin-ink);
+}
+.director-summary-card h2 {
+  font-size: 19px;
+  margin: 0 0 14px;
+  text-align: center;
+}
+.director-summary-card dl {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 14px;
+}
+.director-summary-card dl > div {
+  padding: 7px 0;
+  border-bottom: 1px solid var(--admin-edge);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+}
+.director-summary-card dt {
+  font-size: 12px;
+  color: var(--admin-muted);
+}
+.director-summary-card dd {
+  text-align: right;
+  margin: 0;
+  font-weight: 650;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.director-summary-card .competition-actions {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+  margin-bottom: 0;
+}
+.director-summary-card .competition-actions button {
+  grid-row: 1;
+}
+.director-summary-card .competition-form-status {
+  color: var(--admin-warn);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.director-summary-card .competition-form-status:empty {
+  display: none;
+}
+.director-setup-fields .competition-swap:not([hidden]) {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  background: var(--admin-soft);
+  border-radius: 8px;
+  padding: 12px;
+}
+@media (min-width: 951px) and (min-height: 650px) {
+  .director-setup-summary {
+    position: sticky;
+    top: 12px;
+  }
+  .director-summary-card {
+    max-height: calc(100dvh - 24px);
+    overflow-y: auto;
+  }
+}
+@media (max-width: 950px) {
+  .director-hub-grid,
+  .director-setup-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 600px) {
+  .director-status-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .director-status-metric:last-child {
+    grid-column: 1 / -1;
+  }
+  .director-hub-actions {
+    text-align: center;
+    justify-content: center;
+    padding: 15px;
+  }
+  .director-hub-buttons {
+    width: 100%;
+  }
+  .director-hub-buttons a {
+    flex: 1 1 120px;
+  }
+  .director-portfolio-row,
+  .director-hub-events .director-portfolio-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    padding: 12px;
+  }
+  .director-portfolio-counts {
+    padding-top: 8px;
+    border-top: 1px solid var(--admin-edge);
+  }
+  .director-portfolio-actions {
+    grid-template-columns: repeat(auto-fit, minmax(118px, 1fr));
+  }
+  .director-setup-fields .competition-swap:not([hidden]) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .director-setup-fields .competition-field-grid,
+  .director-summary-card {
+    padding: 14px;
+  }
+}
+
+.director-roster-guidance {
+  margin: 12px 0;
+  padding: 12px;
+  border-left: 3px solid var(--director-upcoming);
+  border-radius: 6px;
+  background: var(--admin-soft);
+}
+
+.director-surface .comp-hero:has(+ .director-status-metrics),
+.director-surface .comp-hero:has(+ .comp-page-form .director-setup-layout) {
+  padding: 20px 16px;
+  margin: 10px 0 16px;
+}
+.director-surface .comp-hero:has(+ .director-status-metrics) h1,
+.director-surface .comp-hero:has(+ .comp-page-form .director-setup-layout) h1 {
+  font-size: clamp(23px, 2.6vw, 32px);
+}
+.director-surface .comp-hero:has(+ .director-status-metrics) .competition-actions {
+  margin-top: 12px;
+}
+.comp-filter.portfolio-search input::placeholder {
+  font-weight: 400;
+}

@@ -49,7 +49,7 @@ const seedMethods = [
   ["manual", "Manual"],
   ["csr", "CSR"],
   ["ppr", "PPR"],
-  ["qualification", "Rounder Standings"],
+  ["qualification", "Rounders Standings"],
 ];
 const pairs = [
   ["", "Not Applicable"],
@@ -121,15 +121,16 @@ const eventFields = (event = {}, organizations = [], states = [], roles = []) =>
     ${input("Venue Name", "venue", event.venue, 'required maxlength="160"')}
     ${input("Street Address", "venue_address", event.venue_address, 'required maxlength="200"')}
     ${input("City", "city", event.city, 'required maxlength="100"')}
-    ${editing ? `<label>State<input value="${html(event.state)}" disabled></label>` : select("State", "state", [["", "Choose State"], ...states], "")}
+    ${editing ? `<label>State<input name="state" value="${html(event.state)}" disabled></label>` : select("State", "state", [["", "Choose State"], ...states], states.length === 1 ? states[0][0] : "")}
     ${input("ZIP Code", "postal_code", event.postal_code, 'required maxlength="10" pattern="[0-9]{5}(-[0-9]{4})?"')}
     ${select("Venue Time Zone", "time_zone", zones, zone)}
     <label class="competition-check competition-wide"><input type="checkbox" name="save_venue" checked> Save new venue for future events</label>
     <p class="competition-wide competition-hint">Enter the full address as it appears on the venue's listing. Address verification is not yet connected.</p>`
   )}
   ${formSection(
-    "Event Schedule",
+    "Schedule and Registration",
     `
+    <p class="competition-wide competition-hint">Enter dates and times in the venue time zone. Registration windows do not publish the draft.</p>
     ${input("Start Date and Time", "starts_local", localDate(event.starts_at, zone), 'type="datetime-local" required')}
     ${input("End Date and Time (Optional)", "ends_local", localDate(event.ends_at, zone), 'type="datetime-local"')}
     ${input("Registration Opens", "registration_opens_local", localDate(event.registration_opens_at, zone), 'type="datetime-local"')}
@@ -178,10 +179,12 @@ export function parseCompetitionRoute(hash) {
 const routeLink = (label, path, kind = "secondary") =>
   `<a class="entry-button ${kind} comp-link" href="${html(path)}" data-action="entrycompetition:${html(path.slice(base.length))}">${label}</a>`;
 const back = (label, path) => routeLink("← " + label, path, "secondary");
+const setupSummary = (kind, editing, label, path, event = {}) =>
+  `<aside class="director-setup-summary" aria-label="Review Configuration"><section class="director-summary-card"><h2>Review Configuration</h2><dl data-setup-summary></dl><p class="competition-hint">${editing ? "Changes are checked against the existing record before saving." : kind === "event" ? "Save a private draft, then add tournaments and schedule the event." : "Creates a draft inside this event. Registration, bracket generation and play are separate steps."}</p>${kind === "tournament" ? `<p class="competition-hint">Parent Event: <strong>${html(event.name)}</strong></p>` : ""}${status()}<div class="competition-actions competition-wide">${button(label)}${routeLink("Cancel", path)}</div></section></aside>`;
 const formFooter = (label, path) =>
   `<div class="competition-actions competition-wide">${routeLink("Cancel", path)}${button(label)}</div>`;
 export function eventCreateForm(organizations, states, roles, event = {}) {
-  return `<form id="uclEventDraftForm" class="entry-form competition-form comp-page-form" data-competition-command="${event.id ? "edit_event" : "create_event"}" data-event="${html(event.id)}" data-revision="${html(event.revision)}">${eventFields(event, organizations, states, roles)}${status()}${formFooter(event.id ? "Save Event" : "Save Event Draft", event.id ? base + "/" + event.id : base)}</form>`;
+  return `<form id="uclEventDraftForm" class="entry-form competition-form comp-page-form" data-competition-command="${event.id ? "edit_event" : "create_event"}" data-event="${html(event.id)}" data-revision="${html(event.revision)}"><div class="director-setup-layout"><div class="director-setup-fields">${eventFields(event, organizations, states, roles)}</div>${setupSummary("event", !!event.id, event.id ? "Save Event" : "Save Event Draft", event.id ? base + "/" + event.id : base)}</div></form>`;
 }
 const transitionForm = (command, event, tournament, label, path) =>
   `<form class="entry-form competition-form comp-page-form" data-competition-command="${command}" data-event="${html(event.id)}" data-tournament="${html(tournament?.id)}" data-revision="${html(tournament?.revision ?? event.revision)}">${formSection(label, command.startsWith("cancel") ? '<label class="competition-wide">Reason<textarea name="reason" minlength="3" maxlength="1000" required rows="3"></textarea></label>' : '<p class="competition-wide">Scheduling keeps this event private and does not open registration.</p>')}${status()}${formFooter(label, path)}</form>`;
@@ -189,11 +192,19 @@ const tournamentForm = (
   event,
   t = {}
 ) => `<form class="entry-form competition-form comp-page-form" data-competition-command="${t.id ? "edit_tournament" : "create_tournament"}" data-event="${html(event.id)}" data-tournament="${html(t.id)}" data-revision="${html(t.revision)}">
+<div class="director-setup-layout"><div class="director-setup-fields">
 ${formSection(
   "Tournament Details",
   `
 ${input("Tournament Name", "name", t.name, 'required minlength="2" maxlength="120"')}
+${description(t.description)}
+  `
+)}
+${formSection(
+  "Competition Format",
+  `
 ${select("Format", "format", formats, t.format || "singles")}
+<p class="competition-wide competition-hint" data-format-hint></p>
 ${select(
   "Bracket",
   "elimination",
@@ -205,16 +216,16 @@ ${select(
 )}
 ${select("Seeding", "seeding_method", seedMethods, t.seeding_method || "random")}
 <p class="competition-hint competition-wide" data-seeding-hint></p>
-${input("Entry Capacity (Players or Teams)", "entry_capacity", t.entry_capacity, 'type="number" min="2" max="10000"')}
-<p class="competition-hint competition-wide">Capacity counts teams only for fixed doubles; all other formats count individual players.</p>
+${input("Entry Capacity", "entry_capacity", t.entry_capacity, 'type="number" min="2" max="10000"')}
+<p class="competition-hint competition-wide" data-capacity-hint></p>
 ${input("Round Limit (Optional)", "round_limit", t.round_limit, 'type="number" min="1" max="100"')}
 <div class="competition-wide competition-swap" ${["singles_swap", "doubles_swap"].includes(t.format) ? "" : "hidden"}>
 ${input("Rounders", "qualification_rounds", t.qualification_rounds, 'type="number" min="1" max="20"')}
 ${select("Pairing Method", "pairing_method", pairs, t.pairing_method || "", false)}</div>
-${description(t.description)}`
+`
 )}
 ${formSection(
-  "Schedule",
+  "Schedule and Registration",
   `<p class="competition-wide competition-hint">${html(event.venue)} · ${html(event.city)}, ${html(event.state)} · ${html(event.time_zone)}. Leave dates blank to use the event schedule.</p>
 ${input("Start Date and Time (Optional)", "starts_local", localDate(t.starts_at, event.time_zone), 'type="datetime-local"')}
 ${input("End Date and Time (Optional)", "ends_local", localDate(t.ends_at, event.time_zone), 'type="datetime-local"')}
@@ -224,13 +235,13 @@ ${input("Registration Closes", "registration_closes_local", localDate(t.registra
 ${formSection("Entry Fees", feeControl("entry_fee", "Entry Fee", t.entry_fee_cents, t.entry_fee_enabled ?? t.entry_fee_cents > 0) + (event.door_fee_cents != null ? `<p class="competition-wide competition-hint">Event door fee: $${(event.door_fee_cents / 100).toFixed(2)}</p>` : ""))}
 ${formSection(
   "Player Eligibility",
-  `<p class="competition-wide competition-hint">Leave either limit blank for no restriction. Limits use official discipline-specific ratings; players need at least ten completed games.</p>
+  `<p class="competition-wide competition-hint">Leave either limit blank for no restriction. Limits use official discipline-specific ratings; players need at least ten completed games. Candidate ratings never qualify players. Leave all limits blank for unrestricted registration.</p>
 ${input("Minimum CSR", "csr_min", t.csr_min, 'type="number" min="0" step="1"')}
 ${input("Maximum CSR", "csr_max", t.csr_max, 'type="number" min="0" step="1"')}
 ${input("Minimum PPR", "ppr_min", t.ppr_min, 'type="number" min="0" max="12" step=".01"')}
 ${input("Maximum PPR", "ppr_max", t.ppr_max, 'type="number" min="0" max="12" step=".01"')}`
 )}
-${status()}${formFooter(t.id ? "Save Tournament" : "Create Tournament", base + "/" + event.id + (t.id ? "/tournaments/" + t.id : ""))}</form>`;
+</div>${setupSummary("tournament", !!t.id, t.id ? "Save Tournament" : "Create Tournament", base + "/" + event.id + (t.id ? "/tournaments/" + t.id : ""), event)}</div></form>`;
 export function syncCompetitionForm(form) {
   for (const container of form.querySelectorAll("[data-fee-field]")) {
     const name = container.dataset.feeField;
@@ -241,7 +252,10 @@ export function syncCompetitionForm(form) {
     amount.required = enabled;
   }
   const format = form.elements.namedItem("format");
-  if (!format) return;
+  if (!format) {
+    syncSetupSummary(form);
+    return;
+  }
   const isSwap = ["singles_swap", "doubles_swap"].includes(format.value);
   const swap = form.querySelector(".competition-swap");
   swap.hidden = !isSwap;
@@ -251,17 +265,124 @@ export function syncCompetitionForm(form) {
     field.required = isSwap;
   }
   const seed = form.elements.namedItem("seeding_method");
-  seed.querySelector('option[value="qualification"]').disabled = !isSwap;
+  for (const option of seed.options) {
+    option.disabled = isSwap ? option.value !== "qualification" : option.value === "qualification";
+  }
+  if (isSwap && seed.value !== "qualification") seed.value = "qualification";
   if (!isSwap && seed.value === "qualification") seed.value = "random";
+  const formatHint = form.querySelector("[data-format-hint]");
+  if (formatHint)
+    formatHint.textContent = {
+      singles: "Players enter individually and play head-to-head.",
+      fixed_doubles: "Register intact two-player teams.",
+      blind_draw_doubles: "Register individual players; draw partners before bracket play.",
+      singles_swap: "Individual rounders followed by elimination play.",
+      doubles_swap: "Rotating partners in rounders; form elimination entries from the results.",
+    }[format.value];
+  const capacityHint = form.querySelector("[data-capacity-hint]");
+  if (capacityHint)
+    capacityHint.textContent =
+      format.value === "fixed_doubles"
+        ? "Capacity counts teams, not players. Brackets currently support up to 128 teams."
+        : format.value === "blind_draw_doubles"
+          ? "Capacity counts players. Blind draw supports up to 256 players (128 teams)."
+          : isSwap
+            ? "Capacity counts players. Rounders support up to 128 singles or 256 players forming 128 doubles teams."
+            : "Capacity counts players. Singles brackets currently support up to 128 players.";
   const hint = form.querySelector("[data-seeding-hint]");
   if (hint)
     hint.textContent = {
       manual: "Director sets entry order before bracket generation.",
       random: "Entries will be randomized before bracket generation.",
-      csr: "Rank entries by CSR when ratings are available.",
-      ppr: "Rank entries by PPR when statistics are available.",
-      qualification: "Seed using rounder standings.",
+      csr: "Rank entries by official CSR when available; seed preparation checks rating availability.",
+      ppr: "Rank entries by verified PPR when available; seed preparation checks rating availability.",
+      qualification:
+        "Seed from Rounders standings. Choose record or PPR ranking and the elimination team size when starting Rounders.",
     }[seed.value];
+  syncSetupSummary(form);
+}
+
+// Text-only values keep the preview safe and reflect the current unsaved form without a database write.
+function syncSetupSummary(form) {
+  const summary = form.querySelector("[data-setup-summary]");
+  if (!summary) return;
+  const value = (name) => form.elements.namedItem(name)?.value?.trim() || "";
+  const selected = (name) =>
+    form.elements.namedItem(name)?.selectedOptions?.[0]?.textContent || value(name);
+  const checked = (name) => form.elements.namedItem(name)?.checked;
+  const venueState = () =>
+    form.dataset.competitionCommand === "edit_event"
+      ? form.querySelector("[data-venue-picker]")?.dataset.state
+      : value("state");
+  const fee = (name) => (checked(name + "_enabled") ? "$" + (value(name) || "0.00") : "Not listed");
+  const range = (name) =>
+    value(name + "_min") || value(name + "_max")
+      ? (value(name + "_min") || "Any") + " – " + (value(name + "_max") || "Any")
+      : "Unrestricted";
+  const date = (name) => value(name).replace("T", " ");
+  const items = form.elements.namedItem("format")
+    ? [
+        ["Tournament", value("name") || "Unnamed Tournament"],
+        ["Format", selected("format")],
+        ["Bracket", selected("elimination")],
+        ["Seeding", selected("seeding_method")],
+        ...(["singles_swap", "doubles_swap"].includes(value("format"))
+          ? [
+              ["Rounders", value("qualification_rounds") || "Choose rounds"],
+              ["Pairing", selected("pairing_method")],
+            ]
+          : []),
+        [
+          "Capacity",
+          value("entry_capacity")
+            ? value("entry_capacity") +
+              (value("format") === "fixed_doubles" ? " teams" : " players")
+            : "No cap set",
+        ],
+        ["Round Limit", value("round_limit") || "Not set"],
+        ["Starts", date("starts_local") || "Event schedule"],
+        ["Ends", date("ends_local") || "Event schedule"],
+        ["Registration Opens", date("registration_opens_local") || "Event schedule"],
+        ["Registration Closes", date("registration_closes_local") || "Event schedule"],
+        ["Entry Fee", fee("entry_fee")],
+        ["Official CSR", range("csr")],
+        ["Official PPR", range("ppr")],
+      ]
+    : [
+        ["Event", value("name") || "Unnamed Event"],
+        ...(form.elements.namedItem("organization_id")
+          ? [
+              [
+                "Organization",
+                value("organization_id") ? selected("organization_id") : "Choose organization",
+              ],
+            ]
+          : []),
+        ["Level", selected("event_tier")],
+        [
+          "Venue",
+          [value("venue"), value("city"), venueState()].filter(Boolean).join(" · ") ||
+            "Choose venue",
+        ],
+        ["Starts", date("starts_local") || "Choose date and time"],
+        ["Ends", date("ends_local") || "Not set"],
+        ["Time Zone", selected("time_zone")],
+        ["Registration Opens", date("registration_opens_local") || "Not set"],
+        ["Registration Closes", date("registration_closes_local") || "Not set"],
+        ["Capacity", value("participant_capacity") || "No cap set"],
+        ["Door Fee", fee("door_fee")],
+      ];
+  summary.replaceChildren(
+    ...items.map(([label, val]) => {
+      const row = document.createElement("div"),
+        dt = document.createElement("dt"),
+        dd = document.createElement("dd");
+      dt.textContent = label;
+      dd.textContent = val;
+      row.append(dt, dd);
+      return row;
+    })
+  );
 }
 const panel = (heading, body) =>
   `<section class="admin-data-panel panel comp-section"><h2>${heading}</h2><div class="comp-section-body">${body}</div></section>`;
@@ -288,43 +409,66 @@ const money = (cents) => (cents == null ? "Not Listed" : "$" + (Number(cents) / 
 const empty = (label) => `<p class="admin-empty">${label}</p>`;
 const pageNav = (offset, length, count) =>
   `<nav class="director-pagination" aria-label="Result Pages">${offset ? '<button class="entry-button secondary" data-action="entrydirectoroffset:previous">Previous</button>' : ""}<span>${length ? offset + 1 + "–" + (offset + length) : "0 Results"}</span>${count == null ? (length === 25 ? '<button class="entry-button secondary" data-action="entrydirectoroffset:next">Next</button>' : "") : offset + length < count ? '<button class="entry-button secondary" data-action="entrydirectoroffset:next">Next</button>' : ""}</nav>`;
+const eventStatuses = [
+  ["all", "All Events", "events"],
+  ["managed", "My Organization", "managed"],
+  ["live", "Live", "live"],
+  ["scheduled", "Upcoming", "scheduled"],
+  ["draft", "Drafts", "drafts"],
+  ["completed", "Completed", "completed"],
+  ["cancelled", "Cancelled", null],
+];
+const eventFilterLink = (status, body, attributes = "") =>
+  `<a href="${base}" data-action="entrydirectorfilter:${status}" ${attributes}>${body}</a>`;
+export function eventStatusMetrics(counts = {}, active = null) {
+  return `<div class="director-status-metrics" aria-label="Event counts in your director scope">${eventStatuses
+    .filter(([status]) => ["live", "scheduled", "draft", "completed", "managed"].includes(status))
+    .map(([status, label, key]) =>
+      eventFilterLink(
+        status,
+        `<span>${label}</span><strong>${html(counts[key] ?? "—")}</strong>`,
+        `class="director-status-metric ${status}"${active === status ? ' aria-current="true"' : ""}`
+      )
+    )
+    .join("")}</div>`;
+}
+export function directorEventRow(r, compact = false) {
+  const route = base + "/" + r.id,
+    manageable = r.managed && uuid.test(r.id || "");
+  const date = dateText(r.starts_at, r.time_zone);
+  return `<article class="director-portfolio-row ${html(r.status)}">
+    <div class="director-portfolio-identity"><div class="director-portfolio-meta">${pill(r.status)}<span>${html(r.organization || (r.managed ? "Your Organization" : "Oversight"))}</span>${r.event_tier ? `<span>· ${html(title(r.event_tier))}</span>` : ""}</div>
+    <h3>${html(r.name)}</h3><p>${html([r.venue, r.city, r.state].filter(Boolean).join(" · "))}</p><p>${html(date)}</p></div>
+    <dl class="director-portfolio-counts"><div><dt>Tournaments</dt><dd>${html(r.tournament_count ?? "—")}</dd></div><div><dt>Participants</dt><dd>${html(r.participant_count ?? "—")}</dd></div></dl>
+    <div class="director-portfolio-actions">${manageable ? routeLink("Manage Event", route, "secondary") + (["live", "scheduled"].includes(r.status) ? routeLink("Board Control", route + "/boards", "primary") : "") : '<span class="competition-hint">Oversight Only</span>'}</div>
+    ${
+      !compact && r.tournaments?.length
+        ? `<div class="director-tournament-preview" aria-label="Tournament Preview">${r.tournaments
+            .slice(0, 3)
+            .map((t) => `<span>${html(t.name)} · ${html(title(t.status))}</span>`)
+            .join(
+              ""
+            )}${Number(r.tournament_count) > 3 ? `<span>+${html(Number(r.tournament_count) - 3)} More</span>` : ""}</div>`
+        : ""
+    }
+    </article>`;
+}
 export function competitionDashboard(operations, filters, canCreate) {
   const rows = operations.events || [],
-    c = operations.counts || {};
-  const statusOptions = [
-    ["all", "All Events"],
-    ["managed", "My Events"],
-    ["live", "Live"],
-    ["scheduled", "Upcoming"],
-    ["draft", "Draft"],
-    ["completed", "Completed"],
-    ["cancelled", "Cancelled"],
-  ];
-  return `${hero("Events and Tournaments", "Manage your competitions and monitor events in your director scope.", canCreate ? routeLink("+ Create Event", base + "/new", "primary") : "")}
-  ${stats([
-    ["Live", c.live, "live"],
-    ["Upcoming", c.scheduled, "blue"],
-    ["Drafts", c.drafts, "red"],
-    ["Completed", c.completed],
-    ["My Events", c.managed],
-  ])}
+    c = operations.counts || {},
+    active = filters.status || "all";
+  return `${hero("Events and Tournaments", "Manage events across your authorized director scope.", canCreate ? routeLink("+ Create Event", base + "/new", "primary") : "")}
+  ${eventStatusMetrics(c, active)}
   ${panel(
     "Event Operations",
-    `<form id="directorFilterForm" class="comp-filter"><label>Search<input name="search" maxlength="80" value="${html(filters.search || "")}" placeholder="Event, venue or city"></label>${select("Status / Scope", "status", statusOptions, filters.status || "all")}<button type="submit" class="entry-button primary">Apply Filters</button></form>
-  <div class="comp-card-grid">${
-    rows
-      .map(
-        (r) =>
-          `<article class="comp-record ${html(r.status)}"><div class="comp-record-top">${pill(r.status)}<span>${r.managed ? "Your Organization" : "Oversight"}</span></div><h3>${html(r.name)}</h3><p>${html([r.venue, r.city, r.state].filter(Boolean).join(" · "))}</p><p>${html(dateText(r.starts_at, r.time_zone))}</p>${stats(
-            [
-              ["Tournaments", r.tournament_count],
-              ["Participants", r.participant_count],
-            ]
-          )}${r.managed ? routeLink("Manage Event", base + "/" + r.id) : '<span class="competition-hint">Oversight Only</span>'}</article>`
-      )
-      .join("") || empty("No events match your filters.")
-  }</div>${pageNav(filters.offset || 0, rows.length)}`
-  )}`;
+    `
+    <div class="director-portfolio-toolbar"><nav class="director-status-tabs" aria-label="Filter Events">${eventStatuses.map(([value, label]) => eventFilterLink(value, label, `class="director-status-tab"${value === active ? ' aria-current="page"' : ""}`)).join("")}</nav>
+    <form id="directorFilterForm" class="comp-filter portfolio-search"><label>Search<input name="search" type="search" maxlength="80" value="${html(filters.search || "")}" placeholder="Event, venue, city or organization"></label><input type="hidden" name="status" value="${html(active)}"><button type="submit" class="entry-button primary">Search</button></form></div>
+    <div class="director-portfolio-list">${rows.map((r) => directorEventRow(r)).join("") || empty("No events match your filters.")}</div>
+    ${pageNav(filters.offset || 0, rows.length)}
+  `
+  )}
+  `;
 }
 export function competitionDetailView(detail, roles, offset = 0) {
   const e = detail.event,
@@ -343,26 +487,7 @@ export function competitionDetailView(detail, roles, offset = 0) {
     ["Participants", detail.participant_count, "blue"],
     ["Boards", detail.board_count],
   ])}
-  ${panel(
-    "Event Information",
-    facts([
-      ["Level", title(e.event_tier)],
-      ["Starts", dateText(e.starts_at, e.time_zone)],
-      ["Ends", dateText(e.ends_at, e.time_zone)],
-      [
-        "Venue Address",
-        [e.venue_address, e.city, e.state, e.postal_code].filter(Boolean).join(", "),
-      ],
-      ["Time Zone", e.time_zone],
-      ["Registration Opens", dateText(e.registration_opens_at, e.time_zone)],
-      ["Registration Closes", dateText(e.registration_closes_at, e.time_zone)],
-      ["Capacity", e.participant_capacity],
-      ["Door Fee", money(e.door_fee_cents)],
-    ]) +
-      (e.description ? `<p class="comp-description">${html(e.description)}</p>` : "") +
-      `<div class="competition-actions">${routeLink("View Participants", path + "/participants")}${["scheduled", "live"].includes(e.status) ? routeLink("Board Control", path + "/boards", "primary") : ""}${editable && e.status === "draft" ? routeLink("Schedule Event", path + "/schedule") : ""}${editable ? routeLink("Cancel Event", path + "/cancel", "danger") : ""}</div>` +
-      renderEventLifecycle(e, tournaments)
-  )}
+  ${panel("Event Controls", `<div class="competition-actions">${routeLink("View Participants", path + "/participants")}${["scheduled", "live"].includes(e.status) ? routeLink("Board Control", path + "/boards", "primary") : ""}${editable && e.status === "draft" ? routeLink("Schedule Event", path + "/schedule", "primary") : ""}${editable ? routeLink("Cancel Event", path + "/cancel", "danger") : ""}</div>` + renderEventLifecycle(e, tournaments))}
   ${panel(
     "Tournaments",
     `<div class="comp-card-grid">${
@@ -379,6 +504,23 @@ export function competitionDetailView(detail, roles, offset = 0) {
         )
         .join("") || empty("No tournaments configured.")
     }</div>${pageNav(offset, tournaments.length, detail.tournament_count)}`
+  )}
+  ${panel(
+    "Event Information",
+    facts([
+      ["Level", title(e.event_tier)],
+      ["Starts", dateText(e.starts_at, e.time_zone)],
+      ["Ends", dateText(e.ends_at, e.time_zone)],
+      [
+        "Venue Address",
+        [e.venue_address, e.city, e.state, e.postal_code].filter(Boolean).join(", "),
+      ],
+      ["Time Zone", e.time_zone],
+      ["Registration Opens", dateText(e.registration_opens_at, e.time_zone)],
+      ["Registration Closes", dateText(e.registration_closes_at, e.time_zone)],
+      ["Capacity", e.participant_capacity],
+      ["Door Fee", money(e.door_fee_cents)],
+    ]) + (e.description ? `<p class="comp-description">${html(e.description)}</p>` : "")
   )}
   ${panel("Recent Activity", audit || empty("No audit entries yet."))}`;
 }
@@ -594,7 +736,7 @@ export function competitionPage(route, operations, workspace, states, roles, fil
       panel(
         fixedDoubles ? "Team Roster" : playerPool ? "Player Pool" : "Player Roster",
         `${registration ? `<div class="competition-actions">${routeLink(fixedDoubles ? "Register Team" : "Register Player", rosterPath + "/add", "primary")}</div>` : ""}
-        ${playerPool ? '<p class="competition-hint">Players register and check in individually. Teams and matches are not generated during registration.</p>' : ""}
+        ${t ? `<p class="competition-hint director-roster-guidance">${registration ? (fixedDoubles ? "Register and check in intact teams. Withdraw a team before bracket play if needed." : "Register players, confirm arrivals with Check In, and withdraw unavailable players before bracket play.") : "Registration and check-in changes are unavailable at this stage."}${playerPool ? " Players enter individually; teams and matches are formed later." : ""}</p>` : ""}
         <form id="directorFilterForm" class="comp-filter roster-filter"><label>Search Players<input name="search" maxlength="80" value="${html(filters.search || "")}" placeholder="Player or team name"></label><button class="entry-button primary">Search</button></form>
   ${fixedDoubles ? teamRoster(detail, e, t, rosterPath, registration, filters) : ((detail.roster || []).map((r) => `<article class="admin-record comp-roster-row"><div><strong>${html(r.display_name)}</strong><small>${html([r.entry_name, r.city, r.state].filter(Boolean).join(" · "))}</small></div>${r.status ? pill(r.status) : ""}<div class="comp-roster-actions">${r.has_profile ? routeLink("View Profile", rosterPath + "/" + r.id) : "<span>Guest</span>"}${registration && r.status === "registered" ? registrationAction("check_in", "Check In", e, t, r.id, "primary") : ""}${registration && ["registered", "checked_in"].includes(r.status) ? registrationAction("withdraw", "Withdraw", e, t, r.id, "danger") : ""}</div></article>`).join("") || empty("No participants have registered.")) + pageNav(filters.offset || 0, detail.roster?.length || 0, detail.roster_count)}`
       )

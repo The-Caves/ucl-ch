@@ -338,3 +338,94 @@ test("seed previews are server-owned, visibly reviewable and separately locked",
   assert.match(render({ ...t, seeding_method: "manual" }, plan), /Save Manual Seed Order/);
   assert.doesNotMatch(render({ ...t, format: "doubles_swap" }, null), /data-seed-command/);
 });
+
+test("event portfolio uses scope-wide authoritative counts, row status and authorized controls", () => {
+  const id = "12345678-1234-1234-1234-123456789abc";
+  const event = {
+    id,
+    name: "<Friday> Event",
+    status: "live",
+    managed: true,
+    organization: "QA League",
+    time_zone: "America/New_York",
+    starts_at: "2027-01-15T23:00:00Z",
+    tournament_count: 4,
+    participant_count: 25,
+    tournaments: [
+      { name: "<Singles>", status: "live" },
+      { name: "Doubles", status: "ready" },
+      { name: "Swap", status: "registration" },
+    ],
+  };
+  const operations = {
+    counts: { live: 7, scheduled: 9, drafts: 12, completed: 80, managed: 33 },
+    events: [
+      event,
+      {
+        ...event,
+        id: "23456789-1234-1234-1234-123456789abc",
+        managed: false,
+        name: "Oversight Event",
+      },
+    ],
+  };
+  const html = competitionPage(
+    { view: "dashboard" },
+    operations,
+    { organizations: [{ id }], stateCodes: ["NC"] },
+    [],
+    [],
+    { status: "live" }
+  );
+  assert.match(
+    html,
+    /director-status-metric live" aria-current="true"><span>Live<\/span><strong>7<\/strong>/
+  );
+  assert.match(html, /entrydirectorfilter:scheduled/);
+  assert.equal((html.match(/>Manage Event<\/a>/g) || []).length, 1);
+  assert.equal((html.match(/>Board Control<\/a>/g) || []).length, 1);
+  assert.match(html, /Oversight Only/);
+  assert.match(html, /&lt;Friday&gt; Event/);
+  assert.match(html, /&lt;Singles&gt;/);
+  assert.match(html, /\+1 More/);
+  assert.doesNotMatch(html, /<Friday>|<Singles>/);
+  assert.match(html, /Jan 15, 2027/);
+  assert.match(html, /entrycompetition:\/new/);
+  const empty = competitionPage(
+    { view: "dashboard" },
+    { counts: operations.counts, events: [] },
+    {},
+    [],
+    [],
+    { status: "draft" }
+  );
+  assert.match(empty, /No events match your filters/);
+  assert.doesNotMatch(empty, /entrycompetition:\/new/);
+  assert.match(empty, /director-status-metric live"><span>Live<\/span><strong>7<\/strong>/);
+});
+
+test("event and tournament configuration layouts preserve the existing private draft contract", () => {
+  const org = { id: "org", name: "QA Organization" };
+  const event = { id: "event", name: "Parent Event", status: "scheduled", state: "NC" };
+  const eventForm = eventCreateForm([org], [["NC", "North Carolina"]], [{ role: "local" }]);
+  assert.match(eventForm, /data-setup-summary/);
+  assert.match(eventForm, /Save a private draft/);
+  assert.match(eventForm, /Save Event Draft/);
+  assert.match(eventForm, /value="NC" selected/);
+  const tForm = competitionPage(
+    { view: "new_tournament", eventId: event.id },
+    { eventDetail: { event } },
+    {},
+    [],
+    [],
+    {}
+  );
+  assert.match(tForm, /data-competition-command="create_tournament"/);
+  assert.match(tForm, /Parent Event: <strong>Parent Event/);
+  assert.match(tForm, /data-format-hint/);
+  assert.match(tForm, /data-capacity-hint/);
+  assert.match(tForm, /data-setup-summary/);
+  assert.match(tForm, /Candidate ratings never qualify players/);
+  assert.equal((tForm.match(/name="description"/g) || []).length, 1);
+  assert.equal((tForm.match(/type="submit"/g) || []).length, 1);
+});

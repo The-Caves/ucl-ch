@@ -873,7 +873,7 @@ test("director switches into player view, restores route, and reviews applicatio
   await expect(page.locator('[data-action="entrylogin"]')).toBeVisible();
 });
 
-async function mockCompetitionAuth(page) {
+async function mockCompetitionAuth(page, { multiStateVenues = false } = {}) {
   await page.route("**/src/ucl-auth-client.js", (route) =>
     route.fulfill({
       contentType: "text/javascript",
@@ -882,6 +882,11 @@ async function mockCompetitionAuth(page) {
     const account={user:{id:"director",emailConfirmed:true},profile:{id:"director",display_name:"QA Director",account_kind:"director"},access:{organizations:[{organization_id:org,role:"director",status:"active"}]}};
     const applications={select:()=>applications,order:()=>applications,limit:async()=>({data:[]})};
     const organizations={select:()=>organizations,in:()=>organizations,order:async()=>({data:[{id:org,name:"QA Organization"}]})};
+    const savedVenues=[{id:"33333333-3333-3333-3333-333333333333",organization_id:org,name:"QA Hall",street_address:"100 Fictional QA St",city:"Raleigh",state:"NC",postal_code:"12345",time_zone:"America/New_York"}];
+    if(${multiStateVenues})savedVenues.push(
+      {id:"33333333-3333-4333-8333-333333333334",organization_id:org,name:"QA NC Annex",street_address:"200 Fictional NC St",city:"Cary",state:"NC",postal_code:"27513",time_zone:"America/New_York"},
+      {id:"33333333-3333-4333-8333-333333333335",organization_id:org,name:"QA SC Hall",street_address:"300 Fictional SC St",city:"Greenville",state:"SC",postal_code:"29601",time_zone:"America/New_York"}
+    );
     const getEvent=()=>JSON.parse(sessionStorage.getItem("competition-event")||"null");
     const getTournaments=()=>JSON.parse(sessionStorage.getItem("competition-tournaments")||"[]");
     const getRoster=id=>JSON.parse(sessionStorage.getItem("competition-roster:"+id)||"[]");
@@ -892,9 +897,13 @@ async function mockCompetitionAuth(page) {
     const getPlan=id=>JSON.parse(sessionStorage.getItem("competition-seed-plan:"+id)||"null");
     const client={auth:{onAuthStateChange:()=>({}),getSession:async()=>({data:{session:sessionStorage.getItem("qa-signed")?{user:{id:"director"}}:null}})},from:table=>table==="organizations"?organizations:applications,rpc:async(name,args)=>{
       if(name==="get_my_director_roles")return{data:[{role:"national"}]};
-      if(name==="director_operations")return{data:{counts:{events:getEvent()?1:0},events:getEvent()?[{...getEvent(),managed:true,organization:"QA Organization",tournament_count:getTournaments().length,participant_count:0}]:[]}};
+      if(name==="director_operations"){
+        const e=getEvent(), all=e?[{...e,managed:true,organization:"QA Organization",tournament_count:getTournaments().length,participant_count:0,tournaments:getTournaments()}]:[];
+        const events=all.filter(r=>args.p_section==="overview"||((args.p_status==="all"||args.p_status==="managed"||args.p_status===r.status)&&String([r.name,r.venue,r.city,r.state,r.organization].join(" ")).toLowerCase().includes((args.p_search||"").toLowerCase())));
+        return{data:{counts:{events:all.length,managed:all.length,live:all.filter(r=>r.status==="live").length,scheduled:all.filter(r=>r.status==="scheduled").length,drafts:all.filter(r=>r.status==="draft").length,completed:all.filter(r=>r.status==="completed").length,directors:1,pending:0},events}};
+      }
       if(name==="competition_event_detail")return{data:{event:getEvent(),tournaments:getTournaments(),tournament_count:getTournaments().length,board_count:0,participant_count:0,audit:[]}};
-      if(name==="competition_venues")return{data:[{id:"33333333-3333-3333-3333-333333333333",organization_id:org,name:"QA Hall",street_address:"100 Fictional QA St",city:"Raleigh",state:"NC",postal_code:"12345",time_zone:"America/New_York"}]};
+      if(name==="competition_venues")return{data:savedVenues.filter(v=>v.organization_id===args.p_organization&&[v.name,v.street_address,v.city,v.state,v.postal_code].join(" ").toLowerCase().includes((args.p_search||"").toLowerCase()))};
       if(name==="competition_record"){
         const tournament=getTournaments().find(t=>t.id===args.p_tournament);
         const roster=getRoster(args.p_tournament);
@@ -1050,6 +1059,14 @@ async function mockCompetitionAuth(page) {
       }
       if(name==="competition_write"){
         if(args.p_command==="create_event")sessionStorage.setItem("competition-event",JSON.stringify({...args.p_fields,id:args.p_event,status:"draft",revision:0,starts_at:args.p_fields.starts_local+":00-05:00"}));
+        if(args.p_command==="edit_event"){
+          const e=getEvent(),f=args.p_fields,v=savedVenues.find(v=>v.id===f.venue_id);
+          sessionStorage.setItem("competition-event-edit",JSON.stringify(f));
+          if("state" in f || "organization_id" in f || args.p_expected_revision!==e.revision ||
+            (f.venue_id && (!v || v.state!==e.state || v.organization_id!==e.organization_id)))
+            return{error:{message:"Venue does not belong to this organization and state"}};
+          sessionStorage.setItem("competition-event",JSON.stringify({...e,...f,state:e.state,revision:e.revision+1,starts_at:f.starts_local+":00-05:00"}));
+        }
         if(args.p_command==="create_tournament"){
           const record={...args.p_fields,id:args.p_tournament,status:"draft",revision:0};
           for(const field of ["csr_min","csr_max","ppr_min","ppr_max","entry_capacity"])record[field]=record[field]?Number(record[field]):null;
@@ -1066,9 +1083,180 @@ async function mockCompetitionAuth(page) {
     })
   );
 }
-test("director creates a private event, configures a tournament and restores its route", async ({
+test("director dashboards filter authorized events and retain real actions in both themes", async ({
+  page,
+}, info) => {
+  const event = {
+    id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    name: "Friday Live",
+    venue: "QA Hall",
+    city: "Raleigh",
+    state: "NC",
+    event_tier: "local",
+    status: "live",
+    time_zone: "America/New_York",
+    starts_at: "2027-01-15T23:00:00Z",
+  };
+  await page.addInitScript((event) => {
+    if (!sessionStorage.getItem("competition-event"))
+      sessionStorage.setItem("competition-event", JSON.stringify(event));
+    if (!localStorage.getItem("ucl-theme")) localStorage.setItem("ucl-theme", "light");
+  }, event);
+  await mockCompetitionAuth(page);
+  await page.goto("/");
+  await page.locator('[data-action="entrylogin"]').click();
+  await page.locator("[name=email]").fill("qa@example.invalid");
+  await page.locator("[name=password]").fill("not-real-password");
+  await page.locator("#uclAuthSubmit").click();
+  await expect(page.locator("#view h1")).toHaveText("Director Dashboard");
+  await expect(page.locator(".director-hub-events")).toContainText("Friday Live");
+  await expect(
+    page.locator(".director-hub-events").getByRole("link", { name: "Board Control" })
+  ).toBeVisible();
+  await expect(page.locator(".director-status-metric.live strong")).toHaveText("1");
+  await expect(page.locator("#view")).not.toContainText("next competition milestone");
+  await snap(page, info, "director-hub-light");
+  await page.locator(".director-status-metric.live").click();
+  await expect(page.locator(".director-status-tab[aria-current]")).toHaveText("Live");
+  await expect(page.locator(".director-portfolio-row")).toHaveCount(1);
+  await page.locator(".director-status-metric.draft").click();
+  await expect(page.locator(".director-portfolio-row")).toHaveCount(0);
+  await expect(page.locator(".director-status-metric.live strong")).toHaveText("1");
+  await page.locator(".director-status-tabs").getByRole("link", { name: "All Events" }).click();
+  await expect(page.locator(".director-portfolio-row")).toHaveCount(1);
+  await page.locator("#directorFilterForm [name=search]").fill("No Such Venue");
+  await page.locator("#directorFilterForm").getByRole("button", { name: "Search" }).click();
+  await expect(page.locator(".director-portfolio-row")).toHaveCount(0);
+  // Clearing the field and switching status must not retain a stale search.
+  await page.locator("#directorFilterForm [name=search]").fill("");
+  await page.locator(".director-status-metric.live").click();
+  await expect(page.locator(".director-portfolio-row")).toHaveCount(1);
+  await expect(page.locator("#directorFilterForm [name=search]")).toHaveValue("");
+  await page.locator("#directorFilterForm [name=search]").fill("QA Hall");
+  await page.locator("#directorFilterForm").getByRole("button", { name: "Search" }).click();
+  await expect(page.locator(".director-portfolio-row")).toHaveCount(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
+    true
+  );
+  await snap(page, info, "events-portfolio-light");
+  await page.evaluate(() => localStorage.setItem("ucl-theme", "dark"));
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect(page.locator(".director-portfolio-row")).toHaveCount(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
+    true
+  );
+  await snap(page, info, "events-portfolio-dark");
+  await page.getByRole("link", { name: "Create Event" }).click();
+  await expect(page.locator("[data-setup-summary]")).toContainText("Unnamed Event");
+  await expect(page.locator("[name=event_tier]")).toHaveValue("local");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
+    true
+  );
+  await snap(page, info, "event-creation-dark");
+});
+
+test("multi-state national director can create across states but cannot copy out-of-state venues while editing", async ({
   page,
 }) => {
+  const nc = "33333333-3333-3333-3333-333333333333",
+    annex = "33333333-3333-4333-8333-333333333334",
+    sc = "33333333-3333-4333-8333-333333333335";
+  await mockCompetitionAuth(page, { multiStateVenues: true });
+  await page.goto("/");
+  await page.locator('[data-action="entrylogin"]').click();
+  await page.locator("[name=email]").fill("qa@example.invalid");
+  await page.locator("[name=password]").fill("not-real-password");
+  await page.locator("#uclAuthSubmit").click();
+  await expect(page.locator("#view h1")).toHaveText("Director Dashboard");
+  await page.getByRole("link", { name: "Create Event" }).click();
+  const form = page.locator("#uclEventDraftForm");
+  const venueSelect = form.locator("[name=venue_id]"),
+    state = form.locator("[name=state]"),
+    summary = form.locator("[data-setup-summary]"),
+    address = form.locator("[name=venue_address]");
+  await expect(venueSelect.locator("option")).toHaveCount(4);
+  await venueSelect.selectOption(sc);
+  await expect(state).toHaveValue("SC");
+  await expect(address).toHaveValue("300 Fictional SC St");
+  await expect(summary).toContainText("QA SC Hall · Greenville · SC");
+  await venueSelect.selectOption(nc);
+  await expect(state).toHaveValue("NC");
+  await form.locator("[name=name]").fill("Multi-State QA Event");
+  await form.locator("[name=starts_local]").fill("2027-01-15T18:00");
+  await form.getByRole("button", { name: "Save Event Draft" }).click();
+  await expect(page.locator("#view h1")).toHaveText("Multi-State QA Event");
+  await page.getByRole("link", { name: "Edit Event" }).click();
+  await expect(page.locator("#view h1")).toHaveText("Edit Event");
+  await expect(state).toBeDisabled();
+  await expect(state).toHaveValue("NC");
+  await expect(venueSelect.locator("option")).toHaveCount(3);
+  await expect(venueSelect.locator(`option[value="${sc}"]`)).toHaveCount(0);
+  await venueSelect.selectOption(annex);
+  await expect(address).toHaveValue("200 Fictional NC St");
+  await expect(summary).toContainText("QA NC Annex · Cary · NC");
+  // Same-state selection still saves; the RPC payload omits locked jurisdiction.
+  await address.fill("201 Fictional NC St");
+  await expect(venueSelect).toHaveValue("");
+  await venueSelect.selectOption(annex);
+  await form.getByRole("button", { name: "Save Event", exact: true }).click();
+  await expect(page.locator("#view h1")).toHaveText("Multi-State QA Event");
+  const firstWrite = await page.evaluate(() =>
+    JSON.parse(sessionStorage.getItem("competition-event-edit"))
+  );
+  expect(firstWrite.venue_id).toBe(annex);
+  expect(firstWrite).not.toHaveProperty("state");
+  expect(firstWrite).not.toHaveProperty("organization_id");
+  await page.getByRole("link", { name: "Edit Event" }).click();
+  await expect(venueSelect).toHaveValue(annex);
+  await expect(state).toHaveValue("NC");
+  await expect(venueSelect.locator("option")).toHaveCount(3);
+  // A restrictive search must not discard an already selected in-state venue.
+  await form.locator("[name=venue_search]").fill("QA SC Hall");
+  await form.getByRole("button", { name: "Search Venues" }).click();
+  await expect(form.locator("[data-venue-status]")).toContainText("No saved venues found");
+  await expect(venueSelect).toHaveValue(annex);
+  await expect(venueSelect.locator(`option[value="${sc}"]`)).toHaveCount(0);
+  // Exercise the defensive handler independently of the visible choices, as if
+  // a stale option survived a search or was inserted by another UI path.
+  await venueSelect.evaluate((el, id) => {
+    el.add(new Option("QA SC Hall", id));
+    el.value = id;
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  }, sc);
+  await expect(venueSelect).toHaveValue("");
+  await expect(form.locator("[data-venue-status]")).toContainText("unavailable");
+  await expect(state).toHaveValue("NC");
+  await expect(address).toHaveValue("200 Fictional NC St");
+  await expect(form.locator("[name=venue]")).toHaveValue("QA NC Annex");
+  await expect(form.locator("[name=city]")).toHaveValue("Cary");
+  await expect(form.locator("[name=postal_code]")).toHaveValue("27513");
+  await expect(summary).toContainText("QA NC Annex · Cary · NC");
+  await expect(summary).not.toContainText("Greenville");
+  // A manual edit after the rejected selection cannot inherit an out-of-state
+  // address, city, ZIP, venue id, or jurisdiction.
+  await address.fill("201 Fictional NC St");
+  await expect(venueSelect).toHaveValue("");
+  await expect(summary).toContainText("QA NC Annex · Cary · NC");
+  await form.getByRole("button", { name: "Save Event", exact: true }).click();
+  await expect(page.locator("#view h1")).toHaveText("Multi-State QA Event");
+  const manualWrite = await page.evaluate(() =>
+    JSON.parse(sessionStorage.getItem("competition-event-edit"))
+  );
+  expect(manualWrite).toMatchObject({
+    venue_id: "",
+    venue_address: "201 Fictional NC St",
+    venue: "QA NC Annex",
+    city: "Cary",
+    postal_code: "27513",
+  });
+  expect(manualWrite).not.toHaveProperty("state");
+  expect(manualWrite).not.toHaveProperty("organization_id");
+});
+
+test("director creates a private event, configures a tournament and restores its route", async ({
+  page,
+}, info) => {
   await mockCompetitionAuth(page);
   await page.goto("/");
   await page.locator('[data-action="entrylogin"]').click();
@@ -1088,6 +1276,32 @@ test("director creates a private event, configures a tournament and restores its
   await form.locator("[name=door_fee_enabled]").check();
   await form.locator("[name=door_fee]").fill("5.00");
   await form.locator("[name=starts_local]").fill("2027-01-15T18:00");
+  await expect(form.locator("[data-setup-summary]")).toContainText("Friday QA Competition");
+  await expect(form.locator("[data-setup-summary]")).toContainText("QA Hall");
+  await expect(form.locator("[data-setup-summary]")).toContainText("$5.00");
+  await expect(form.locator("[data-setup-summary]")).toContainText("2027-01-15 18:00");
+  expect(await page.evaluate(() => sessionStorage.getItem("competition-event"))).toBeNull();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
+    true
+  );
+  // Director layouts are CSS-responsive; resizing must never discard unsaved configuration.
+  const originalViewport = page.viewportSize();
+  await page.setViewportSize({
+    width: originalViewport.width > 780 ? 700 : 1050,
+    height: originalViewport.height,
+  });
+  await page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+  );
+  await expect(form.locator("[name=name]")).toHaveValue("Friday QA Competition");
+  await expect(form.locator("[name=venue]")).toHaveValue("QA Hall");
+  await page.setViewportSize(originalViewport);
+  await page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+  );
+  await expect(form.locator("[name=starts_local]")).toHaveValue("2027-01-15T18:00");
+  await snap(page, info, "event-creation-review");
+  await expect(form.locator("[name=name]")).toHaveValue("Friday QA Competition");
   await form.getByRole("button", { name: "Save Event Draft" }).click();
   await expect(page.getByRole("heading", { name: "Friday QA Competition" })).toBeVisible();
   await expect(page).toHaveURL(/#director\/competition\/[0-9a-f-]{36}$/);
@@ -1095,12 +1309,27 @@ test("director creates a private event, configures a tournament and restores its
   await expect(page.getByRole("heading", { name: "Create Tournament", exact: true })).toBeVisible();
   const tournament = page.locator('[data-competition-command="create_tournament"]');
   await tournament.locator("[name=name]").fill("Doubles Swap QA");
+  await expect(tournament.locator("[name=qualification_rounds]")).toBeHidden();
+  await tournament.locator("[name=format]").selectOption("fixed_doubles");
+  await expect(tournament.locator("[data-capacity-hint]")).toContainText("teams");
+  await tournament.locator("[name=entry_capacity]").fill("24");
+  await expect(tournament.locator("[data-setup-summary]")).toContainText("24 teams");
   await tournament.locator("[name=format]").selectOption("doubles_swap");
+  await expect(tournament.locator("[data-setup-summary]")).toContainText("24 players");
+  await expect(tournament.locator("[name=qualification_rounds]")).toBeVisible();
+  await expect(tournament.locator("[name=seeding_method]")).toHaveValue("qualification");
   await tournament.locator("[name=qualification_rounds]").fill("4");
   await tournament.locator("[name=pairing_method]").selectOption("top_bottom");
   await tournament.locator("[name=entry_fee_enabled]").check();
   await tournament.locator("[name=entry_fee]").fill("12.50");
   await tournament.locator("[name=csr_min]").fill("1400");
+  await expect(tournament.locator("[data-setup-summary]")).toContainText("1400 – Any");
+  await expect(tournament.locator("[data-setup-summary]")).toContainText("Top / Bottom");
+  await expect(tournament.locator("[data-setup-summary]")).toContainText("$12.50");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
+    true
+  );
+  await snap(page, info, "tournament-creation-review");
   await tournament.getByRole("button", { name: "Create Tournament" }).click();
   await expect(page.getByText("Doubles Swap QA", { exact: true })).toBeVisible();
   await expect(page.getByText("$12.50", { exact: true })).toBeVisible();

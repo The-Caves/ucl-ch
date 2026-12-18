@@ -1,4 +1,9 @@
-import { eventCreateForm, competitionPage } from "./competition-management.js";
+import {
+  eventCreateForm,
+  competitionPage,
+  eventStatusMetrics,
+  directorEventRow,
+} from "./competition-management.js";
 import { BRAND } from "./brand.js";
 import { CSR_LABEL, OPPR_LABEL } from "./metric-labels.js";
 import { renderPlayerAvatar } from "./favorites.js";
@@ -924,14 +929,22 @@ export function directorWorkspaceView({
       filters
     );
   else
-    content = `<div class="director-metrics">${metric("competition", counts.live, "Live Events")}${metric("competition", counts.events, "Events in Scope")}${metric("directory", counts.directors, "Directors in Scope")}${canReview ? metric("approvals", counts.pending, "Pending Approvals") : ""}</div><div class="admin-overview-grid">${panel(
-      "Competition Activity",
-      (events
-        .slice(0, 3)
-        .map((r) => eventRecord(r))
-        .join("") || empty("No events in your scope yet. Create a draft to get started.")) +
-        link("Events and Tournaments", "competition")
-    )}${canReview ? panel("Your Approval Queue", (approvals.slice(0, 3).map(approvalRecord).join("") || empty("No pending applications in your approval scope.")) + link("View All Approvals", "approvals")) : ""}${panel("Director Network", (directors.slice(0, 3).map(directorRecord).join("") || empty("No active director appointments in your scope.")) + link("Open Director Directory", "directory"))}${panel("Event Setup", empty("Create and organize your staging event drafts. Publishing, registration and live scoring are the next competition milestone.") + link("Manage Events", "competition"))}</div>`;
+    content = `<div class="director-hub">
+      <section class="director-hub-actions"><div><h2>Competition Operations</h2><p>${escapeHtml(scope)} · ${escapeHtml(counts.events ?? "—")} ${counts.events === 1 ? "Event" : "Events"} in Scope</p></div><div class="director-hub-buttons"><a class="entry-button secondary comp-link" href="#director/competition" data-action="entrydirectorpage:competition">Manage Events</a>${draftWorkspace?.organizations?.length && draftWorkspace?.stateCodes?.length ? '<a class="entry-button primary comp-link" href="#director/competition/new" data-action="entrycompetition:/new">+ Create Event</a>' : ""}</div></section>
+      ${eventStatusMetrics(counts)}
+      <div class="director-hub-grid">
+        <section class="admin-data-panel panel director-hub-events"><h2>Competition Activity</h2><div class="director-portfolio-list">${
+          events
+            .slice(0, 3)
+            .map((r) => directorEventRow(r, true))
+            .join("") || empty("No events in your scope yet. Create an event draft to get started.")
+        }</div>${link("View All Events", "competition")}</section>
+        <div class="director-hub-side">
+          ${canReview ? panel("Your Approval Queue", `<a class="director-hub-total" href="#director/approvals" data-action="entrydirectorpage:approvals"><strong>${escapeHtml(counts.pending ?? "—")}</strong><span>Pending Approvals</span></a>` + (approvals.slice(0, 2).map(approvalRecord).join("") || empty("No pending applications in your approval scope.")) + link("View All Approvals", "approvals")) : ""}
+          ${panel("Director Network", `<a class="director-hub-total" href="#director/directory" data-action="entrydirectorpage:directory"><strong>${escapeHtml(counts.directors ?? "—")}</strong><span>Directors in Scope</span></a>` + (directors.slice(0, 2).map(directorRecord).join("") || empty("No active director appointments in your scope.")) + link("Open Director Directory", "directory"))}
+        </div>
+      </div>
+    </div>`;
   return `<div class="admin-surface director-surface"><header class="admin-command-header"><div class="admin-header-title"><span class="admin-wordmark">UCL</span><div><strong>Director Hub</strong><small>${escapeHtml(scope)}</small></div></div><div class="admin-header-tools"><button class="admin-header-link" data-action="entryrefresh">Refresh</button><button class="admin-header-link director-switch" data-action="entryswitch:player">Player View</button><button class="admin-header-link admin-settings-icon" aria-label="Settings" data-action="settings">${adminGear}</button><button class="admin-header-link admin-signout" data-action="entrysignout">Sign Out</button></div></header><div class="director-top-nav" aria-label="Director Navigation">${nav}</div><details class="admin-mobile-nav director-mobile-nav"><summary>Menu <strong>${selected.label}</strong></summary><nav aria-label="Mobile Director Navigation">${nav}</nav></details><div class="admin-workspace"><main class="admin-dashboard-main" id="director-page" tabindex="-1">${selected.id === "competition" && operations && !operations.loading && !operations.error ? "" : `<header class="admin-page-heading"><h1>${selected.id === "overview" ? "Director Dashboard" : selected.label}</h1>${selected.id === "overview" ? `<p class="director-welcome-name">Welcome, ${escapeHtml(name)}.</p>` : ""}</header>`}${message ? `<p role="status" class="entry-message">${escapeHtml(message)}</p>` : ""}${content}</main></div></div>`;
 }
 
