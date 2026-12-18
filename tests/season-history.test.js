@@ -72,7 +72,7 @@ test("doubles rating is built from completed teams and distinguishes singles fro
   const players = Array.from({ length: 8 }, (_, i) => ({ id: i + 1 }));
   const rates = doublesRatings(players, matches);
   const first = rates.find((p) => p.id === 1);
-  assert.ok(first.games >= 8);
+  assert.ok(first.games >= 10);
   assert.ok(first.rating > 1500);
   assert.equal(first.provisional, false);
   assert.ok(

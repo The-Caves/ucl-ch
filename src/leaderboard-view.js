@@ -1,3 +1,4 @@
+import { CSR_MIN_GAMES } from "./rating-eligibility.js";
 import { CSR_LABEL } from "./metric-labels.js";
 
 const esc = (s) =>
@@ -65,7 +66,7 @@ export function renderLeaderboardDirectory({
     visible = rows.slice(0, max),
     top = visible.filter((p) => p.qualified),
     developing = visible.filter((p) => !p.qualified),
-    minimum = format === "doubles" ? 8 : 10;
+    minimum = CSR_MIN_GAMES;
   const playerRow = (p) =>
     '<div class="leaderboard-player-row"><div class="leaderboard-rank ' +
     (p.qualified ? "ranked" : "unranked") +

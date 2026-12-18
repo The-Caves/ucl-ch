@@ -57,7 +57,7 @@ test("doubles leaderboard uses doubles wins and independent ranking", () => {
     doubles = buildLeaderboard(BASE_PLAYERS, rows, "doubles");
   assert.equal(singles.find((p) => p.id === 1).games, 14);
   assert.equal(doubles.find((p) => p.id === 1).games, 9);
-  assert.equal(doubles.find((p) => p.id === 1).globalRank, 1);
+  assert.equal(doubles.find((p) => p.id === 1).globalRank, null);
   assert.equal(doubles.find((p) => p.id === 2).wins, 0);
 });
 test("state and city choices are based on roster; geographic ranks do not change while text-searching", () => {
@@ -105,4 +105,30 @@ test("leaderboard can rank PPR and win percentage without ranking missing PPR", 
     [2, 1, 3]
   );
   assert.equal(w[0].metricValue, 80);
+});
+
+test("both CSR previews qualify only at ten completed games, never count in-progress games", async () => {
+  const { rating } = await import("../src/engine.js");
+  const { doublesRatings } = await import("../src/player-statistics.js");
+  for (const format of ["singles", "doubles"]) {
+    const doubles = format === "doubles";
+    const preview = doubles ? doublesRatings : rating;
+    const match = {
+      status: "Final",
+      a: doubles ? [1, 3] : 1,
+      b: doubles ? [2, 4] : 2,
+      scoreA: 21,
+      scoreB: 12,
+    };
+    for (const count of [8, 9, 10]) {
+      const games = Array.from({ length: count }, (_, i) => ({ ...match, id: String(i) }));
+      games.push({ ...match, id: "unfinished", status: "In Progress" });
+      const row = buildLeaderboard(BASE_PLAYERS, games, format).find((p) => p.id === 1);
+      const rated = preview(BASE_PLAYERS, games).find((p) => p.id === 1);
+      assert.equal(row.games, count);
+      assert.equal(row.qualified, count === 10);
+      assert.equal(row.globalRank, count === 10 ? 1 : null);
+      assert.equal(rated.provisional, count < 10);
+    }
+  }
 });

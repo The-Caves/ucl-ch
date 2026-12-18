@@ -1,3 +1,4 @@
+import { csrEligible } from "./rating-eligibility.js";
 import { boardBatteryLabel, buildRoundRequest, deviceConnection } from "./live-competition.js";
 import { createLiveRefresh, definitiveScoreError, subscribeLiveSignals } from "./live-refresh.js";
 import { CSR_LABEL, OPPR_LABEL } from "./metric-labels.js";
@@ -506,7 +507,7 @@ const current = () =>
     wins: 0,
     provisional: true,
   };
-const qualified = () => current().games >= 10;
+const qualified = () => csrEligible(current().games);
 const ppr = () => {
   const s = playerStats(state.matches, state.scorecards, playerId);
   return s.rounds ? s.ppr.toFixed(2) : null;

@@ -44,6 +44,7 @@ export const PUBLIC_FILES = [
   "src/bracket-layout.js",
   "src/season-history.js",
   "src/player-statistics.js",
+  "src/rating-eligibility.js",
   "src/tournament-search.js",
   "src/leaderboard.js",
   "src/leaderboard-view.js",
