@@ -44,18 +44,18 @@ set local role anon;
 do $$ begin
  begin perform public.player_registration_options(); insert into player_reg_qa values('Anonymous discovery denied',false);
  exception when insufficient_privilege then insert into player_reg_qa values('Anonymous discovery denied',true); end;
- begin perform public.player_register(pg_temp.qa_id(201),pg_temp.qa_id(301)); insert into player_reg_qa values('Anonymous registration denied',false);
+ begin perform public.player_register(pg_temp.qa_id(201),pg_temp.qa_id(301),null::text); insert into player_reg_qa values('Anonymous registration denied',false);
  exception when insufficient_privilege then insert into player_reg_qa values('Anonymous registration denied',true); end;
 end $$;
 reset role;
 
 set local role authenticated;
 do $$
-declare e uuid:=pg_temp.qa_id(201); res jsonb; n int; notice uuid; before_read text;
+declare e uuid:=pg_temp.qa_id(201); res jsonb; tokens jsonb; n int; notice uuid; before_read text;
 begin
  perform set_config('request.jwt.claim.sub',pg_temp.qa_id(2)::text,true);
  insert into player_reg_qa values('Disabled registration absent from discovery',jsonb_array_length(public.player_registration_options())=0);
- begin perform public.player_register(e,pg_temp.qa_id(301)); insert into player_reg_qa values('Disabled registration denied',false);
+ begin perform public.player_register(e,pg_temp.qa_id(301),null::text); insert into player_reg_qa values('Disabled registration denied',false);
  exception when insufficient_privilege then insert into player_reg_qa values('Disabled registration denied',true); end;
  begin perform public.set_player_registration(e,pg_temp.qa_id(301),0,true); insert into player_reg_qa values('Player cannot enable registration',false);
  exception when insufficient_privilege then insert into player_reg_qa values('Player cannot enable registration',true); end;
@@ -73,39 +73,40 @@ begin
  insert into player_reg_qa values('Repeat opt-in is idempotent',(res->>'revision')::int=1);
  perform set_config('request.jwt.claim.sub',pg_temp.qa_id(2)::text,true);
  res:=public.player_registration_options();
+ select jsonb_object_agg(v->>'tournament_id',v->>'configuration_token') into tokens from jsonb_array_elements(res) v;
  insert into player_reg_qa values('Only six open opted-in tournaments visible',jsonb_array_length(res)=6 and not exists(select 1 from jsonb_array_elements(res) v where v->>'event_id'<>e::text));
  insert into player_reg_qa values('No roster or private profile projection',not exists(select 1 from jsonb_array_elements(res) v where v ?| array['participants','email','city','organization_id','venue_id','profiles']));
  insert into player_reg_qa values('Literal bounded search',jsonb_array_length(public.player_registration_options('Entry QA 302'))=1 and jsonb_array_length(public.player_registration_options('%'))=0);
- begin perform public.player_register(pg_temp.qa_id(202),pg_temp.qa_id(301)); insert into player_reg_qa values('Mismatched event and tournament denied',false);
+ begin perform public.player_register(pg_temp.qa_id(202),pg_temp.qa_id(301),(tokens->>(pg_temp.qa_id(301))::text)); insert into player_reg_qa values('Mismatched event and tournament denied',false);
  exception when insufficient_privilege then insert into player_reg_qa values('Mismatched event and tournament denied',true); end;
- begin perform public.player_register(e,pg_temp.qa_id(306)); insert into player_reg_qa values('Future registration window denied',false);
+ begin perform public.player_register(e,pg_temp.qa_id(306),null::text); insert into player_reg_qa values('Future registration window denied',false);
  exception when invalid_parameter_value then insert into player_reg_qa values('Future registration window denied',sqlerrm='The registration window is closed'); end;
- begin perform public.player_register(e,pg_temp.qa_id(307)); insert into player_reg_qa values('Unrated player cannot bypass eligibility',false);
+ begin perform public.player_register(e,pg_temp.qa_id(307),(tokens->>(pg_temp.qa_id(307))::text)); insert into player_reg_qa values('Unrated player cannot bypass eligibility',false);
  exception when invalid_parameter_value then insert into player_reg_qa values('Unrated player cannot bypass eligibility',sqlerrm like 'Player does not meet%'); end;
- begin perform public.player_register(e,pg_temp.qa_id(301),pg_temp.qa_id(3)); insert into player_reg_qa values('Singles cannot register another identity',false);
+ begin perform public.player_register(e,pg_temp.qa_id(301),(tokens->>(pg_temp.qa_id(301))::text),pg_temp.qa_id(3)); insert into player_reg_qa values('Singles cannot register another identity',false);
  exception when invalid_parameter_value then insert into player_reg_qa values('Singles cannot register another identity',true); end;
  for n in 301..305 loop
   if n<>302 then
-   res:=public.player_register(e,pg_temp.qa_id(n));
+   res:=public.player_register(e,pg_temp.qa_id(n),(tokens->>(pg_temp.qa_id(n))::text));
    insert into player_reg_qa values('Own registration accepted format '||n,(res->>'changed')::boolean and res->>'status'='registered');
-   res:=public.player_register(e,pg_temp.qa_id(n));
+   res:=public.player_register(e,pg_temp.qa_id(n),(tokens->>(pg_temp.qa_id(n))::text));
    insert into player_reg_qa values('Own registration idempotent format '||n,not (res->>'changed')::boolean);
   end if;
  end loop;
  insert into player_reg_qa values('Own registration status in discovery',exists(select 1 from jsonb_array_elements(public.player_registration_options()) v where v->>'tournament_id'=pg_temp.qa_id(301)::text and (v->>'already_registered')::boolean));
- begin perform public.player_register(e,pg_temp.qa_id(302)); insert into player_reg_qa values('Doubles requires a partner',false);
+ begin perform public.player_register(e,pg_temp.qa_id(302),(tokens->>(pg_temp.qa_id(302))::text)); insert into player_reg_qa values('Doubles requires a partner',false);
  exception when invalid_parameter_value then insert into player_reg_qa values('Doubles requires a partner',true); end;
- begin perform public.player_register(e,pg_temp.qa_id(302),pg_temp.qa_id(2)); insert into player_reg_qa values('Cannot partner self',false);
+ begin perform public.player_register(e,pg_temp.qa_id(302),(tokens->>(pg_temp.qa_id(302))::text),pg_temp.qa_id(2)); insert into player_reg_qa values('Cannot partner self',false);
  exception when invalid_parameter_value then insert into player_reg_qa values('Cannot partner self',true); end;
  for n in 4..9 loop
   if n in (4,8,9) then
-   begin perform public.player_register(e,pg_temp.qa_id(302),pg_temp.qa_id(n)); insert into player_reg_qa values('Unavailable partner rejected '||n,false);
+   begin perform public.player_register(e,pg_temp.qa_id(302),(tokens->>(pg_temp.qa_id(302))::text),pg_temp.qa_id(n)); insert into player_reg_qa values('Unavailable partner rejected '||n,false);
    exception when insufficient_privilege then insert into player_reg_qa values('Unavailable partner rejected '||n,true); end;
   end if;
  end loop;
- res:=public.player_register(e,pg_temp.qa_id(302),pg_temp.qa_id(3));
+ res:=public.player_register(e,pg_temp.qa_id(302),(tokens->>(pg_temp.qa_id(302))::text),pg_temp.qa_id(3));
  insert into player_reg_qa values('One player registers both team members',(res->>'changed')::boolean and res->>'status'='registered');
- res:=public.player_register(e,pg_temp.qa_id(302),pg_temp.qa_id(3));
+ res:=public.player_register(e,pg_temp.qa_id(302),(tokens->>(pg_temp.qa_id(302))::text),pg_temp.qa_id(3));
  insert into player_reg_qa values('Doubles duplicate request does not create a second registration',not (res->>'changed')::boolean);
  insert into player_reg_qa values('Actor has no partner notice',jsonb_array_length(public.my_registration_notices())=0);
  insert into player_reg_qa values('Actor sees only five own registrations',jsonb_array_length(public.my_player_registrations())=5);
@@ -116,27 +117,27 @@ begin
  res:=public.read_registration_notice(notice); before_read:=res->>'read_at';
  res:=public.read_registration_notice(notice);
  insert into player_reg_qa values('Recipient can mark notice read idempotently',before_read is not null and res->>'read_at'=before_read);
- res:=public.player_register(e,pg_temp.qa_id(301));
+ res:=public.player_register(e,pg_temp.qa_id(301),(tokens->>(pg_temp.qa_id(301))::text));
  insert into player_reg_qa values('Second singles player reaches exact cap',(res->>'changed')::boolean);
  perform set_config('request.jwt.claim.sub',pg_temp.qa_id(5)::text,true);
  insert into player_reg_qa values('Unrelated player cannot read notices',jsonb_array_length(public.my_registration_notices())=0);
  insert into player_reg_qa values('Unrelated player cannot read other registrations',jsonb_array_length(public.my_player_registrations())=0);
  begin perform public.read_registration_notice(notice); insert into player_reg_qa values('Unrelated player cannot mark notice',false);
  exception when insufficient_privilege then insert into player_reg_qa values('Unrelated player cannot mark notice',true); end;
- begin perform public.player_register(e,pg_temp.qa_id(301)); insert into player_reg_qa values('Self registration cannot exceed singles capacity',false);
+ begin perform public.player_register(e,pg_temp.qa_id(301),(tokens->>(pg_temp.qa_id(301))::text)); insert into player_reg_qa values('Self registration cannot exceed singles capacity',false);
  exception when invalid_parameter_value then insert into player_reg_qa values('Self registration cannot exceed singles capacity',sqlerrm='Tournament capacity reached'); end;
- begin perform public.player_register(e,pg_temp.qa_id(302),pg_temp.qa_id(3)); insert into player_reg_qa values('Partner already on team refused',false);
+ begin perform public.player_register(e,pg_temp.qa_id(302),(tokens->>(pg_temp.qa_id(302))::text),pg_temp.qa_id(3)); insert into player_reg_qa values('Partner already on team refused',false);
  exception when invalid_parameter_value then insert into player_reg_qa values('Partner already on team refused',sqlerrm like 'One or both players are already registered%'); end;
- res:=public.player_register(e,pg_temp.qa_id(302),pg_temp.qa_id(6));
+ res:=public.player_register(e,pg_temp.qa_id(302),(tokens->>(pg_temp.qa_id(302))::text),pg_temp.qa_id(6));
  insert into player_reg_qa values('Second team reaches exact team cap',(res->>'changed')::boolean);
  perform set_config('request.jwt.claim.sub',pg_temp.qa_id(7)::text,true);
- begin perform public.player_register(e,pg_temp.qa_id(302),pg_temp.qa_id(1)); insert into player_reg_qa values('Self registration cannot exceed team capacity',false);
+ begin perform public.player_register(e,pg_temp.qa_id(302),(tokens->>(pg_temp.qa_id(302))::text),pg_temp.qa_id(1)); insert into player_reg_qa values('Self registration cannot exceed team capacity',false);
  exception when invalid_parameter_value then insert into player_reg_qa values('Self registration cannot exceed team capacity',sqlerrm='Team capacity reached'); end;
  perform set_config('request.jwt.claim.sub',pg_temp.qa_id(8)::text,true);
  begin perform public.player_registration_options(); insert into player_reg_qa values('Banned actor denied',false);
  exception when insufficient_privilege then insert into player_reg_qa values('Banned actor denied',true); end;
  perform set_config('request.jwt.claim.sub',pg_temp.qa_id(9)::text,true);
- begin perform public.player_register(e,pg_temp.qa_id(303)); insert into player_reg_qa values('Unconfirmed actor denied',false);
+ begin perform public.player_register(e,pg_temp.qa_id(303),(tokens->>(pg_temp.qa_id(303))::text)); insert into player_reg_qa values('Unconfirmed actor denied',false);
  exception when insufficient_privilege then insert into player_reg_qa values('Unconfirmed actor denied',true); end;
  perform set_config('request.jwt.claim.sub',pg_temp.qa_id(11)::text,true);
  begin perform public.player_registration_options(); insert into player_reg_qa values('Administrator cannot register as player',false);
@@ -145,7 +146,7 @@ begin
  res:=public.set_player_registration(e,pg_temp.qa_id(303),2,false);
  insert into player_reg_qa values('Director can disable after initial player entry',not (res->>'player_registration_enabled')::boolean);
  perform set_config('request.jwt.claim.sub',pg_temp.qa_id(5)::text,true);
- begin perform public.player_register(e,pg_temp.qa_id(303)); insert into player_reg_qa values('Disabled after registration denies new player',false);
+ begin perform public.player_register(e,pg_temp.qa_id(303),(tokens->>(pg_temp.qa_id(303))::text)); insert into player_reg_qa values('Disabled after registration denies new player',false);
  exception when insufficient_privilege then insert into player_reg_qa values('Disabled after registration denies new player',true); end;
  perform set_config('request.jwt.claim.sub',pg_temp.qa_id(2)::text,true);
  insert into player_reg_qa values('Own registration remains visible after opt-out',exists(select 1 from jsonb_array_elements(public.my_player_registrations()) v where v->>'tournament_id'=pg_temp.qa_id(303)::text));

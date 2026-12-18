@@ -5,6 +5,65 @@
 -- arbitrary participants. No public roster, payments, or spectator access.
 alter table public.tournaments add column player_registration_enabled boolean not null default false;
 
+-- Separate confirmation versions from the operational revision: first entry,
+-- check-in, bracket bookkeeping, and changes to another child must not make
+-- an otherwise unchanged registration confirmation stale. Keep both explicit
+-- allowlists in sync when introducing new player-facing configuration fields.
+alter table public.events add column registration_config_revision bigint not null default 0;
+alter table public.tournaments add column registration_config_revision bigint not null default 0;
+
+create function app_private.bump_event_registration_config()
+returns trigger language plpgsql security invoker set search_path=''
+as $$
+begin
+  new.registration_config_revision:=old.registration_config_revision;
+  if (new.name,new.description,new.venue,new.venue_id,new.venue_address,new.city,new.state,new.postal_code,
+      new.event_tier,new.time_zone,new.starts_at,new.ends_at,new.registration_opens_at,new.registration_closes_at,
+      new.participant_capacity,new.door_fee_cents,new.status)
+    is distinct from
+     (old.name,old.description,old.venue,old.venue_id,old.venue_address,old.city,old.state,old.postal_code,
+      old.event_tier,old.time_zone,old.starts_at,old.ends_at,old.registration_opens_at,old.registration_closes_at,
+      old.participant_capacity,old.door_fee_cents,old.status) then
+    new.registration_config_revision:=old.registration_config_revision+1;
+  end if;
+  return new;
+end $$;
+revoke all on function app_private.bump_event_registration_config() from public,anon,authenticated;
+create trigger event_registration_config_revision before update on public.events
+  for each row execute function app_private.bump_event_registration_config();
+
+create function app_private.bump_tournament_registration_config()
+returns trigger language plpgsql security invoker set search_path=''
+as $$
+begin
+  new.registration_config_revision:=old.registration_config_revision;
+  if (new.name,new.description,new.format,new.elimination,new.round_limit,new.entry_capacity,
+      new.entry_fee_enabled,new.entry_fee_cents,new.csr_min,new.csr_max,new.ppr_min,new.ppr_max,
+      new.starts_at,new.ends_at,new.registration_opens_at,new.registration_closes_at,
+      new.seeding_method,new.qualification_rounds,new.pairing_method,new.rounders_elimination_team_size,
+      new.player_registration_enabled,new.frozen,new.status in ('draft','registration'))
+    is distinct from
+     (old.name,old.description,old.format,old.elimination,old.round_limit,old.entry_capacity,
+      old.entry_fee_enabled,old.entry_fee_cents,old.csr_min,old.csr_max,old.ppr_min,old.ppr_max,
+      old.starts_at,old.ends_at,old.registration_opens_at,old.registration_closes_at,
+      old.seeding_method,old.qualification_rounds,old.pairing_method,old.rounders_elimination_team_size,
+      old.player_registration_enabled,old.frozen,old.status in ('draft','registration')) then
+    new.registration_config_revision:=old.registration_config_revision+1;
+  end if;
+  return new;
+end $$;
+revoke all on function app_private.bump_tournament_registration_config() from public,anon,authenticated;
+create trigger tournament_registration_config_revision before update on public.tournaments
+  for each row execute function app_private.bump_tournament_registration_config();
+
+-- Scope the non-authorizing opaque token to both exact rows and versions.
+-- No private configuration values or roster data are encoded in the token.
+create function app_private.registration_configuration_token(e public.events,t public.tournaments)
+returns text language sql stable security invoker set search_path=''
+as $$ select encode(sha256(convert_to('ucl-registration-v1:'||e.id||':'||e.registration_config_revision||
+  ':'||t.id||':'||t.registration_config_revision,'UTF8')),'hex') $$;
+revoke all on function app_private.registration_configuration_token(public.events,public.tournaments) from public,anon,authenticated;
+
 create table app_private.registration_notices (
   id uuid primary key default gen_random_uuid(),
   recipient_id uuid not null references public.profiles(id),
@@ -67,8 +126,10 @@ as $$ begin
   if not t.player_registration_enabled then
     raise exception 'Player registration is unavailable' using errcode='42501'; end if;
   perform app_private.assert_registration_state(e,t);
-  if coalesce(t.registration_opens_at,e.registration_opens_at)>now()
-     or coalesce(t.registration_closes_at,e.registration_closes_at)<now() then
+  -- Actual wall clock after the parent/child locks, not transaction start:
+  -- a request blocked until after closing cannot enter a closed tournament.
+  if coalesce(t.registration_opens_at,e.registration_opens_at)>clock_timestamp()
+     or coalesce(t.registration_closes_at,e.registration_closes_at)<clock_timestamp() then
     raise exception 'The registration window is closed' using errcode='22023'; end if;
 end $$;
 revoke all on function app_private.assert_player_registration(public.events,public.tournaments) from public,anon,authenticated;
@@ -430,7 +491,7 @@ as $$ select app_private.set_player_registration(p_event,p_tournament,p_revision
 revoke all on function public.set_player_registration(uuid,uuid,bigint,boolean) from public,anon,authenticated;
 grant execute on function public.set_player_registration(uuid,uuid,bigint,boolean) to authenticated;
 
-create function app_private.player_register(p_event uuid,p_tournament uuid,p_partner uuid)
+create function app_private.player_register(p_event uuid,p_tournament uuid,p_configuration_token text,p_partner uuid)
 returns jsonb language plpgsql volatile security definer set search_path=''
 as $$
 declare e public.events; t public.tournaments; actor uuid:=(select auth.uid()); result jsonb;
@@ -442,6 +503,12 @@ begin
   select * into t from public.tournaments where id=p_tournament and event_id=e.id and organization_id=e.organization_id for update;
   if not found or not t.player_registration_enabled then raise exception 'Player registration is unavailable' using errcode='42501'; end if;
   perform app_private.assert_player_registration(e,t);
+  -- Compare only after acquiring the existing parent-first transaction locks.
+  -- Reject before touching participants, entries, rating decisions or notices.
+  if p_configuration_token is distinct from app_private.registration_configuration_token(e,t) then
+    raise exception 'Registration details changed. Refresh and review the tournament details before confirming again.'
+      using errcode='40001';
+  end if;
   if t.format='fixed_doubles' then
     if p_partner is null or p_partner=actor then raise exception 'Choose a distinct doubles partner' using errcode='22023'; end if;
     result:=app_private.team_registration_core(e.id,t.id,'register',actor,p_partner,null,true);
@@ -455,13 +522,13 @@ begin
   end if;
   return result;
 end $$;
-revoke all on function app_private.player_register(uuid,uuid,uuid) from public,anon,authenticated;
-grant execute on function app_private.player_register(uuid,uuid,uuid) to authenticated;
-create function public.player_register(p_event uuid,p_tournament uuid,p_partner uuid default null)
+revoke all on function app_private.player_register(uuid,uuid,text,uuid) from public,anon,authenticated;
+grant execute on function app_private.player_register(uuid,uuid,text,uuid) to authenticated;
+create function public.player_register(p_event uuid,p_tournament uuid,p_configuration_token text,p_partner uuid default null)
 returns jsonb language sql volatile security invoker set search_path=''
-as $$ select app_private.player_register(p_event,p_tournament,p_partner) $$;
-revoke all on function public.player_register(uuid,uuid,uuid) from public,anon,authenticated;
-grant execute on function public.player_register(uuid,uuid,uuid) to authenticated;
+as $$ select app_private.player_register(p_event,p_tournament,p_configuration_token,p_partner) $$;
+revoke all on function public.player_register(uuid,uuid,text,uuid) from public,anon,authenticated;
+grant execute on function public.player_register(uuid,uuid,text,uuid) to authenticated;
 
 -- Opt-in registration discovery only, not a public event or roster endpoint.
 -- Deliberately omit participant names, profiles, private metadata and venue IDs.
@@ -474,8 +541,13 @@ begin
   return coalesce((select jsonb_agg(to_jsonb(x) order by x.starts_at,x.tournament_id) from (
     select e.id as event_id,t.id as tournament_id,e.name as event_name,t.name as tournament_name,
       e.state,e.city as event_city,coalesce(t.starts_at,e.starts_at) as starts_at,e.time_zone,t.format,t.elimination,
-      t.entry_fee_enabled,t.entry_fee_cents,t.csr_min,t.csr_max,t.ppr_min,t.ppr_max,app_private.registration_capacity(t) as entry_capacity,
+      coalesce(t.ends_at,e.ends_at) as ends_at,
+      coalesce(t.registration_opens_at,e.registration_opens_at) as opens_at,
       coalesce(t.registration_closes_at,e.registration_closes_at) as closes_at,
+      t.entry_fee_enabled,t.entry_fee_cents,e.door_fee_cents,t.csr_min,t.csr_max,t.ppr_min,t.ppr_max,
+      t.round_limit,t.qualification_rounds,t.pairing_method,t.rounders_elimination_team_size,t.seeding_method,
+      app_private.registration_capacity(t) as entry_capacity,e.participant_capacity,
+      app_private.registration_configuration_token(e,t) as configuration_token,
       case when t.format in ('blind_draw_doubles','singles_swap','doubles_swap') then
         (select count(*) from app_private.tournament_player_registrations r where r.tournament_id=t.id and r.status<>'withdrawn')
       else (select count(*) from public.tournament_entries te where te.tournament_id=t.id and te.status<>'withdrawn') end as registered_count,
@@ -486,8 +558,8 @@ begin
       )) as already_registered
     from public.tournaments t join public.events e on e.id=t.event_id and e.organization_id=t.organization_id
     where t.player_registration_enabled and e.status='scheduled' and t.status in ('draft','registration') and not t.frozen
-      and (coalesce(t.registration_opens_at,e.registration_opens_at) is null or coalesce(t.registration_opens_at,e.registration_opens_at)<=now())
-      and (coalesce(t.registration_closes_at,e.registration_closes_at) is null or coalesce(t.registration_closes_at,e.registration_closes_at)>=now())
+      and (coalesce(t.registration_opens_at,e.registration_opens_at) is null or coalesce(t.registration_opens_at,e.registration_opens_at)<=statement_timestamp())
+      and (coalesce(t.registration_closes_at,e.registration_closes_at) is null or coalesce(t.registration_closes_at,e.registration_closes_at)>=statement_timestamp())
       and not exists(select 1 from public.matches m where m.tournament_id=t.id)
       and not exists(select 1 from public.tournament_entries te where te.tournament_id=t.id and (te.seed is not null or t.format in ('blind_draw_doubles','singles_swap','doubles_swap')))
       and (strpos(lower(e.name),term)>0 or strpos(lower(t.name),term)>0 or strpos(lower(coalesce(e.state,'')),term)>0)

@@ -39,6 +39,14 @@ registration_statement() {
     printf "select public.competition_registration_write('%s','%s','register','%s');\n" "$event" "$tid" "$player"
   fi
 }
+# Capture the token in a separate authenticated discovery before either
+# transaction begins. Never substitute a newer token while registering.
+review_token() {
+  local tid="$1" actor="$2" token
+  token="$(psql_ci -Atq -c "set role authenticated; set request.jwt.claim.sub='$actor'; select x->>'configuration_token' from jsonb_array_elements(public.player_registration_options()) x where x->>'tournament_id'='$tid'")"
+  [[ "$token" =~ ^[0-9a-f]{64}$ ]] || { echo "Invalid or missing reviewed configuration token" >&2; return 1; }
+  printf '%s' "$token"
+}
 # Poll only for a verifiable database state, not for an assumed timing window.
 # A worker timeout bounds every connection; the coordinator fails closed if
 # either handshake is not observed within 20 seconds.
@@ -54,7 +62,7 @@ wait_for_database() {
 }
 race() {
   local label="$1" idx="$2" count="$3" candidate_a="$4" candidate_b="$5" partner_a="${6:-}" partner_b="${7:-}"
-  local tid a b rc_a=0 rc_b=0 actual table_name expected_error app_a app_b gate pid_a pid_b actor_a actor_b statement_a statement_b
+  local tid a b rc_a=0 rc_b=0 actual table_name expected_error app_a app_b gate pid_a pid_b actor_a actor_b statement_a statement_b token expected_code refreshed receipt
   tid="$(tournament_id "$idx")"
   a="$(player_id "$candidate_a")"; b="$(player_id "$candidate_b")"
   [[ -z "$partner_a" ]] || partner_a="$(player_id "$partner_a")"
@@ -63,13 +71,19 @@ race() {
   statement_a="$(registration_statement "$tid" "$a" "$partner_a")"
   statement_b="$(registration_statement "$tid" "$b" "$partner_b")"
   # New player commands share the same parent-first lock with director writes.
-  if [[ "$idx" == 7 || "$idx" == 8 ]]; then
+  if [[ "$idx" == 7 || "$idx" == 8 || "$idx" == 9 || "$idx" == 10 ]]; then
     actor_b="$b"
-    statement_b="select public.player_register('$event','$tid');"
+    token="$(review_token "$tid" "$actor_b")"
+    statement_b="select public.player_register('$event','$tid','$token'$(if [[ -n "$partner_b" ]]; then printf ",'%s'" "$partner_b"; fi));"
   fi
-  if [[ "$idx" == 8 ]]; then
+  if [[ "$idx" == 8 || "$idx" == 9 ]]; then
     actor_a="$a"
-    statement_a="select public.player_register('$event','$tid');"
+    [[ "$(review_token "$tid" "$actor_a")" == "$token" ]] || { echo "Different players saw different configuration tokens" >&2; exit 1; }
+    statement_a="select public.player_register('$event','$tid','$token'$(if [[ -n "$partner_a" ]]; then printf ",'%s'" "$partner_a"; fi));"
+  fi
+  if [[ "$idx" == 10 ]]; then
+    # An actual director RPC edits the fee while holding the parent lock.
+    statement_a="select public.competition_write('edit_tournament','$event','$tid',1,jsonb_build_object('name','Race Fixture 10','format','singles','elimination','double','entry_capacity',3,'entry_fee_enabled',true,'entry_fee_cents',2500));"
   fi
   app_a="ucl_capacity_a_$idx"; app_b="ucl_capacity_b_$idx"
   : >"$scratch/a.log"; : >"$scratch/b.log"
@@ -82,7 +96,7 @@ race() {
   pid_a=$!
   printf '%s\n' "begin;" "set local role authenticated;" "set local request.jwt.claim.sub='$actor_a';" \
     "$statement_a" "select 'ucl_race_a_ready';" >&"$gate"
-  if ! wait_for_database 'A completed the registration and is holding an open transaction' \
+  if ! wait_for_database 'A completed the operation and is holding an open transaction' \
     "select exists(select 1 from pg_stat_activity where application_name='$app_a' and state='idle in transaction' and xact_start is not null and query like '%ucl_race_a_ready%')"; then
     printf '%s\n' 'rollback;' '\q' >&"$gate" || true
     exec {gate}>&-
@@ -113,24 +127,43 @@ SQL
   exec {gate}>&-
   wait "$pid_a" || rc_a=$?
   wait "$pid_b" || rc_b=$?
+  expected_code='22023'
   case "$idx" in
     4) expected_error='Team capacity reached' ;;
     5) expected_error='Tournament player capacity reached' ;;
+    9) expected_error='One or both players are already registered on another team' ;;
+    10) expected_code='40001'; expected_error='Registration details changed. Refresh and review' ;;
     *) expected_error='Tournament capacity reached' ;;
   esac
   if [[ "$rc_a" != 0 || "$rc_b" != 3 ]] ||
     ! grep -qx 'COMMIT' "$scratch/a.log" ||
-    ! grep -E "22023:.*$expected_error" "$scratch/b.log" ||
+    ! grep -F "$expected_code:" "$scratch/b.log" | grep -F "$expected_error" ||
     grep -qx 'COMMIT' "$scratch/b.log"; then
     cat "$scratch/a.log" "$scratch/b.log" >&2
-    echo "Race failed: expected the synchronized holder to commit and the blocked writer to receive the capacity rejection" >&2
+    echo "Race failed: expected the synchronized holder to commit and the blocked writer to receive the specified rejection" >&2
     exit 1
   fi
   table_name='public.tournament_entries'
   [[ "$idx" != 5 ]] || table_name='app_private.tournament_player_registrations'
   actual="$(psql_ci -Atc "select count(*) from $table_name where tournament_id='$tid' and status<>'withdrawn'")"
-  [[ "$actual" == "$count" ]] || { echo "Race roster exceeded or missed capacity" >&2; exit 1; }
-  echo "PASS: $label — exactly one committed last slot; final count $actual"
+  [[ "$actual" == "$count" ]] || { echo "Race roster differs from expected count" >&2; exit 1; }
+  if [[ "$idx" == 9 ]]; then
+    [[ "$(psql_ci -Atc "select count(*) from app_private.registration_notices where tournament_id='$tid' and recipient_id='$partner_a' and actor_id='$a'")" == 1 ]]
+    [[ "$(psql_ci -Atc "select count(*) from app_private.registration_notices where tournament_id='$tid'")" == 1 ]]
+    [[ "$(psql_ci -Atc "select count(*) from public.entry_members m join public.event_participants ep on ep.id=m.participant_id and ep.event_id=m.event_id where m.tournament_id='$tid' and m.active and ep.profile_id='$partner_a'")" == 1 ]]
+    [[ "$(psql_ci -Atc "select count(*) from public.entry_members where tournament_id='$tid' and active")" == 2 ]]
+    echo "PASS: $label — exactly one committed team, two members, one partner membership and one notice despite spare capacity"
+  elif [[ "$idx" == 10 ]]; then
+    [[ "$(psql_ci -Atc "select entry_fee_cents from public.tournaments where id='$tid'")" == 2500 ]]
+    refreshed="$(review_token "$tid" "$actor_b")"
+    [[ "$refreshed" != "$token" ]]
+    receipt="$(psql_ci -Atq -c "set role authenticated; set request.jwt.claim.sub='$actor_b'; select public.player_register('$event','$tid','$refreshed')->>'changed'")"
+    [[ "$receipt" == true ]]
+    [[ "$(psql_ci -Atc "select count(*) from public.tournament_entries where tournament_id='$tid' and status='registered'")" == 1 ]]
+    echo "PASS: $label — committed fee edit rejected stale registration without an entry; explicit refreshed confirmation succeeded"
+  else
+    echo "PASS: $label — exactly one committed last slot; final count $actual"
+  fi
 }
 race 'Implicit singles cap' 3 128 130 131
 race 'Implicit fixed-doubles cap' 4 128 257 259 258 260
@@ -138,4 +171,6 @@ race 'Implicit blind-draw player cap' 5 256 258 259
 race 'Explicit smaller singles cap' 6 2 4 5
 race 'Director and player share final slot' 7 2 4 5
 race 'Two players share final slot' 8 2 4 5
-echo 'PASS: all six independent-connection registration races'
+race 'Two players compete for the same doubles partner' 9 1 4 5 6 6
+race 'Director fee edit overlaps player confirmation' 10 0 4 5
+echo 'PASS: all eight independent-connection registration races'

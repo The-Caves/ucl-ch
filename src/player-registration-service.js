@@ -1,5 +1,6 @@
 // Narrow RPC contract for the signed-in player workspace. The database, not
 // these client checks, derives the actor and enforces all eligibility/capacity.
+const CONFIGURATION_TOKEN = /^[0-9a-f]{64}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function requireId(id, label) {
@@ -23,13 +24,16 @@ async function list(client, name, args) {
   return data;
 }
 
-export function loadPlayerRegistrationOptions(client, { search = "", offset = 0 } = {}) {
-  return list(client, "player_registration_options", {
+export async function loadPlayerRegistrationOptions(client, { search = "", offset = 0 } = {}) {
+  const options = await list(client, "player_registration_options", {
     p_search: String(search ?? "")
       .trim()
       .slice(0, 80),
     p_offset: pageOffset(offset),
   });
+  if (options.some((option) => !validConfigurationToken(option?.configuration_token)))
+    throw Error("Unable to confirm tournament details. Refresh registration options.");
+  return options;
 }
 
 export function loadMyPlayerRegistrations(client, offset = 0) {
@@ -40,12 +44,24 @@ export function loadMyRegistrationNotices(client, offset = 0) {
   return list(client, "my_registration_notices", { p_offset: pageOffset(offset) });
 }
 
-export async function registerAsPlayer(client, { eventId, tournamentId, partnerId = null }) {
+function validConfigurationToken(token) {
+  return typeof token === "string" && CONFIGURATION_TOKEN.test(token);
+}
+
+export async function registerAsPlayer(
+  client,
+  { eventId, tournamentId, configurationToken, partnerId = null }
+) {
   // Only a fixed-doubles partner can be supplied. Never send a registrant ID,
   // role, capacity override, or check-in command from the player workspace.
+  // Do not auto-refresh the token or retry a stale confirmation. The caller
+  // must show refreshed details and obtain explicit player reconfirmation.
+  if (!validConfigurationToken(configurationToken))
+    throw Error("Refresh and review the tournament details before confirming again.");
   const result = await rpc(client, "player_register", {
     p_event: requireId(eventId, "event"),
     p_tournament: requireId(tournamentId, "tournament"),
+    p_configuration_token: configurationToken,
     p_partner: partnerId === null ? null : requireId(partnerId, "partner"),
   });
   if (

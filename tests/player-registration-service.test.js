@@ -12,6 +12,7 @@ import {
 const eventId = "00000000-0000-4000-8000-000000000001";
 const tournamentId = "00000000-0000-4000-8000-000000000002";
 const partnerId = "00000000-0000-4000-8000-000000000003";
+const configurationToken = "a".repeat(64);
 const noticeId = "00000000-0000-4000-8000-000000000004";
 const entryId = "00000000-0000-4000-8000-000000000005";
 const mock = (result) => {
@@ -25,13 +26,14 @@ const mock = (result) => {
   };
 };
 
-test("player RPC sends only current entry and optional partner; never actor or role", async () => {
+test("player RPC sends reviewed configuration, entry and optional partner; never actor or role", async () => {
   const result = { changed: true, status: "registered", entry_id: entryId };
   const client = mock({ data: result });
   assert.deepEqual(
     await registerAsPlayer(client, {
       eventId,
       tournamentId,
+      configurationToken,
       partnerId,
       playerId: entryId,
       role: "national",
@@ -39,25 +41,48 @@ test("player RPC sends only current entry and optional partner; never actor or r
     }),
     result
   );
-  await registerAsPlayer(client, { eventId, tournamentId });
+  await registerAsPlayer(client, { eventId, tournamentId, configurationToken });
   assert.deepEqual(client.calls, [
-    ["player_register", { p_event: eventId, p_tournament: tournamentId, p_partner: partnerId }],
-    ["player_register", { p_event: eventId, p_tournament: tournamentId, p_partner: null }],
+    [
+      "player_register",
+      {
+        p_event: eventId,
+        p_tournament: tournamentId,
+        p_configuration_token: configurationToken,
+        p_partner: partnerId,
+      },
+    ],
+    [
+      "player_register",
+      {
+        p_event: eventId,
+        p_tournament: tournamentId,
+        p_configuration_token: configurationToken,
+        p_partner: null,
+      },
+    ],
   ]);
 });
 
 test("player registration handles an exact retry and rejects unknown or malformed responses", async () => {
   const result = { changed: false, status: "checked_in", participant_id: partnerId };
-  assert.equal(await registerAsPlayer(mock({ data: result }), { eventId, tournamentId }), result);
+  assert.equal(
+    await registerAsPlayer(mock({ data: result }), { eventId, tournamentId, configurationToken }),
+    result
+  );
   await assert.rejects(
     registerAsPlayer(mock({ data: { changed: true, status: "registered" } }), {
       eventId,
       tournamentId,
+      configurationToken,
     }),
     /Unable to confirm/
   );
   const client = mock({ data: result });
-  await assert.rejects(registerAsPlayer(client, { eventId, tournamentId: "bad" }), /tournament/);
+  await assert.rejects(
+    registerAsPlayer(client, { eventId, tournamentId: "bad", configurationToken }),
+    /tournament/
+  );
   assert.equal(client.calls.length, 0);
 });
 
@@ -107,7 +132,43 @@ test("notice read and director opt-in use narrow RPCs and confirm server receipt
 test("server capacity, rating, and authorization errors are propagated instead of hidden", async () => {
   const error = { code: "22023", message: "Tournament capacity reached" };
   await assert.rejects(
-    () => registerAsPlayer(mock({ error }), { eventId, tournamentId }),
+    () => registerAsPlayer(mock({ error }), { eventId, tournamentId, configurationToken }),
     (received) => received === error
   );
+});
+
+test("discovery preserves exact reviewed token and rejects incomplete server options", async () => {
+  const option = {
+    event_id: eventId,
+    tournament_id: tournamentId,
+    configuration_token: configurationToken,
+    entry_fee_cents: 1500,
+  };
+  assert.deepEqual(await loadPlayerRegistrationOptions(mock({ data: [option] })), [option]);
+  for (const token of [undefined, null, "x", "a".repeat(63)]) {
+    await assert.rejects(
+      loadPlayerRegistrationOptions(mock({ data: [{ ...option, configuration_token: token }] })),
+      /Refresh registration options/
+    );
+  }
+});
+test("missing or malformed reviewed tokens fail before RPC; stale server errors require reconfirmation", async () => {
+  const error = {
+    code: "40001",
+    message:
+      "Registration details changed. Refresh and review the tournament details before confirming again.",
+  };
+  const client = mock({ error });
+  for (const token of [undefined, null, 123, "", "a".repeat(65), "z".repeat(64)]) {
+    await assert.rejects(
+      registerAsPlayer(client, { eventId, tournamentId, configurationToken: token }),
+      /Refresh and review/
+    );
+  }
+  assert.equal(client.calls.length, 0);
+  await assert.rejects(
+    registerAsPlayer(client, { eventId, tournamentId, configurationToken }),
+    (received) => received === error
+  );
+  assert.equal(client.calls.length, 1, "No automatic discovery, token replacement or retry");
 });
