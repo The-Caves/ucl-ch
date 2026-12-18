@@ -73,7 +73,7 @@ async function mockPublic(page, { pendingDirector = false, secondPage = false } 
     requests.push({ name, args, authorization: route.request().headers().authorization || null });
     let data,
       status = 200;
-    if (name === "public_spectator_events") {
+    if (name === "public_spectator_events_filtered") {
       data = envelope({
         items:
           withdrawn || (args.p_offset === 25 && !secondPage)
@@ -89,7 +89,41 @@ async function mockPublic(page, { pendingDirector = false, secondPage = false } 
       data = envelope({ event: header, items: [child], next_offset: null });
     else if (name === "public_spectator_tournament")
       data = envelope({ event: header, tournament: child, items: [result], next_offset: null });
-    else if (name === "public_spectator_match")
+    else if (name === "public_spectator_event_scoreboard") {
+      const other = {
+        ...child,
+        id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+        name: "Public Doubles",
+        format: "fixed_doubles",
+        event_id: event,
+      };
+      const rows = [
+        {
+          tournament: other,
+          match: {
+            ...result,
+            id: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+            event_id: event,
+            tournament_id: other.id,
+            status: "live",
+            board: "Board 7",
+            score_a: 7,
+            score_b: 5,
+            result_type: null,
+            winner_entry_id: null,
+          },
+        },
+        {
+          tournament: { ...child, event_id: event },
+          match: { ...result, event_id: event, tournament_id: tournament },
+        },
+      ].filter(
+        (r) =>
+          (!args.p_format || r.tournament.format === args.p_format) &&
+          (!args.p_status || r.match.status === args.p_status)
+      );
+      data = envelope({ event: header, items: args.p_offset ? [] : rows, next_offset: null });
+    } else if (name === "public_spectator_match")
       data = envelope({ event: header, tournament: child, match: result });
     else if (name === "public_spectator_standings")
       data = envelope({
@@ -104,7 +138,7 @@ async function mockPublic(page, { pendingDirector = false, secondPage = false } 
       status = 404;
       data = { code: "42501" };
     }
-    if (holdNext && name === "public_spectator_events") {
+    if (holdNext && name === "public_spectator_events_filtered") {
       const hold = holdNext;
       holdNext = null;
       await hold;
@@ -268,7 +302,7 @@ test("directory revalidates only the visible current page, preserves draft filte
   const search = page.getByLabel("Search Events");
   await search.fill("Winter");
   await page.getByLabel("State", { exact: true }).selectOption("NC");
-  await page.getByLabel("From (This Page)").fill("2026-12-18");
+  await page.getByLabel("From (Venue Date)").fill("2026-12-18");
   await page.getByRole("button", { name: "Search", exact: true }).click();
   await expect
     .poll(() => api.requests.at(-1)?.args)
@@ -302,7 +336,7 @@ test("directory revalidates only the visible current page, preserves draft filte
   expect(await search.evaluate((el) => el.selectionStart)).toBe(3);
   await expect(page.getByLabel("State", { exact: true })).toHaveValue("NC");
   await expect(page.getByLabel("Status", { exact: true })).toHaveValue("scheduled");
-  await expect(page.getByLabel("From (This Page)")).toHaveValue("2026-12-18");
+  await expect(page.getByLabel("From (Venue Date)")).toHaveValue("2026-12-18");
   await expect(page.getByText("Page 2", { exact: true })).toBeVisible();
   expect(api.requests.at(-1).args).toMatchObject({
     p_search: "Winter",
@@ -336,4 +370,52 @@ test("directory revalidates only the visible current page, preserves draft filte
     p_status: null,
     p_offset: 25,
   });
+});
+
+test("global venue date and format filters and single event-wide scoreboard", async ({ page }) => {
+  const api = await mockPublic(page);
+  await page.goto("/#spectate/events");
+  await expect(page.getByRole("heading", { name: header.name })).toBeVisible();
+  await page.getByLabel("From (Venue Date)").fill("2026-12-18");
+  await page.getByLabel("Through (Venue Date)").fill("2026-12-18");
+  await page.getByLabel("Format", { exact: true }).selectOption("singles");
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  await expect
+    .poll(() => api.requests.at(-1))
+    .toMatchObject({
+      name: "public_spectator_events_filtered",
+      args: { p_from: "2026-12-18", p_through: "2026-12-18", p_format: "singles", p_offset: 0 },
+    });
+  await page.getByRole("link", { name: "View Event" }).click();
+  await page.getByRole("link", { name: "Event Scoreboard" }).click();
+  await expect(page).toHaveURL(new RegExp(eventHash + "/scoreboard$"));
+  await expect(page.getByText("Match 1 · Board 7")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Public Doubles" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Public Singles" })).toBeVisible();
+  await expect(page.getByText("Forfeit", { exact: true })).toBeVisible();
+  expect(api.requests.filter((r) => r.name === "public_spectator_event_scoreboard")).toHaveLength(
+    1
+  );
+  expect(api.requests.filter((r) => r.name === "public_spectator_tournament")).toHaveLength(0);
+  await page.getByLabel("Match Status", { exact: true }).selectOption("final");
+  await expect(page.getByRole("link", { name: "Public Doubles" })).toHaveCount(0);
+  await expect(page.getByText("Forfeit", { exact: true })).toBeVisible();
+  await expect
+    .poll(() => api.requests.at(-1))
+    .toMatchObject({
+      name: "public_spectator_event_scoreboard",
+      args: { p_event: event, p_status: "final", p_format: null, p_offset: 0 },
+    });
+  await page.getByLabel("Scoreboard Format").selectOption("fixed_doubles");
+  await expect(page.getByText("No published matches match these filters.")).toBeVisible();
+  await page.reload();
+  await expect(page.getByText("Match 1 · Board 7")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+    true
+  );
+  api.withdraw();
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("no longer published");
+  await expect(page.getByText("Match 1 · Board 7")).toHaveCount(0);
+  expect(api.requests.every((r) => r.authorization === null)).toBe(true);
 });

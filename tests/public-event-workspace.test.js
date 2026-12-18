@@ -52,6 +52,7 @@ test("strict shareable event, tournament, standings and match route round trips"
     { kind: "directory" },
     { kind: "players" },
     { kind: "event", event },
+    { kind: "scoreboard", event },
     { kind: "tournament", event, tournament },
     { kind: "standings", event, tournament },
     { kind: "match", event, tournament, match },
@@ -79,7 +80,7 @@ test("anonymous transport never attaches Auth, credentials, or caching and rejec
   assert.equal(req.init.headers.Authorization, undefined);
   await assert.rejects(client.rpc("set_spectator_publication", {}), /Unexpected/);
 });
-test("directory submits server-side state/status/name filters, server cursor, and venue-local page date", async () => {
+test("directory submits server-side state/status/name filters, server cursor, and global venue-local date/format", async () => {
   const calls = [];
   const workspace = createPublicEventWorkspace({
     client: {
@@ -97,12 +98,16 @@ test("directory submits server-side state/status/name filters, server cursor, an
     status: "scheduled",
     from: "2026-12-18",
     through: "2026-12-18",
+    format: "fixed_doubles",
   });
   await flush();
   assert.deepEqual(calls.at(-1).args, {
     p_search: "Event",
     p_state: "NC",
     p_status: "scheduled",
+    p_from: "2026-12-18",
+    p_through: "2026-12-18",
+    p_format: "fixed_doubles",
     p_offset: 0,
   });
   assert.equal(venueDay(header.starts_at, header.time_zone), "2026-12-18");
@@ -239,6 +244,9 @@ test("directory revalidation is bounded, visible, online and single-flight on th
     p_search: "Event",
     p_state: "NC",
     p_status: "scheduled",
+    p_from: null,
+    p_through: null,
+    p_format: null,
     p_offset: 25,
   });
   release();
@@ -249,4 +257,56 @@ test("directory revalidation is bounded, visible, online and single-flight on th
   workspace.close();
   await workspace.revalidate({ ...visible, immediate: true });
   assert.equal(calls.length, 4);
+});
+
+test("event scoreboard is one scoped request, server filters reset page and withdrawal clears results", async () => {
+  const calls = [];
+  const scoreboardRow = {
+    tournament: { ...child, event_id: event },
+    match: { ...row, event_id: event, tournament_id: tournament },
+  };
+  let withdrawn = false;
+  const workspace = createPublicEventWorkspace({
+    client: {
+      rpc: async (name, args) => {
+        calls.push({ name, args });
+        if (withdrawn) return { error: { code: "42501", status: 401 } };
+        return wrap({
+          event: header,
+          items: [scoreboardRow],
+          next_offset: args.p_offset === 0 ? 25 : null,
+        });
+      },
+    },
+  });
+  workspace.open({ kind: "scoreboard", event });
+  await flush();
+  assert.deepEqual(calls, [
+    {
+      name: "public_spectator_event_scoreboard",
+      args: { p_event: event, p_status: null, p_format: null, p_offset: 0 },
+    },
+  ]);
+  assert.match(renderPublicEventWorkspace(workspace.state()), /Event Scoreboard/);
+  assert.match(renderPublicEventWorkspace(workspace.state()), /Forfeit/);
+  assert.match(renderPublicEventWorkspace(workspace.state()), /Private Player<small>Winner/);
+  workspace.page("next");
+  await flush();
+  assert.equal(calls.at(-1).args.p_offset, 25);
+  workspace.setFormat("singles");
+  await flush();
+  workspace.setMatchFilter("final");
+  await flush();
+  assert.deepEqual(calls.at(-1).args, {
+    p_event: event,
+    p_status: "final",
+    p_format: "singles",
+    p_offset: 0,
+  });
+  assert.equal(calls.length, 4);
+  withdrawn = true;
+  await workspace.refresh({ background: true });
+  assert.equal(workspace.state().data, null);
+  assert.doesNotMatch(renderPublicEventWorkspace(workspace.state()), /Private Player/);
+  assert.equal(workspace.state().phase, "unavailable");
 });

@@ -45,6 +45,7 @@ import {
   renderPublicEventWorkspace,
   bindPublicEventWorkspace,
   updatePublicDirectory,
+  updatePublicScoreboard,
   parsePublicEventRoute,
   publicEventRoute,
   directoryRoute,
@@ -2409,6 +2410,12 @@ const publicEvents = createPublicEventWorkspace({
       background &&
       state.route.kind === "directory" &&
       updatePublicDirectory($("#view"), state, publicEvents, { unchanged })
+    )
+      return;
+    if (
+      background &&
+      state.route.kind === "scoreboard" &&
+      updatePublicScoreboard($("#view"), state, publicEvents, { unchanged })
     )
       return;
     const confirmed = document.querySelector("[data-spectator-confirmed]");

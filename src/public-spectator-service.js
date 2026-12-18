@@ -55,6 +55,88 @@ export function publicSpectatorEvents(
     25
   );
 }
+const FORMATS = ["singles", "fixed_doubles", "blind_draw_doubles", "singles_swap", "doubles_swap"];
+export function validSpectatorDate(value) {
+  if (typeof value !== "string" || !/^(?!0000)\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parsed = new Date(value + "T00:00:00Z");
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}
+export function publicSpectatorFilteredEvents(
+  client,
+  {
+    search = "",
+    state = null,
+    status = null,
+    from = null,
+    through = null,
+    format = null,
+    page = 0,
+  } = {}
+) {
+  if (
+    typeof search !== "string" ||
+    search.length > 80 ||
+    (state !== null && !/^[A-Z]{2}$/.test(state)) ||
+    (status !== null && !["scheduled", "live", "completed"].includes(status)) ||
+    (from !== null && !validSpectatorDate(from)) ||
+    (through !== null && !validSpectatorDate(through)) ||
+    (from && through && from > through) ||
+    (format !== null && !FORMATS.includes(format))
+  )
+    throw Error("Invalid spectator filters");
+  return snapshot(
+    client,
+    "public_spectator_events_filtered",
+    {
+      p_search: search,
+      p_state: state,
+      p_status: status,
+      p_from: from,
+      p_through: through,
+      p_format: format,
+      p_offset: offset(page),
+    },
+    ["items"],
+    25
+  );
+}
+export async function publicSpectatorEventScoreboard(
+  client,
+  eventId,
+  { status = null, format = null, page = 0 } = {}
+) {
+  const event = id(eventId);
+  if (
+    (status !== null && !["live", "upcoming", "final"].includes(status)) ||
+    (format !== null && !FORMATS.includes(format))
+  )
+    throw Error("Invalid scoreboard filters");
+  const data = await snapshot(
+    client,
+    "public_spectator_event_scoreboard",
+    {
+      p_event: event,
+      p_status: status,
+      p_format: format,
+      p_offset: offset(page),
+    },
+    ["event", "items"],
+    25
+  );
+  if (
+    data.event.id !== event ||
+    data.items.some(
+      (row) =>
+        !UUID.test(row?.tournament?.id || "") ||
+        row.tournament.event_id !== event ||
+        !UUID.test(row?.match?.id || "") ||
+        row.match.event_id !== event ||
+        row.match.tournament_id !== row.tournament.id
+    )
+  )
+    throw Error("Public scoreboard scope mismatch");
+  return data;
+}
 export function publicSpectatorEvent(client, eventId, page = 0) {
   return snapshot(
     client,

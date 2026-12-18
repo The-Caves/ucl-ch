@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   publicSpectatorEvents,
+  publicSpectatorFilteredEvents,
+  publicSpectatorEventScoreboard,
   publicSpectatorEvent,
   publicSpectatorTournament,
   publicSpectatorMatch,
@@ -197,4 +199,78 @@ test("spectator standings preserve the authoritative lock state and server-order
     assert.equal(result.locked, locked);
     assert.deepEqual(result.items, items);
   }
+});
+
+test("filtered discovery sends inclusive venue dates and format to a single bounded RPC", async () => {
+  const c = client();
+  await publicSpectatorFilteredEvents(c, {
+    search: "Winter",
+    state: "NC",
+    status: "live",
+    from: "2026-12-18",
+    through: "2026-12-19",
+    format: "fixed_doubles",
+    page: 25,
+  });
+  assert.deepEqual(c.calls, [
+    {
+      name: "public_spectator_events_filtered",
+      args: {
+        p_search: "Winter",
+        p_state: "NC",
+        p_status: "live",
+        p_from: "2026-12-18",
+        p_through: "2026-12-19",
+        p_format: "fixed_doubles",
+        p_offset: 25,
+      },
+    },
+  ]);
+  for (const options of [
+    { from: "2026-02-30" },
+    { from: "0000-01-01" },
+    { from: "2026-12-19", through: "2026-12-18" },
+    { format: "private" },
+    { page: 10001 },
+  ])
+    assert.throws(() => publicSpectatorFilteredEvents(c, options), /Invalid/);
+  assert.equal(c.calls.length, 1);
+});
+test("scoreboard rejects mixed event or tournament scope, invalid filters and oversized pages", async () => {
+  const row = {
+    tournament: { id: t, event_id: e },
+    match: { id: m, event_id: e, tournament_id: t },
+  };
+  const good = client({ ...snapshot, event: { id: e }, items: [row] });
+  await publicSpectatorEventScoreboard(good, e, { status: "final", format: "singles" });
+  assert.deepEqual(good.calls, [
+    {
+      name: "public_spectator_event_scoreboard",
+      args: { p_event: e, p_status: "final", p_format: "singles", p_offset: 0 },
+    },
+  ]);
+  await assert.rejects(
+    publicSpectatorEventScoreboard(client({ ...snapshot, event: { id: m }, items: [row] }), e),
+    /scope/
+  );
+  await assert.rejects(
+    publicSpectatorEventScoreboard(
+      client({
+        ...snapshot,
+        event: { id: e },
+        items: [{ ...row, match: { ...row.match, tournament_id: m } }],
+      }),
+      e
+    ),
+    /scope/
+  );
+  await assert.rejects(
+    publicSpectatorEventScoreboard(
+      client({ ...snapshot, event: { id: e }, items: Array(26).fill(row) }),
+      e
+    ),
+    /unavailable/
+  );
+  await assert.rejects(publicSpectatorEventScoreboard(good, e, { status: "private" }), /Invalid/);
+  assert.equal(good.calls.length, 1);
 });
