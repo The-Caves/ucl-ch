@@ -192,7 +192,8 @@ See [Phase 2 — Private competition setup](PHASE_2_COMPETITION.md) for the data
 - [x] Pre-start registration corrections for generated singles, fixed doubles and blind-draw elimination brackets; direct local authorization, original seed/teammate retained, only unplayed bracket slots rebuilt. Roster locked once play begins, including for directors.
 - [x] Finalized forfeit correction, audited completed parent-event reopen, locked Rounders standings recalculation before any elimination play, and paginated historical round navigation including reviewed earlier-round winner reversal. Locked Rounders forfeit undo and automatic reseeding after elimination play are prohibited. Post-start player substitution is prohibited, not a future feature.
 - [x] Event board assignment, single-use tablet pairing, revoked/expired session enforcement, passive battery heartbeat, shared score snapshots and expiring private spectator access.
-- [ ] Realtime push/fan-out; private staging uses bounded four-second polling.
+- [x] Private Realtime invalidation implementation with scoped snapshots and 4-second fallback / 12-second healthy-socket safety polling, tablet pending-round receipts across reload and independent device heartbeat status.
+- [ ] Actual staging Realtime socket and initialized message-partition authorization tests; nationwide public fanout remains separate.
 - [x] Per-match staging player facts and owner-only PPR, games, recorded rounds and win/loss summaries.
 - [x] Private candidate Singles/Doubles rating pipeline, individual direct-end vs team contribution, tournament-completion queue, staging cron worker, owner history and bounded versioned replay.
 - [x] Unofficial 64-player synthetic point-pot, win-floor, direct-end and absolute-PPR/placement research; no deployed formula change.

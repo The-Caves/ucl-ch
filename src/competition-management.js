@@ -690,10 +690,13 @@ function competitionBracketPage(path, graph) {
                 ? "Final"
                 : m.status === "ready"
                   ? "Ready"
-                  : "Pending";
+                  : m.status === "live"
+                    ? "Live"
+                    : "Pending";
   return (
     back("Tournament", path) +
     hero(graph.tournament_name, graph.event_name) +
+    '<p data-live-status role="status" class="competition-hint"></p>' +
     panel(
       "Elimination Bracket",
       facts([
@@ -706,7 +709,7 @@ function competitionBracketPage(path, graph) {
         `<div class="comp-bracket-viewport" tabindex="0" aria-label="Scrollable elimination bracket"><div class="comp-bracket-extent" style="width:${layout.width}px;height:${layout.height}px" data-width="${layout.width}" data-height="${layout.height}"><div class="comp-bracket-map" style="width:${layout.width}px;height:${layout.height}px"><strong class="comp-bracket-heading" style="top:20px">Upper Bracket</strong>${graph.elimination === "double" ? `<strong class="comp-bracket-heading" style="top:${layout.losersTop - 48}px">Lower Bracket</strong><strong class="comp-bracket-heading" style="top:20px;left:${layout.finalX}px">Championship</strong>` : ""}<svg class="comp-bracket-edges" width="${layout.width}" height="${layout.height}" aria-hidden="true">${layout.lines.map((l) => `<polyline class="${l.outcome === "loser" ? "comp-loser-edge" : ""}" points="${l.points}"/>`).join("")}</svg>${matches
           .map((m) => {
             const pos = layout.positions.get(m.id);
-            const scored = m.status === "final";
+            const scored = ["final", "live"].includes(m.status);
             return `<article class="comp-bracket-node" style="left:${pos.x}px;top:${pos.y}px;width:${layout.cardW}px;height:${layout.cardH}px"><small>Match ${html(m.matchNumber)} · ${label(m)}</small><div><span>${name(m.a, m.sourceA)}</span>${scored ? `<b>${html(m.forfeitWinner ? (m.forfeitWinner === "a" ? "W" : "F") : m.scoreA)}</b>` : ""}</div><div><span>${name(m.b, m.sourceB)}</span>${scored ? `<b>${html(m.forfeitWinner ? (m.forfeitWinner === "b" ? "W" : "F") : m.scoreB)}</b>` : ""}</div></article>`;
           })
           .join("")}</div></div></div>`

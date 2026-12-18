@@ -225,3 +225,14 @@
     font-size: 0.85rem;
   }
 }
+
+#livePending[hidden] {
+  display: none;
+}
+#liveNotice:empty {
+  display: none;
+}
+#livePending,
+#liveNotice:not(:empty) {
+  margin-block: 0.75rem;
+}
