@@ -5,6 +5,7 @@ import {
   renderRounders,
   renderRoundForm,
   renderSpectator,
+  renderRepairWorkspace,
 } from "../src/live-competition.js";
 import { parseCompetitionRoute } from "../src/competition-management.js";
 import { pairTeams } from "../src/tournament-formats.js";
@@ -169,4 +170,51 @@ test("tournament-wide controls, forfeits and candidate CSR history remain explic
   assert.match(html, /&lt;test&gt;/);
   assert.match(html, /\+12\.00/);
   assert.match(html, /-4\.00/);
+});
+
+test("repair workspace distinguishes requester and independent reviewer and escapes audit text", () => {
+  const base = {
+    event_name: "QA",
+    tournament_name: "Tournament",
+    tournament_status: "live",
+    frozen: true,
+    matches: [{ ...match, status: "final" }],
+  };
+  const path = "#director/competition/" + e + "/tournaments/" + t + "/repairs";
+  assert.equal(parseCompetitionRoute(path).view, "repairs");
+  const report = renderRepairWorkspace(e, t, { ...base, cases: [] });
+  assert.match(report, /repair_winner_request/);
+  assert.match(report, /repair_roster_request/);
+  assert.match(report, /&lt;Team A&gt;/);
+  assert.doesNotMatch(
+    renderRepairWorkspace(e, t, { ...base, frozen: false, cases: [] }),
+    /repair_winner_request/
+  );
+  const c = {
+    id: "case",
+    match_number: 1,
+    kind: "winner",
+    status: "pending",
+    reason: "<script>",
+    mine: true,
+    can_review: false,
+    impact: [],
+  };
+  const mine = renderRepairWorkspace(e, t, { ...base, cases: [c] });
+  assert.match(mine, /repair_cancel/);
+  assert.match(mine, /&lt;script&gt;/);
+  assert.doesNotMatch(mine, /repair_apply|repair_winner_request/);
+  const reviewer = renderRepairWorkspace(e, t, {
+    ...base,
+    cases: [{ ...c, mine: false, can_review: true }],
+  });
+  assert.match(reviewer, /repair_apply/);
+  assert.match(reviewer, /repair_reject/);
+  assert.doesNotMatch(reviewer, /repair_cancel/);
+  const roster = renderRepairWorkspace(e, t, {
+    ...base,
+    cases: [{ ...c, kind: "roster", mine: false, can_review: true }],
+  });
+  assert.match(roster, /repair_manual_review/);
+  assert.doesNotMatch(roster, /repair_apply/);
 });

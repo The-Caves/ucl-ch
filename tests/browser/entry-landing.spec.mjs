@@ -907,6 +907,21 @@ async function mockCompetitionAuth(page) {
         const boards=JSON.parse(sessionStorage.getItem("qa-live-boards")||"[]");
         return{data:{event_name:getEvent().name,event_status:getEvent().status,boards,ready:[],ready_count:0,recent:[]}};
       }
+      if(name==="competition_repair_workspace"){
+        return {data:JSON.parse(sessionStorage.getItem("qa-repair-workspace")||"null")};
+      }
+      if(name==="competition_request_repair"){
+        const w=JSON.parse(sessionStorage.getItem("qa-repair-workspace"));
+        const m=w.matches.find(m=>m.id===args.p_match);
+        if(!m||m.version!==args.p_version||!args.p_reason||args.p_kind!=="winner"||args.p_proposal?.b_in!==4)return{error:{message:"Invalid repair request"}};
+        w.cases=[{id:"qa-case",match_number:1,kind:"winner",status:"pending",reason:args.p_reason,mine:true,can_review:false,proposal:{...args.p_proposal,old_score_a:12,old_score_b:0,score_a:0,score_b:12},impact:[{id:"f",match_number:2,status:"final",a:"QA Player",b:"QA Partner",a_score:12,b_score:0,recorded_rounds:1}]}];
+        sessionStorage.setItem("qa-repair-workspace",JSON.stringify(w));return{data:{id:"qa-case",changed:true}};
+      }
+      if(name==="competition_review_repair"){
+        const w=JSON.parse(sessionStorage.getItem("qa-repair-workspace")),c=w.cases.find(c=>c.id===args.p_case);
+        if(!c?.mine||args.p_decision!=="cancel")return{error:{message:"Unauthorized decision"}};
+        c.status="cancelled";c.review_reason=args.p_reason;sessionStorage.setItem("qa-repair-workspace",JSON.stringify(w));return{data:{status:"cancelled"}};
+      }
       if(name==="competition_director_control"){
         const ts=getTournaments(),t=ts.find(x=>x.id===args.p_tournament);
         if(t && ["freeze_tournament","resume_tournament"].includes(args.p_command) && args.p_version===t.revision){
@@ -1431,4 +1446,99 @@ test("director pauses and resumes an entire active tournament with a reason", as
   page.once("dialog", (d) => d.accept());
   await resume.getByRole("button", { name: "Resume Tournament" }).click();
   await expect(freeze).toBeVisible();
+});
+
+test("director submits and cancels a reviewed winner correction without self-approval", async ({
+  page,
+}) => {
+  const event = {
+    id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    organization_id: "12345678-1234-1234-1234-123456789abc",
+    name: "QA Repair Event",
+    status: "scheduled",
+    time_zone: "America/New_York",
+  };
+  const tournament = {
+    id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    event_id: event.id,
+    name: "QA Completed Singles",
+    format: "singles",
+    status: "completed",
+    seeding_method: "manual",
+    revision: 3,
+    frozen: false,
+  };
+  await page.addInitScript(
+    ({ event, tournament }) => {
+      if (sessionStorage.getItem("competition-event")) return;
+      sessionStorage.setItem("competition-event", JSON.stringify(event));
+      sessionStorage.setItem("competition-tournaments", JSON.stringify([tournament]));
+      sessionStorage.setItem(
+        "competition-bracket:" + tournament.id,
+        JSON.stringify({ generated: true })
+      );
+      sessionStorage.setItem(
+        "qa-repair-workspace",
+        JSON.stringify({
+          event_name: event.name,
+          tournament_name: tournament.name,
+          tournament_status: "completed",
+          frozen: false,
+          cases: [],
+          matches: [
+            {
+              id: "w",
+              match_number: 1,
+              tournament_name: tournament.name,
+              a: "QA Player",
+              b: "QA Partner",
+              status: "final",
+              version: 3,
+              next_round: 2,
+              score_a: 12,
+              score_b: 0,
+              a_members: [{ id: "player", name: "QA Player" }],
+              b_members: [{ id: "partner", name: "QA Partner" }],
+              rounds: [
+                {
+                  round_number: 1,
+                  a_thrower_id: "player",
+                  b_thrower_id: "partner",
+                  a_in: 4,
+                  a_on: 0,
+                  b_in: 0,
+                  b_on: 0,
+                },
+              ],
+            },
+          ],
+        })
+      );
+    },
+    { event, tournament }
+  );
+  await mockCompetitionAuth(page);
+  await page.goto("/");
+  await page.locator('[data-action="entrylogin"]').click();
+  await page.locator("[name=email]").fill("qa@example.invalid");
+  await page.locator("[name=password]").fill("not-real-password");
+  await page.locator("#uclAuthSubmit").click();
+  await expect(page.locator("#view h1")).toHaveText("Director Dashboard");
+  await page.getByRole("link", { name: "Manage Events", exact: false }).click();
+  await page.getByRole("link", { name: "Manage Event", exact: true }).click();
+  await page.getByRole("link", { name: "Manage Tournament", exact: true }).click();
+  await page.getByRole("link", { name: "Repair Review" }).click();
+  await expect(page.getByRole("heading", { name: "Repair Review" })).toBeVisible();
+  await page.locator("summary").filter({ hasText: "Match 1 · QA Player" }).click();
+  const request = page.locator('form[data-live-command="repair_winner_request"]');
+  await request.locator('[name="a_in"]').selectOption("0");
+  await request.locator('[name="b_in"]').selectOption("4");
+  await request.getByLabel("Reason").fill("QA incorrectly recorded winner");
+  await request.getByRole("button", { name: "Request Winner Correction" }).click();
+  await expect(page.getByText("1 dependent matches in review plan")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Approve and Rebuild" })).toHaveCount(0);
+  const cancel = page.locator('form[data-live-command="repair_cancel"]');
+  await cancel.getByLabel("Reason").fill("QA issue withdrawn");
+  await cancel.getByRole("button", { name: "Cancel Request" }).click();
+  await expect(page.getByText("Decision: QA issue withdrawn")).toBeVisible();
 });

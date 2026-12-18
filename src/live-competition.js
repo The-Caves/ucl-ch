@@ -226,3 +226,191 @@ export function renderSpectator(data) {
     data.selected
   )}</select></label><div class="live-spectator-matches">${list.join("") || "<p>No active or completed matches yet.</p>"}</div>`;
 }
+
+// A reviewed repair never silently changes the roster or overwrites the played bag ledger.
+export function renderRepairWorkspace(eventId, tournamentId, data) {
+  const back = link(
+    "Back to Tournament",
+    "#director/competition/" + eventId + "/tournaments/" + tournamentId
+  );
+  if (!data) return back + '<p class="competition-hint">Repair workspace unavailable.</p>';
+  const tournament = '<input type="hidden" name="tournament" value="' + h(tournamentId) + '">';
+  const reason =
+    '<label>Reason<input name="reason" required minlength="3" maxlength="1000"></label>';
+  const cases = data.cases || [];
+  const pending = cases.some((x) => x.status === "pending");
+  const allowed = (data.frozen || data.tournament_status === "completed") && !pending;
+  const matchForms = (data.matches || [])
+    .map((m) => {
+      const r = m.rounds?.at(-1);
+      const side = (id) =>
+        '<fieldset class="live-bag-side"><legend>' +
+        h(m[id]) +
+        '</legend><label>Actual Thrower<select name="' +
+        id +
+        '_thrower" required>' +
+        options(
+          (m[id + "_members"] || []).map((x) => [x.id, x.name]),
+          r[id + "_thrower_id"]
+        ) +
+        '</select></label><div class="live-bag-fields">' +
+        ["in", "on"]
+          .map(
+            (bag) =>
+              "<label>Bags " +
+              bag +
+              '<select name="' +
+              id +
+              "_" +
+              bag +
+              '">' +
+              options(
+                [0, 1, 2, 3, 4].map((n) => [n, n]),
+                r[id + "_" + bag]
+              ) +
+              "</select></label>"
+          )
+          .join("") +
+        "</div></fieldset>";
+      return (
+        '<details class="live-rounder-wave"><summary>Match ' +
+        h(m.match_number) +
+        " · " +
+        h(m.a) +
+        " vs " +
+        h(m.b) +
+        " · " +
+        h(m.status) +
+        "</summary>" +
+        liveMatchDisplay(m) +
+        (m.status === "final" && r && !m.forfeit_winner
+          ? action(
+              "repair_winner_request",
+              eventId,
+              null,
+              m,
+              "Request Winner Correction",
+              tournament +
+                '<p class="competition-hint">Correct the last round only. A finalized winner must reverse, and an independent reviewer must approve the replay plan.</p><div class="live-bags-grid">' +
+                side("a") +
+                side("b") +
+                "</div>" +
+                reason
+            )
+          : "") +
+        action(
+          "repair_roster_request",
+          eventId,
+          null,
+          m,
+          "Report Wrong Player",
+          tournament +
+            '<p class="competition-hint">Records a roster dispute only. Does not transfer scores or change registered players.</p>' +
+            reason
+        ) +
+        "</details>"
+      );
+    })
+    .join("");
+  return (
+    back +
+    '<section class="competition-hero"><h1>Repair Review</h1><p>' +
+    h(data.event_name) +
+    " · " +
+    h(data.tournament_name) +
+    '</p></section><p class="competition-hint">A winner correction requires independent state or national review with organization access. Only affected downstream matches are replaced; original scores and rounds remain in the audit history. Reopened tournaments remain paused.</p>' +
+    '<section class="competition-panel"><h2>Repair Cases</h2>' +
+    (cases.length
+      ? cases
+          .map((c) => {
+            const extra =
+              tournament +
+              '<input type="hidden" name="repair_case" value="' +
+              h(c.id) +
+              '">' +
+              reason;
+            const proposal = c.proposal;
+            return (
+              '<article class="live-rounder-wave"><h3>Match ' +
+              h(c.match_number) +
+              " · " +
+              h(c.kind === "winner" ? "Winner Correction" : "Wrong Player") +
+              "</h3><p><strong>" +
+              h(c.status.replaceAll("_", " ")) +
+              "</strong> · " +
+              h(c.reason) +
+              "</p>" +
+              (proposal
+                ? "<p>Proposed score: " +
+                  h(proposal.old_score_a) +
+                  " – " +
+                  h(proposal.old_score_b) +
+                  " → " +
+                  h(proposal.score_a) +
+                  " – " +
+                  h(proposal.score_b) +
+                  "</p>"
+                : "") +
+              "<p>" +
+              h(c.impact?.length || 0) +
+              " dependent matches in review plan</p>" +
+              ((c.impact || []).length
+                ? "<ul>" +
+                  c.impact
+                    .map(
+                      (m) =>
+                        "<li>Match " +
+                        h(m.match_number) +
+                        " · " +
+                        h(m.status) +
+                        " · " +
+                        h(m.a || "TBD") +
+                        " " +
+                        h(m.a_score) +
+                        " – " +
+                        h(m.b_score) +
+                        " " +
+                        h(m.b || "TBD") +
+                        " · " +
+                        h(m.recorded_rounds) +
+                        " recorded rounds</li>"
+                    )
+                    .join("") +
+                  "</ul>"
+                : "") +
+              (c.review_reason ? "<p>Decision: " + h(c.review_reason) + "</p>" : "") +
+              (c.status === "manual_review"
+                ? "<p>Roster dispute referred for manual handling; no players or scores were changed.</p>"
+                : "") +
+              (c.status === "applied"
+                ? "<p>" + h(c.replaced_matches) + " replacement matches created.</p>"
+                : "") +
+              (c.can_review && c.status === "pending"
+                ? (c.kind === "winner"
+                    ? action("repair_apply", eventId, null, null, "Approve and Rebuild", extra)
+                    : action(
+                        "repair_manual_review",
+                        eventId,
+                        null,
+                        null,
+                        "Refer for Manual Handling",
+                        extra
+                      )) + action("repair_reject", eventId, null, null, "Reject Request", extra)
+                : "") +
+              (c.mine && c.status === "pending"
+                ? action("repair_cancel", eventId, null, null, "Cancel Request", extra)
+                : "") +
+              "</article>"
+            );
+          })
+          .join("")
+      : "<p>No repair cases.</p>") +
+    '</section><section class="competition-panel"><h2>Report a Match Issue</h2>' +
+    (allowed
+      ? matchForms || "<p>No eligible matches.</p>"
+      : pending
+        ? "<p>Resolve or cancel the pending case before creating another.</p>"
+        : "<p>Pause the active tournament before requesting a repair.</p>") +
+    "</section>"
+  );
+}
