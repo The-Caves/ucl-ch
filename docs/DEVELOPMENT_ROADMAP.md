@@ -27,11 +27,16 @@ Updated December 17, 2026. Owner-approved development order and handoff referenc
 
 ## 3 — Live infrastructure and reliability
 - [x] Shared director, tablet and spectator score snapshots; private four-second polling.
-- [ ] Immediate scoped real-time score, bracket and standings updates; graceful polling/reconnect fallback.
-- [ ] Network interruption recovery, concurrency/race testing and exactly-once round confirmation.
+- [x] 3.1 Private Realtime invalidation implementation for director boards, bracket and Rounders standings, paired tablet and private spectator; authorized snapshot reload, coalescing and bounded fallback.
+- [ ] Verify actual Realtime socket delivery, authorization against initialized provider message partitions, and latency across independent staging sessions (browser CI simulates the socket).
+- [x] 3.2 Tablet submitted-round recovery: durable same-tab session outbox, stable request retry after refresh/reload, explicit conflict protection, server receipts, online/visibility refresh and last-confirmed state. Director retries retain exact request signature while the form is open.
+- [ ] Independent concurrent session race/load testing, full outage validation, and separately decide unsent draft/offline scoring policy.
 - [ ] Intelligent board queues, multi-tournament player scheduling and bracket pacing, physical board reassignment.
 - [x] Android-capable best-effort battery/charging telemetry and stale/unsupported status; actual hardware not validated.
-- [ ] Device connectivity/heartbeat UX; query/index performance and multi-event reliability benchmarks.
+- [x] 3.3 Board heartbeat freshness independent of supported/unsupported battery, connection interruption and fallback status; live bracket current scores with viewport preservation.
+- [ ] Query/index performance and multi-event reliability benchmarks.
+
+**Milestone 3 first implementation batch:** applied migration 20261218033034 to isolated UCL staging; 21 new SQL assertions passed before and after apply, 114 older scoring/correction assertions passed, 260 unit tests passed. Database Realtime message partitions were not initialized yet; full socket delivery and actual partition RLS tests remain gated. Private venue fanout is not the nationwide spectator architecture. Next prioritize server-owned board scheduling and pacing once browser QA passes.
 
 ## 4 — Director and player experience
 - [ ] Audit full director workflows and common tournament requirements; establish consistent UCL theme.

@@ -11,6 +11,7 @@ export const PUBLIC_FILES = [
   "live.html",
   "src/live-competition.js",
   "src/live-device.js",
+  "src/live-refresh.js",
   "src/live-competition.css",
   "manifest.webmanifest",
   "public/ucl-mark.svg",

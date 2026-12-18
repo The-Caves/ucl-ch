@@ -1,4 +1,5 @@
-import { buildRoundRequest } from "./live-competition.js";
+import { boardBatteryLabel, buildRoundRequest, deviceConnection } from "./live-competition.js";
+import { createLiveRefresh, definitiveScoreError, subscribeLiveSignals } from "./live-refresh.js";
 import { CSR_LABEL, OPPR_LABEL } from "./metric-labels.js";
 import { BRAND } from "./brand.js";
 import {
@@ -2444,6 +2445,76 @@ const directorAwaitingAccess = () =>
 // Each view requests a bounded, role-checked page; stale responses cannot overwrite another route.
 let liveInvite = null;
 let livePolling = false;
+let directorSignalKey = null,
+  directorSignalStop = null,
+  directorSignalState = "polling",
+  directorLastLiveRead = 0,
+  directorLastLiveConfirmed = 0,
+  directorLiveMessage = "";
+const directorLiveRefresh = createLiveRefresh({
+  read: pollDirectorLive,
+  eligible: () => Boolean(directorLiveKey() && !document.hidden && !entryBusy),
+});
+function directorLiveKey() {
+  const parsed = parseCompetitionRoute(location.hash);
+  return directorMode() &&
+    entryMode === "account" &&
+    realAccount?.user?.id &&
+    ["boards", "rounders", "bracket"].includes(parsed?.view)
+    ? realAccount.user.id + ":" + parsed.eventId
+    : null;
+}
+function showDirectorLiveStatus() {
+  const node = document.querySelector("[data-live-status]");
+  if (!node) return;
+  const boards = new Map((directorOperations?.floor?.boards || []).map((b) => [b.id, b]));
+  for (const el of document.querySelectorAll("[data-device-heartbeat]")) {
+    const board = boards.get(el.dataset.deviceHeartbeat);
+    if (board) el.textContent = deviceConnection(board);
+  }
+  for (const el of document.querySelectorAll("[data-device-battery]")) {
+    const board = boards.get(el.dataset.deviceBattery);
+    if (board) el.textContent = boardBatteryLabel(board);
+  }
+  node.textContent =
+    directorLiveMessage ||
+    (directorLastLiveConfirmed
+      ? (directorSignalState === "realtime" ? "Live updates" : "Polling") +
+        " · Last confirmed " +
+        new Date(directorLastLiveConfirmed).toLocaleTimeString()
+      : "Connecting to staging scores…");
+}
+function updateDirectorLiveSubscription() {
+  const key = directorLiveKey();
+  if (key === directorSignalKey) {
+    showDirectorLiveStatus();
+    return;
+  }
+  directorSignalStop?.();
+  directorSignalStop = null;
+  directorSignalKey = key;
+  directorSignalState = "polling";
+  directorLastLiveConfirmed = 0;
+  directorLastLiveRead = 0;
+  directorLiveMessage = "";
+  if (!key) return;
+  const eventId = parseCompetitionRoute(location.hash).eventId;
+  void getUclAuth()
+    .then(({ client }) => {
+      if (directorSignalKey !== key || directorLiveKey() !== key) return;
+      directorSignalStop = subscribeLiveSignals(
+        client,
+        "ucl-event:" + eventId,
+        () => directorLiveRefresh.request(),
+        (state) => {
+          if (directorSignalKey !== key) return;
+          directorSignalState = state;
+          showDirectorLiveStatus();
+        }
+      );
+    })
+    .catch(() => {});
+}
 async function loadDirectorOperations(client) {
   if (!directorMode()) return;
   const seq = ++directorRequestSeq,
@@ -2567,7 +2638,12 @@ async function loadDirectorOperations(client) {
       candidateError = Boolean(lookup.error || !Array.isArray(lookup.data));
       if (!candidateError) candidates = lookup.data;
     }
-    if (seq === directorRequestSeq && actor === realAccount?.user?.id && route === location.hash)
+    if (seq === directorRequestSeq && actor === realAccount?.user?.id && route === location.hash) {
+      if (["floor", "rounders", "bracket"].includes(liveView)) {
+        directorLastLiveConfirmed = Date.now();
+        directorLastLiveRead = directorLastLiveConfirmed;
+        directorLiveMessage = "";
+      }
       directorOperations = eventId
         ? {
             [liveView || (record ? "record" : "eventDetail")]: response.data,
@@ -2579,6 +2655,7 @@ async function loadDirectorOperations(client) {
             teamSelection: teamRegistrationDraft?.players || [],
           }
         : { ...response.data, route: competition };
+    }
   } catch {
     if (seq === directorRequestSeq && actor === realAccount?.user?.id && route === location.hash)
       directorOperations = { error: "Unable to load authorized records. Refresh and try again." };
@@ -3490,14 +3567,24 @@ async function submitDirectorRound(event) {
   status.textContent = "Saving round…";
   try {
     const request = buildRoundRequest(form, form.dataset.request || crypto.randomUUID());
+    const signature = JSON.stringify(request);
+    if (form.dataset.sent && form.dataset.sent !== signature)
+      throw Error(
+        "Earlier save may have succeeded. Retry unchanged or refresh and review the round history."
+      );
     form.dataset.request = request.p_request;
+    form.dataset.sent = signature;
+    form.dataset.dirty = "true";
     const { client } = await getUclAuth();
     const response = await client.rpc("competition_director_round", {
       ...request,
       p_event: form.dataset.event,
     });
     if (response.error || !response.data?.match) {
-      if (response.error?.code) delete form.dataset.request;
+      if (definitiveScoreError(response.error?.code)) {
+        delete form.dataset.request;
+        delete form.dataset.sent;
+      }
       throw Error(
         response.error?.message || "Round confirmation unavailable. Refresh before re-entering."
       );
@@ -3585,11 +3672,12 @@ async function submitDirectorCorrection(event) {
     button.disabled = false;
   }
 }
-// Staging-only bounded polling. Never replace an edited score form during background refresh.
+// Realtime is an invalidation hint; bounded polling repairs missed notifications. Never replace edited forms.
 async function pollDirectorLive() {
   const route = location.hash,
     parsed = parseCompetitionRoute(route),
-    actor = realAccount?.user?.id;
+    actor = realAccount?.user?.id,
+    seq = directorRequestSeq;
   const key =
     parsed?.view === "boards"
       ? "floor"
@@ -3614,6 +3702,7 @@ async function pollDirectorLive() {
     return;
   livePolling = true;
   try {
+    directorLastLiveRead = Date.now();
     const { client } = await getUclAuth(),
       name =
         key === "floor"
@@ -3625,8 +3714,29 @@ async function pollDirectorLive() {
     if (key !== "floor") args.p_tournament = parsed.tournamentId;
     const r = await client.rpc(name, args);
     if (
+      seq === directorRequestSeq &&
+      actor === realAccount?.user?.id &&
+      route === location.hash &&
+      entryMode === "account"
+    ) {
+      if (r.error?.code === "42501") {
+        directorOperations = { error: "Workspace unavailable" };
+        render();
+        return;
+      }
+      if (r.error || !r.data)
+        directorLiveMessage = "Connection interrupted · Last confirmed scores shown";
+      else {
+        directorLastLiveConfirmed = Date.now();
+        directorLiveMessage = "";
+      }
+      showDirectorLiveStatus();
+    }
+    if (
       !r.error &&
       r.data &&
+      seq === directorRequestSeq &&
+      !directorOperations.loading &&
       actor === realAccount?.user?.id &&
       route === location.hash &&
       entryMode === "account" &&
@@ -3636,16 +3746,57 @@ async function pollDirectorLive() {
       ) &&
       JSON.stringify(r.data) !== JSON.stringify(directorOperations[key])
     ) {
+      const viewport = document.querySelector(".comp-bracket-viewport"),
+        zoom = document.querySelector("[data-comp-bracket-zoom]");
+      const position =
+        viewport && zoom
+          ? { left: viewport.scrollLeft, top: viewport.scrollTop, zoom: zoom.value }
+          : null;
+      const openWaves = Array.from(document.querySelectorAll(".live-rounder-wave")).map(
+        (el) => el.open
+      );
       directorOperations = { ...directorOperations, [key]: r.data };
       render();
+      if (position) {
+        const slider = document.querySelector("[data-comp-bracket-zoom]");
+        const nextViewport = document.querySelector(".comp-bracket-viewport");
+        if (slider && nextViewport) {
+          slider.value = position.zoom;
+          slider.dispatchEvent(new Event("input"));
+          nextViewport.scrollLeft = position.left;
+          nextViewport.scrollTop = position.top;
+        }
+      }
+      if (key === "rounders")
+        document.querySelectorAll(".live-rounder-wave").forEach((el, i) => {
+          el.open = Boolean(openWaves[i]);
+        });
     }
   } catch {
-    /* last acknowledged snapshot stays visible */
+    if (route === location.hash && actor === realAccount?.user?.id) {
+      directorLiveMessage = "Connection interrupted · Last confirmed scores shown";
+      showDirectorLiveStatus();
+    }
   } finally {
     livePolling = false;
   }
 }
-setInterval(pollDirectorLive, 4000);
+setInterval(() => {
+  if (directorLiveKey()) showDirectorLiveStatus();
+  if (
+    directorLiveKey() &&
+    Date.now() - directorLastLiveRead >= (directorSignalState === "realtime" ? 12000 : 4000)
+  )
+    directorLiveRefresh.request();
+}, 1000);
+window.addEventListener("online", () => directorLiveRefresh.request());
+window.addEventListener("offline", () => {
+  directorLiveMessage = "Offline · Last confirmed scores shown";
+  showDirectorLiveStatus();
+});
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) directorLiveRefresh.request();
+});
 // Roster writes use only the authenticated server transaction; never cache a speculative entry.
 async function submitRegistration(e) {
   e.preventDefault();
@@ -4423,6 +4574,8 @@ function bindStatCharts() {
   }
 }
 function render() {
+  updateDirectorLiveSubscription();
+  queueMicrotask(showDirectorLiveStatus);
   if (entryMode !== "account" || !(directorMode() || isPlatformAdmin()))
     $("#uclDirectorReview")?.remove();
   // A native select/date picker must not retain focus on a detached element during a render.
