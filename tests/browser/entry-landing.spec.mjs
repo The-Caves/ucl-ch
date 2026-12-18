@@ -899,6 +899,8 @@ async function mockCompetitionAuth(page, { multiStateVenues = false } = {}) {
     );
     const getEvent=()=>JSON.parse(sessionStorage.getItem("competition-event")||"null");
     const getTournaments=()=>JSON.parse(sessionStorage.getItem("competition-tournaments")||"[]");
+    const operationalStatus=e=>e?.status==="scheduled"&&getTournaments().some(t=>["live","completed"].includes(t.status))?"live":e?.status;
+
     const getRoster=id=>JSON.parse(sessionStorage.getItem("competition-roster:"+id)||"[]");
     const player={id:"44444444-4444-4444-4444-444444444444",display_name:"QA Player",username:"qaplayer",city:"Raleigh",state:"NC"};
     const partner={id:"66666666-6666-4666-8666-666666666666",display_name:"QA Partner",username:"qapartner",city:"Cary",state:"NC"};
@@ -908,11 +910,11 @@ async function mockCompetitionAuth(page, { multiStateVenues = false } = {}) {
     const client={auth:{onAuthStateChange:()=>({}),getSession:async()=>({data:{session:sessionStorage.getItem("qa-signed")?{user:{id:"director"}}:null}})},from:table=>table==="organizations"?organizations:applications,rpc:async(name,args)=>{
       if(name==="get_my_director_roles")return{data:[{role:"national"}]};
       if(name==="director_operations"){
-        const e=getEvent(), all=e?[{...e,managed:true,organization:"QA Organization",tournament_count:getTournaments().length,participant_count:0,tournaments:getTournaments()}]:[];
+        const e=getEvent(), all=e?[{...e,status:operationalStatus(e),lifecycle_status:e.status,managed:true,organization:"QA Organization",tournament_count:getTournaments().length,participant_count:0,tournaments:getTournaments()}]:[];
         const events=all.filter(r=>args.p_section==="overview"||((args.p_status==="all"||args.p_status==="managed"||args.p_status===r.status)&&String([r.name,r.venue,r.city,r.state,r.organization].join(" ")).toLowerCase().includes((args.p_search||"").toLowerCase())));
         return{data:{counts:{events:all.length,managed:all.length,live:all.filter(r=>r.status==="live").length,scheduled:all.filter(r=>r.status==="scheduled").length,drafts:all.filter(r=>r.status==="draft").length,completed:all.filter(r=>r.status==="completed").length,directors:1,pending:0},events}};
       }
-      if(name==="competition_event_detail")return{data:{event:getEvent(),tournaments:getTournaments(),tournament_count:getTournaments().length,board_count:0,participant_count:0,audit:[]}};
+      if(name==="competition_event_detail")return{data:{event:{...getEvent(),operational_status:operationalStatus(getEvent())},can_close:["scheduled","live"].includes(getEvent()?.status)&&getTournaments().some(t=>t.status==="completed")&&getTournaments().every(t=>["completed","cancelled"].includes(t.status)),tournaments:getTournaments(),tournament_count:getTournaments().length,board_count:0,participant_count:0,audit:[]}};
       if(name==="competition_venues")return{data:savedVenues.filter(v=>v.organization_id===args.p_organization&&[v.name,v.street_address,v.city,v.state,v.postal_code].join(" ").toLowerCase().includes((args.p_search||"").toLowerCase()))};
       if(name==="competition_record"){
         const tournament=getTournaments().find(t=>t.id===args.p_tournament);
@@ -1103,13 +1105,33 @@ test("director dashboards filter authorized events and retain real actions in bo
     city: "Raleigh",
     state: "NC",
     event_tier: "local",
-    status: "live",
+    status: "scheduled",
     time_zone: "America/New_York",
     starts_at: "2027-01-15T23:00:00Z",
   };
   await page.addInitScript((event) => {
     if (!sessionStorage.getItem("competition-event"))
       sessionStorage.setItem("competition-event", JSON.stringify(event));
+    if (!sessionStorage.getItem("competition-tournaments"))
+      sessionStorage.setItem(
+        "competition-tournaments",
+        JSON.stringify([
+          {
+            id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+            name: "Live Singles",
+            format: "singles",
+            status: "live",
+            elimination: "single",
+          },
+          {
+            id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+            name: "Upcoming Doubles",
+            format: "fixed_doubles",
+            status: "registration",
+            elimination: "double",
+          },
+        ])
+      );
     if (!localStorage.getItem("ucl-theme")) localStorage.setItem("ucl-theme", "light");
   }, event);
   await mockCompetitionAuth(page);
@@ -1124,10 +1146,19 @@ test("director dashboards filter authorized events and retain real actions in bo
     page.locator(".director-hub-events").getByRole("link", { name: "Board Control" })
   ).toBeVisible();
   await expect(page.locator(".director-status-metric.live strong")).toHaveText("1");
+  await expect(page.locator(".director-status-metric.scheduled strong")).toHaveText("0");
   await expect(page.locator("#view")).not.toContainText("next competition milestone");
   await snap(page, info, "director-hub-light");
   await page.locator(".director-status-metric.live").click();
   await expect(page.locator(".director-status-tab[aria-current]")).toHaveText("Live");
+  await expect(page.locator(".director-portfolio-row")).toHaveCount(1);
+  await page.locator(".director-portfolio-row").getByRole("link", { name: "Manage Event" }).click();
+  await expect(page.locator(".comp-hero .director-status")).toHaveText("Live");
+  await expect(page.getByRole("link", { name: "Create Tournament" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Cancel Event" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Close Event" })).toHaveCount(0);
+  await expect(page.getByText("Upcoming Doubles", { exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "All Events" }).click();
   await expect(page.locator(".director-portfolio-row")).toHaveCount(1);
   await page.locator(".director-status-metric.draft").click();
   await expect(page.locator(".director-portfolio-row")).toHaveCount(0);

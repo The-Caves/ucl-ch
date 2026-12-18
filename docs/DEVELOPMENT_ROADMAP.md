@@ -61,8 +61,8 @@ Updated December 18, 2026. Owner-approved development order and handoff referenc
 
 Owner-approved independent audit follow-up, in priority order. All corrective PRs must build forward from the merged code, remain unmerged until independent review, and record actual database/browser validation. No reversal of completed features.
 
-- [ ] S1 Public player directory and scoped profile access; confirm Auth password protection setting. Restricted directory and database access regression implemented in the S1 review branch. 22/22 actual staging database assertions passed in a rollback-only transaction; persistent migration and matching UI deployment remain gated on review. Discoverability preferences and hidden QA identities are preserved.
-- [ ] S2 Derived operational event status across director counts, event cards, filters and details without changing lifecycle/registration rules for sibling tournaments.
+- [ ] S1 Public player directory and scoped profile access; confirm Auth password protection setting. Restricted directory and database access regression implemented in the S1 review branch. 22/22 actual staging database assertions passed in a rollback-only transaction; PR #60 all workflows passed (266 unit, 107 browser). Persistent migration and matching UI deployment remain gated on review. Discoverability preferences and hidden QA identities are preserved.
+- [ ] S2 Derived operational event status across director counts, event cards, filters and details without changing lifecycle/registration rules for sibling tournaments. Implemented in the S2 review branch; 16/16 rollback-only database checks on mixed-state child tournaments passed, including real assignment, registration, scoring, closure and reopening.
 - [ ] S3 Align registration, entry formation and elimination launch capacities across formats; exercise boundary and concurrent writes.
 - [ ] S4 Ten completed games for both singles and doubles preview eligibility, without changing rating methodology or official publication.
 - [ ] S5 Validate all five independent Auth identities and their role/session isolation, score synchronization and fixture cleanup.
