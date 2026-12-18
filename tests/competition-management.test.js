@@ -429,3 +429,36 @@ test("event and tournament configuration layouts preserve the existing private d
   assert.equal((tForm.match(/name="description"/g) || []).length, 1);
   assert.equal((tForm.match(/type="submit"/g) || []).length, 1);
 });
+
+test("registration capacity follows elimination entries, including rounders team size", () => {
+  for (const [format, teamSize, minimum, maximum] of [
+    ["singles", "", 2, 128],
+    ["fixed_doubles", "", 2, 128],
+    ["blind_draw_doubles", "", 3, 256],
+    ["singles_swap", "1", 4, 128],
+    ["singles_swap", "2", 4, 256],
+    ["doubles_swap", "1", 4, 128],
+    ["doubles_swap", "2", 4, 256],
+  ]) {
+    const values = new FormData();
+    values.set("format", format);
+    if (teamSize) values.set("rounders_elimination_team_size", teamSize);
+    for (const command of ["create_tournament", "edit_tournament"]) {
+      values.set("entry_capacity", String(minimum - 1));
+      assert.throws(
+        () => competitionFields(command, values),
+        new RegExp(`${minimum} to ${maximum} ${format === "fixed_doubles" ? "teams" : "players"}`)
+      );
+      values.set("entry_capacity", String(minimum));
+      assert.equal(competitionFields(command, values).entry_capacity, String(minimum));
+      values.set("entry_capacity", String(minimum + 0.5));
+      assert.throws(() => competitionFields(command, values), /whole number/);
+    }
+    values.set("entry_capacity", String(maximum));
+    assert.equal(competitionFields("create_tournament", values).entry_capacity, String(maximum));
+    values.set("entry_capacity", String(maximum + 1));
+    assert.throws(() => competitionFields("create_tournament", values), /launch limit/);
+    values.set("entry_capacity", "");
+    assert.equal(competitionFields("create_tournament", values).entry_capacity, "");
+  }
+});

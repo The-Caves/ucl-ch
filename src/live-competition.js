@@ -387,7 +387,7 @@ export function renderRounders(eventId, tournamentId, data) {
   if (!data.started)
     return (
       header +
-      `<section class="admin-data-panel live-rounder-setup"><h2>Rounder Configuration</h2><p>Check in every player. Start locks the roster, ranking rule and elimination team setup. Rotating sit-outs are recorded when necessary.</p>${action(
+      `<section class="admin-data-panel live-rounder-setup"><h2>Rounder Configuration</h2><p>At least 4 checked-in players are required. Check in or withdraw every active player before starting. Start locks the roster, ranking rule and elimination team setup. Rotating sit-outs are recorded when necessary.</p>${action(
         "rounders_start",
         eventId,
         null,
@@ -403,8 +403,12 @@ export function renderRounders(eventId, tournamentId, data) {
           [
             [1, "Singles"],
             [2, "Doubles"],
-          ],
-          t.format === "doubles_swap" ? 2 : 1
+          ].filter(
+            ([size]) =>
+              t.rounders_elimination_team_size == null ||
+              size === Number(t.rounders_elimination_team_size)
+          ),
+          Number(t.rounders_elimination_team_size ?? (t.format === "doubles_swap" ? 2 : 1))
         )}</select></label><label>Pairing Method<select name="pairing">${options(
           Object.entries(names).filter(([key]) => !["ppr", "record"].includes(key)),
           t.pairing_method || "top_bottom"

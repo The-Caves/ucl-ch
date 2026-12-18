@@ -40,6 +40,17 @@ const formats = [
   ["doubles_swap", "Doubles Swap"],
 ];
 const poolFormats = ["blind_draw_doubles", "singles_swap", "doubles_swap"];
+export const registrationMinimum = (format) =>
+  format === "blind_draw_doubles" ? 3 : ["singles_swap", "doubles_swap"].includes(format) ? 4 : 2;
+const capacityUnit = (format) => (format === "fixed_doubles" ? "teams" : "players");
+export const registrationLimit = (format, teamSize) =>
+  format === "blind_draw_doubles" ||
+  (["singles_swap", "doubles_swap"].includes(format) &&
+    Number(teamSize || (format === "doubles_swap" ? 2 : 1)) === 2)
+    ? 256
+    : 128;
+const capacityValue = (t) =>
+  t.entry_capacity ?? registrationLimit(t.format, t.rounders_elimination_team_size);
 const usesPlayerPool = (t) => poolFormats.includes(t?.format);
 const capacityLabel = (t) => (t?.format === "fixed_doubles" ? "Team Capacity" : "Player Capacity");
 const ratingRestricted = (t) =>
@@ -216,12 +227,21 @@ ${select(
 )}
 ${select("Seeding", "seeding_method", seedMethods, t.seeding_method || "random")}
 <p class="competition-hint competition-wide" data-seeding-hint></p>
-${input("Entry Capacity", "entry_capacity", t.entry_capacity, 'type="number" min="2" max="10000"')}
+${input("Entry Capacity", "entry_capacity", t.entry_capacity, `type="number" min="${registrationMinimum(t.format)}" max="${registrationLimit(t.format, t.rounders_elimination_team_size)}"`)}
 <p class="competition-hint competition-wide" data-capacity-hint></p>
 ${input("Round Limit (Optional)", "round_limit", t.round_limit, 'type="number" min="1" max="100"')}
 <div class="competition-wide competition-swap" ${["singles_swap", "doubles_swap"].includes(t.format) ? "" : "hidden"}>
 ${input("Rounders", "qualification_rounds", t.qualification_rounds, 'type="number" min="1" max="20"')}
-${select("Pairing Method", "pairing_method", pairs, t.pairing_method || "", false)}</div>
+${select("Pairing Method", "pairing_method", pairs, t.pairing_method || "", false)}
+${select(
+  "Elimination Teams",
+  "rounders_elimination_team_size",
+  [
+    ["1", "Singles"],
+    ["2", "Doubles"],
+  ],
+  String(t.rounders_elimination_team_size ?? (t.format === "doubles_swap" ? 2 : 1))
+)}</div>
 `
 )}
 ${formSection(
@@ -259,11 +279,19 @@ export function syncCompetitionForm(form) {
   const isSwap = ["singles_swap", "doubles_swap"].includes(format.value);
   const swap = form.querySelector(".competition-swap");
   swap.hidden = !isSwap;
-  for (const name of ["qualification_rounds", "pairing_method"]) {
+  for (const name of ["qualification_rounds", "pairing_method", "rounders_elimination_team_size"]) {
     const field = form.elements.namedItem(name);
     field.disabled = !isSwap;
     field.required = isSwap;
   }
+  const teamSize = form.elements.namedItem("rounders_elimination_team_size");
+  if (form.dataset.capacityFormat && form.dataset.capacityFormat !== format.value && isSwap)
+    teamSize.value = format.value === "doubles_swap" ? "2" : "1";
+  form.dataset.capacityFormat = format.value;
+  const maxCapacity = registrationLimit(format.value, teamSize.value);
+  const minCapacity = registrationMinimum(format.value);
+  form.elements.namedItem("entry_capacity").min = minCapacity;
+  form.elements.namedItem("entry_capacity").max = maxCapacity;
   const seed = form.elements.namedItem("seeding_method");
   for (const option of seed.options) {
     option.disabled = isSwap ? option.value !== "qualification" : option.value === "qualification";
@@ -281,14 +309,7 @@ export function syncCompetitionForm(form) {
     }[format.value];
   const capacityHint = form.querySelector("[data-capacity-hint]");
   if (capacityHint)
-    capacityHint.textContent =
-      format.value === "fixed_doubles"
-        ? "Capacity counts teams, not players. Brackets currently support up to 128 teams."
-        : format.value === "blind_draw_doubles"
-          ? "Capacity counts players. Blind draw supports up to 256 players (128 teams)."
-          : isSwap
-            ? "Capacity counts players. Rounders support up to 128 singles or 256 players forming 128 doubles teams."
-            : "Capacity counts players. Singles brackets currently support up to 128 players.";
+    capacityHint.textContent = `Capacity counts ${capacityUnit(format.value)}. Choose ${minCapacity}–${maxCapacity} ${capacityUnit(format.value)}; leave blank to use the maximum.`;
   const hint = form.querySelector("[data-seeding-hint]");
   if (hint)
     hint.textContent = {
@@ -297,7 +318,7 @@ export function syncCompetitionForm(form) {
       csr: "Rank entries by official CSR when available; seed preparation checks rating availability.",
       ppr: "Rank entries by verified PPR when available; seed preparation checks rating availability.",
       qualification:
-        "Seed from Rounders standings. Choose record or PPR ranking and the elimination team size when starting Rounders.",
+        "Seed from Rounders standings. Choose elimination team size during setup and record or PPR ranking when starting Rounders.",
     }[seed.value];
   syncSetupSummary(form);
 }
@@ -330,14 +351,14 @@ function syncSetupSummary(form) {
           ? [
               ["Rounders", value("qualification_rounds") || "Choose rounds"],
               ["Pairing", selected("pairing_method")],
+              ["Elimination Teams", selected("rounders_elimination_team_size")],
             ]
           : []),
         [
           "Capacity",
-          value("entry_capacity")
-            ? value("entry_capacity") +
-              (value("format") === "fixed_doubles" ? " teams" : " players")
-            : "No cap set",
+          (value("entry_capacity") ||
+            registrationLimit(value("format"), value("rounders_elimination_team_size"))) +
+            (value("format") === "fixed_doubles" ? " teams" : " players"),
         ],
         ["Round Limit", value("round_limit") || "Not set"],
         ["Starts", date("starts_local") || "Event schedule"],
@@ -498,7 +519,7 @@ export function competitionDetailView(detail, roles, offset = 0) {
           (t) =>
             `<article class="comp-record ${html(t.status)}"><div class="comp-record-top">${pill(t.status)}<span>${html(title(t.format))}</span></div><h3>${html(t.name)}</h3><p>${html(title(t.elimination))} Elimination</p>${facts(
               [
-                [capacityLabel(t), t.entry_capacity],
+                [capacityLabel(t), capacityValue(t)],
                 ["Entry Fee", t.entry_fee_enabled ? money(t.entry_fee_cents) : "Not Listed"],
                 ["Seeding", title(t.seeding_method)],
               ]
@@ -611,7 +632,7 @@ export function competitionPage(route, operations, workspace, states, roles, fil
           usesPlayerPool(t) ? detail.pool_registration_count : detail.entry_count,
           "red",
         ],
-        [capacityLabel(t), t.entry_capacity, "blue"],
+        [capacityLabel(t), capacityValue(t), "blue"],
         ["Event Boards", detail.board_count],
       ]) +
       panel(
@@ -619,6 +640,7 @@ export function competitionPage(route, operations, workspace, states, roles, fil
         facts([
           ["Format", title(t.format)],
           ["Bracket", title(t.elimination) + " Elimination"],
+          ["Minimum to Launch", `${registrationMinimum(t.format)} ${capacityUnit(t.format)}`],
           ["Seeding", title(t.seeding_method)],
           ["Venue", [e.venue, e.city, e.state].filter(Boolean).join(" · ")],
           ["Starts", dateText(t.starts_at || e.starts_at, e.time_zone)],
@@ -732,7 +754,7 @@ export function competitionPage(route, operations, workspace, states, roles, fil
               "red",
             ],
             ...(playerPool ? [["Checked In", detail.pool_checked_in_count]] : []),
-            [capacityLabel(t), t.entry_capacity, "blue"],
+            [capacityLabel(t), capacityValue(t), "blue"],
           ])
         : "") +
       panel(
@@ -777,7 +799,7 @@ function seedPreparationPanel(event, tournament, plan, generated) {
           ? "The bracket has been generated. The list below is the original locked seeding; approved player replacements appear in Repair Review and the current bracket."
           : "Generate the bracket from these locked seeds.") +
         "</p>"
-      : '<p class="competition-hint">Check in or withdraw every active competitor, then prepare and review a seed preview. No matches are created until bracket generation.</p>') +
+      : `<p class="competition-hint">At least ${registrationMinimum(tournament.format)} ${capacityUnit(tournament.format)} must be checked in. Check in or withdraw every active competitor, then prepare and review a seed preview. No matches are created until bracket generation.</p>`) +
       (rows
         ? `<div class="competition-actions">${pill(plan.locked ? "locked" : "prepared")}</div>${manual ? `<form class="comp-registration-action" ${attrs("reorder", plan.id)}><p class="competition-hint">Assign each seed number exactly once. Save the order before locking.</p>${rows}<button type="submit" class="entry-button primary">Save Manual Seed Order</button><p class="registration-message" role="status"></p></form>` : rows}`
         : "") +
@@ -934,6 +956,7 @@ const tournamentKeys = [
   "entry_capacity",
   "qualification_rounds",
   "pairing_method",
+  "rounders_elimination_team_size",
   "round_limit",
   "starts_local",
   "ends_local",
@@ -966,6 +989,13 @@ export function competitionFields(command, values) {
       : null;
   }
   if (["create_tournament", "edit_tournament"].includes(command)) {
+    const cap = Number(fields.entry_capacity);
+    const minimum = registrationMinimum(fields.format);
+    const maximum = registrationLimit(fields.format, fields.rounders_elimination_team_size);
+    if (fields.entry_capacity && (!Number.isInteger(cap) || cap < minimum || cap > maximum))
+      throw Error(
+        `Entry capacity must be a whole number from ${minimum} to ${maximum} ${capacityUnit(fields.format)} for this format (launch limit).`
+      );
     fields.entry_fee_enabled = values.has("entry_fee_enabled");
     fields.entry_fee_cents = fields.entry_fee_enabled
       ? feeCents(values.get("entry_fee"), "entry")
