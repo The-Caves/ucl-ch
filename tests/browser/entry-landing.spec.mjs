@@ -892,7 +892,11 @@ async function mockCompetitionAuth(page) {
     const getPlan=id=>JSON.parse(sessionStorage.getItem("competition-seed-plan:"+id)||"null");
     const client={auth:{onAuthStateChange:()=>({}),getSession:async()=>({data:{session:sessionStorage.getItem("qa-signed")?{user:{id:"director"}}:null}})},from:table=>table==="organizations"?organizations:applications,rpc:async(name,args)=>{
       if(name==="get_my_director_roles")return{data:[{role:"national"}]};
-      if(name==="director_operations")return{data:{counts:{events:getEvent()?1:0},events:getEvent()?[{...getEvent(),managed:true,organization:"QA Organization",tournament_count:getTournaments().length,participant_count:0}]:[]}};
+      if(name==="director_operations"){
+        const e=getEvent(), all=e?[{...e,managed:true,organization:"QA Organization",tournament_count:getTournaments().length,participant_count:0,tournaments:getTournaments()}]:[];
+        const events=all.filter(r=>args.p_section==="overview"||((args.p_status==="all"||args.p_status==="managed"||args.p_status===r.status)&&String([r.name,r.venue,r.city,r.state,r.organization].join(" ")).toLowerCase().includes((args.p_search||"").toLowerCase())));
+        return{data:{counts:{events:all.length,managed:all.length,live:all.filter(r=>r.status==="live").length,scheduled:all.filter(r=>r.status==="scheduled").length,drafts:all.filter(r=>r.status==="draft").length,completed:all.filter(r=>r.status==="completed").length,directors:1,pending:0},events}};
+      }
       if(name==="competition_event_detail")return{data:{event:getEvent(),tournaments:getTournaments(),tournament_count:getTournaments().length,board_count:0,participant_count:0,audit:[]}};
       if(name==="competition_venues")return{data:[{id:"33333333-3333-3333-3333-333333333333",organization_id:org,name:"QA Hall",street_address:"100 Fictional QA St",city:"Raleigh",state:"NC",postal_code:"12345",time_zone:"America/New_York"}]};
       if(name==="competition_record"){
@@ -1066,9 +1070,77 @@ async function mockCompetitionAuth(page) {
     })
   );
 }
+test("director dashboards filter authorized events and retain real actions in both themes", async ({
+  page,
+}, info) => {
+  const event = {
+    id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    name: "Friday Live",
+    venue: "QA Hall",
+    city: "Raleigh",
+    state: "NC",
+    event_tier: "local",
+    status: "live",
+    time_zone: "America/New_York",
+    starts_at: "2027-01-15T23:00:00Z",
+  };
+  await page.addInitScript((event) => {
+    if (!sessionStorage.getItem("competition-event"))
+      sessionStorage.setItem("competition-event", JSON.stringify(event));
+    if (!localStorage.getItem("ucl-theme")) localStorage.setItem("ucl-theme", "light");
+  }, event);
+  await mockCompetitionAuth(page);
+  await page.goto("/");
+  await page.locator('[data-action="entrylogin"]').click();
+  await page.locator("[name=email]").fill("qa@example.invalid");
+  await page.locator("[name=password]").fill("not-real-password");
+  await page.locator("#uclAuthSubmit").click();
+  await expect(page.locator("#view h1")).toHaveText("Director Dashboard");
+  await expect(page.locator(".director-hub-events")).toContainText("Friday Live");
+  await expect(
+    page.locator(".director-hub-events").getByRole("link", { name: "Board Control" })
+  ).toBeVisible();
+  await expect(page.locator(".director-status-metric.live strong")).toHaveText("1");
+  await expect(page.locator("#view")).not.toContainText("next competition milestone");
+  await snap(page, info, "director-hub-light");
+  await page.locator(".director-status-metric.live").click();
+  await expect(page.locator(".director-status-tab[aria-current]")).toHaveText("Live");
+  await expect(page.locator(".director-portfolio-row")).toHaveCount(1);
+  await page.locator(".director-status-metric.draft").click();
+  await expect(page.locator(".director-portfolio-row")).toHaveCount(0);
+  await expect(page.locator(".director-status-metric.live strong")).toHaveText("1");
+  await page.locator(".director-status-tabs").getByRole("link", { name: "All Events" }).click();
+  await expect(page.locator(".director-portfolio-row")).toHaveCount(1);
+  await page.locator("#directorFilterForm [name=search]").fill("No Such Venue");
+  await page.locator("#directorFilterForm").getByRole("button", { name: "Search" }).click();
+  await expect(page.locator(".director-portfolio-row")).toHaveCount(0);
+  await page.locator("#directorFilterForm [name=search]").fill("QA Hall");
+  await page.locator("#directorFilterForm").getByRole("button", { name: "Search" }).click();
+  await expect(page.locator(".director-portfolio-row")).toHaveCount(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
+    true
+  );
+  await snap(page, info, "events-portfolio-light");
+  await page.evaluate(() => localStorage.setItem("ucl-theme", "dark"));
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect(page.locator(".director-portfolio-row")).toHaveCount(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
+    true
+  );
+  await snap(page, info, "events-portfolio-dark");
+  await page.getByRole("link", { name: "Create Event" }).click();
+  await expect(page.locator("[data-setup-summary]")).toContainText("Unnamed Event");
+  await expect(page.locator("[name=event_tier]")).toHaveValue("local");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
+    true
+  );
+  await snap(page, info, "event-creation-dark");
+});
+
 test("director creates a private event, configures a tournament and restores its route", async ({
   page,
-}) => {
+}, info) => {
   await mockCompetitionAuth(page);
   await page.goto("/");
   await page.locator('[data-action="entrylogin"]').click();
@@ -1088,6 +1160,15 @@ test("director creates a private event, configures a tournament and restores its
   await form.locator("[name=door_fee_enabled]").check();
   await form.locator("[name=door_fee]").fill("5.00");
   await form.locator("[name=starts_local]").fill("2027-01-15T18:00");
+  await expect(form.locator("[data-setup-summary]")).toContainText("Friday QA Competition");
+  await expect(form.locator("[data-setup-summary]")).toContainText("QA Hall");
+  await expect(form.locator("[data-setup-summary]")).toContainText("$5.00");
+  await expect(form.locator("[data-setup-summary]")).toContainText("2027-01-15 18:00");
+  expect(await page.evaluate(() => sessionStorage.getItem("competition-event"))).toBeNull();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
+    true
+  );
+  await snap(page, info, "event-creation-review");
   await form.getByRole("button", { name: "Save Event Draft" }).click();
   await expect(page.getByRole("heading", { name: "Friday QA Competition" })).toBeVisible();
   await expect(page).toHaveURL(/#director\/competition\/[0-9a-f-]{36}$/);
@@ -1095,12 +1176,27 @@ test("director creates a private event, configures a tournament and restores its
   await expect(page.getByRole("heading", { name: "Create Tournament", exact: true })).toBeVisible();
   const tournament = page.locator('[data-competition-command="create_tournament"]');
   await tournament.locator("[name=name]").fill("Doubles Swap QA");
+  await expect(tournament.locator("[name=qualification_rounds]")).toBeHidden();
+  await tournament.locator("[name=format]").selectOption("fixed_doubles");
+  await expect(tournament.locator("[data-capacity-hint]")).toContainText("teams");
+  await tournament.locator("[name=entry_capacity]").fill("24");
+  await expect(tournament.locator("[data-setup-summary]")).toContainText("24 teams");
   await tournament.locator("[name=format]").selectOption("doubles_swap");
+  await expect(tournament.locator("[data-setup-summary]")).toContainText("24 players");
+  await expect(tournament.locator("[name=qualification_rounds]")).toBeVisible();
+  await expect(tournament.locator("[name=seeding_method]")).toHaveValue("qualification");
   await tournament.locator("[name=qualification_rounds]").fill("4");
   await tournament.locator("[name=pairing_method]").selectOption("top_bottom");
   await tournament.locator("[name=entry_fee_enabled]").check();
   await tournament.locator("[name=entry_fee]").fill("12.50");
   await tournament.locator("[name=csr_min]").fill("1400");
+  await expect(tournament.locator("[data-setup-summary]")).toContainText("1400 – Any");
+  await expect(tournament.locator("[data-setup-summary]")).toContainText("Top / Bottom");
+  await expect(tournament.locator("[data-setup-summary]")).toContainText("$12.50");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
+    true
+  );
+  await snap(page, info, "tournament-creation-review");
   await tournament.getByRole("button", { name: "Create Tournament" }).click();
   await expect(page.getByText("Doubles Swap QA", { exact: true })).toBeVisible();
   await expect(page.getByText("$12.50", { exact: true })).toBeVisible();

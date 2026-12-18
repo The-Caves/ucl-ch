@@ -2671,8 +2671,9 @@ async function loadDirectorOperations(client) {
 function resetDirectorFilters() {
   directorFilters = { status: "all", search: "", sort: "newest", offset: 0 };
 }
-function navigateDirector(path) {
+function navigateDirector(path, initialFilters = {}) {
   resetDirectorFilters();
+  Object.assign(directorFilters, initialFilters);
   history.pushState(null, "", path);
   entryMessage = "";
   void loadDirectorOperations();
@@ -3169,6 +3170,7 @@ function bindVenuePicker(form) {
     })) {
       if (fields.namedItem(field)) fields.namedItem(field).value = v[key];
     }
+    syncCompetitionForm(form);
   });
   // Editing the copied address intentionally creates/uses a new location instead of silently changing a shared venue.
   for (const name of ["venue", "venue_address", "city", "state", "postal_code", "time_zone"])
@@ -4793,6 +4795,7 @@ function render() {
       syncCompetitionForm(form);
       bindVenuePicker(form);
       form.addEventListener("change", () => syncCompetitionForm(form));
+      form.addEventListener("input", () => syncCompetitionForm(form));
       form.addEventListener("submit", submitCompetitionForm);
     });
     document.querySelector("[data-comp-bracket-zoom]")?.addEventListener("input", (event) => {
@@ -5899,6 +5902,26 @@ document.addEventListener("click", (e) => {
     showEntry("account");
     if (directorMode()) void loadDirectorOperations();
     window.scrollTo(0, 0);
+    return;
+  }
+  if (action === "entrydirectorfilter") {
+    e.preventDefault();
+    if (
+      entryMode !== "account" ||
+      !directorMode() ||
+      !["all", "managed", "live", "scheduled", "draft", "completed", "cancelled"].includes(value)
+    )
+      return;
+    const search =
+      location.hash === "#director/competition"
+        ? String(
+            document.querySelector("#directorFilterForm [name=search]")?.value ||
+              directorFilters.search
+          )
+            .trim()
+            .slice(0, 80)
+        : "";
+    navigateDirector("#director/competition", { status: value, search });
     return;
   }
   if (action === "entrydirectorpage") {

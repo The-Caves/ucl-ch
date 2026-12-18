@@ -39,6 +39,7 @@ Updated 2026-11-17. Keep this file aligned with each feature PR and its tests.
 - [ ] User documentation for directors, board/tablet operators, and competitors
 
 ## Source documents
+- [Director Workflow Audit (Milestone 4)](DIRECTOR_WORKFLOW_AUDIT.md)
 - [Live Scoring Architecture](LIVE_SCORING_ARCHITECTURE.md)
 - [Director Corrections and Bracket Scheduling](DIRECTOR_CORRECTIONS_AND_SCHEDULING.md)
 
