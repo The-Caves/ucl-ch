@@ -310,6 +310,10 @@ function syncSetupSummary(form) {
   const selected = (name) =>
     form.elements.namedItem(name)?.selectedOptions?.[0]?.textContent || value(name);
   const checked = (name) => form.elements.namedItem(name)?.checked;
+  const venueState = () =>
+    form.dataset.competitionCommand === "edit_event"
+      ? form.querySelector("[data-venue-picker]")?.dataset.state
+      : value("state");
   const fee = (name) => (checked(name + "_enabled") ? "$" + (value(name) || "0.00") : "Not listed");
   const range = (name) =>
     value(name + "_min") || value(name + "_max")
@@ -357,7 +361,7 @@ function syncSetupSummary(form) {
         ["Level", selected("event_tier")],
         [
           "Venue",
-          [value("venue"), value("city"), value("state")].filter(Boolean).join(" · ") ||
+          [value("venue"), value("city"), venueState()].filter(Boolean).join(" · ") ||
             "Choose venue",
         ],
         ["Starts", date("starts_local") || "Choose date and time"],

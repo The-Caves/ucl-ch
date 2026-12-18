@@ -3107,8 +3107,37 @@ function bindVenuePicker(form) {
     selected = fields.namedItem("venue_id");
   const info = picker.querySelector("[data-venue-status]");
   const org = () => fields.namedItem("organization_id")?.value || picker.dataset.organization;
-  let venues = [],
-    request = 0;
+  const lockedState =
+    form.dataset.competitionCommand === "edit_event" ? picker.dataset.state : null;
+  const locationFields = {
+    venue: "name",
+    venue_address: "street_address",
+    city: "city",
+    state: "state",
+    postal_code: "postal_code",
+    time_zone: "time_zone",
+  };
+  const inScope = (v) =>
+    v && v.organization_id === org() && (lockedState === null || v.state === lockedState);
+  // The persisted association is already validated by the server. Keep it available
+  // even if a later search omits it, without retaining arbitrary stale options.
+  let venues =
+    lockedState !== null && picker.dataset.selected
+      ? [
+          {
+            id: picker.dataset.selected,
+            organization_id: picker.dataset.organization,
+            ...Object.fromEntries(
+              Object.entries(locationFields).map(([field, key]) => [
+                key,
+                fields.namedItem(field).value,
+              ])
+            ),
+            state: lockedState,
+          },
+        ]
+      : [];
+  let request = 0;
   const search = async () => {
     const organization = org(),
       seq = ++request;
@@ -3125,21 +3154,20 @@ function bindVenuePicker(form) {
       });
       if (!form.isConnected || seq !== request || organization !== org()) return;
       if (error || !Array.isArray(data)) throw Error("Unable to load saved venues.");
-      venues = data.filter((v) => !picker.dataset.state || picker.dataset.state === v.state);
-      const current = selected.value,
-        currentLabel = selected.selectedOptions[0]?.text;
+      const current = venues.find((v) => v.id === selected.value && inScope(v));
+      const results = data.filter(inScope);
+      venues = [...results];
+      if (current && !venues.some((v) => v.id === current.id)) venues.push(current);
       selected.replaceChildren(new Option("Enter a Venue", ""));
       for (const v of venues)
         selected.add(
           new Option(v.name + " · " + v.city + ", " + v.state + " " + v.postal_code, v.id)
         );
-      if (current && !venues.some((v) => v.id === current))
-        selected.add(new Option(currentLabel, current));
-      selected.value = current;
-      info.textContent = venues.length
-        ? venues.length === 50
+      selected.value = current?.id || "";
+      info.textContent = results.length
+        ? results.length === 50
           ? "50 results. Search to narrow by name or location."
-          : venues.length + " saved venue" + (venues.length === 1 ? "" : "s")
+          : results.length + " saved venue" + (results.length === 1 ? "" : "s")
         : "No saved venues found. Enter a new venue below.";
     } catch {
       if (form.isConnected && seq === request)
@@ -3154,32 +3182,40 @@ function bindVenuePicker(form) {
     }
   });
   fields.namedItem("organization_id")?.addEventListener("change", () => {
-    selected.value = "";
+    venues = [];
+    selected.replaceChildren(new Option("Enter a Venue", ""));
     void search();
   });
   selected.addEventListener("change", () => {
+    if (!selected.value) return;
     const v = venues.find((v) => v.id === selected.value);
-    if (!v) return;
-    for (const [field, key] of Object.entries({
-      venue: "name",
-      venue_address: "street_address",
-      city: "city",
-      state: "state",
-      postal_code: "postal_code",
-      time_zone: "time_zone",
-    })) {
-      if (fields.namedItem(field)) fields.namedItem(field).value = v[key];
+    // Guard before copying any fields. A disabled state is display-only, never
+    // a writable destination for a saved venue selection.
+    if (!inScope(v)) {
+      selected.value = "";
+      info.textContent = "This saved venue is unavailable for this event's organization or state.";
+      syncCompetitionForm(form);
+      return;
+    }
+    for (const [field, key] of Object.entries(locationFields)) {
+      const control = fields.namedItem(field);
+      if (control && !control.disabled) control.value = v[key];
     }
     syncCompetitionForm(form);
   });
   // Editing the copied address intentionally creates/uses a new location instead of silently changing a shared venue.
-  for (const name of ["venue", "venue_address", "city", "state", "postal_code", "time_zone"])
-    fields.namedItem(name)?.addEventListener("change", () => {
-      if (selected.value) {
-        selected.value = "";
-        info.textContent = "Location changed. Save as a new venue if needed.";
-      }
-    });
+  const unlinkVenue = () => {
+    if (selected.value) {
+      selected.value = "";
+      info.textContent = "Location changed. Save as a new venue if needed.";
+    }
+  };
+  for (const name of Object.keys(locationFields)) {
+    const control = fields.namedItem(name);
+    if (!control || control.disabled) continue;
+    control.addEventListener("input", unlinkVenue);
+    control.addEventListener("change", unlinkVenue);
+  }
   if (org()) void search();
 }
 
