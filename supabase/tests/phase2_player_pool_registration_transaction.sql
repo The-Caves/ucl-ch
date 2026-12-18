@@ -15,14 +15,14 @@ insert into public.organizations(id,name,created_by) values
 insert into app_private.director_appointments(user_id,role)
  values('f0c25000-0000-4000-8000-000000000001','national');
 insert into public.events(id,organization_id,name,state,event_tier,starts_at,status,participant_capacity) values
- ('f0c25000-0000-4000-8000-000000000201','f0c25000-0000-4000-8000-000000000101','Pool QA Event','NC','local',now()+interval '1 day','scheduled',3),
+ ('f0c25000-0000-4000-8000-000000000201','f0c25000-0000-4000-8000-000000000101','Pool QA Event','NC','local',now()+interval '1 day','scheduled',4),
  ('f0c25000-0000-4000-8000-000000000202','f0c25000-0000-4000-8000-000000000102','Pool QA Other Event','SC','local',now()+interval '1 day','scheduled',3),
  ('f0c25000-0000-4000-8000-000000000203','f0c25000-0000-4000-8000-000000000101','Pool QA Formed Event','NC','local',now()+interval '1 day','scheduled',3);
 insert into public.tournaments(id,organization_id,event_id,name,format,elimination,entry_capacity,
  qualification_rounds,pairing_method,csr_min,frozen,registration_opens_at)
 select ('f0c25000-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid,e.organization_id,e.id,
  'Pool QA '||n,case n when 302 then 'singles_swap' when 303 then 'doubles_swap' else 'blind_draw_doubles' end,
- 'double',case n when 301 then 2 else 10 end,
+ 'double',case n when 301 then 3 else 10 end,
  case when n in (302,303) then 4 end,case when n in (302,303) then 'top_bottom' end,
  case when n=304 then 1400 end,n=305,case when n=306 then now()+interval '1 hour' end
 from generate_series(301,308) n join public.events e on e.id=
@@ -43,8 +43,9 @@ declare e uuid:='f0c25000-0000-4000-8000-000000000201';
   b uuid:='f0c25000-0000-4000-8000-000000000003';
   c uuid:='f0c25000-0000-4000-8000-000000000004';
   extra uuid:='f0c25000-0000-4000-8000-000000000005';
+  overflow_event uuid:='f0c25000-0000-4000-8000-000000000006';
   unconfirmed uuid:='f0c25000-0000-4000-8000-000000000007';
-  pa uuid; pb uuid; pc uuid; r jsonb; target uuid;
+  pa uuid; pb uuid; pc uuid; pextra uuid; r jsonb; target uuid;
 begin
   r:=public.competition_registration_candidates(e,t,'Pool QA');
   insert into pool_qa values('Authorized search includes privately listed and excludes contact/auth fields',
@@ -57,10 +58,11 @@ begin
   r:=public.competition_registration_candidates(e,t,'Pool QA');
   insert into pool_qa values('Already active players excluded from candidates',not exists(select 1 from jsonb_array_elements(r) x where x->>'id'=a::text));
   r:=public.competition_registration_write(e,t,'register',b); pb:=(r->>'participant_id')::uuid;
+  r:=public.competition_registration_write(e,t,'register',c); pc:=(r->>'participant_id')::uuid;
   begin
-    perform public.competition_registration_write(e,t,'register',c);
+    perform public.competition_registration_write(e,t,'register',extra);
     insert into pool_qa values('Tournament capacity counts people',false);
-  exception when invalid_parameter_value then insert into pool_qa values('Tournament capacity counts people',true); end;
+  exception when invalid_parameter_value then insert into pool_qa values('Tournament capacity counts people',sqlerrm='Tournament player capacity reached'); end;
   r:=public.competition_registration_write(e,t,'check_in',pa);
   insert into pool_qa values('Independent check-in',r->>'status'='checked_in' and (r->>'changed')::boolean);
   r:=public.competition_registration_write(e,t,'check_in',pa);
@@ -73,19 +75,19 @@ begin
     perform public.competition_registration_write(e,t,'check_in',pb);
     insert into pool_qa values('Withdrawn cannot check in',false);
   exception when invalid_parameter_value then insert into pool_qa values('Withdrawn cannot check in',true); end;
-  r:=public.competition_registration_write(e,t,'register',c); pc:=(r->>'participant_id')::uuid;
+  r:=public.competition_registration_write(e,t,'register',extra); pextra:=(r->>'participant_id')::uuid;
   insert into pool_qa values('Withdrawal frees player slot',r->>'status'='registered');
   r:=public.competition_record(e,t,true,null,0,'');
   insert into pool_qa values('Pool roster, counts, no manufactured entries or seeds',
-    (r->>'pool_registration_count')::int=2 and (r->>'pool_checked_in_count')::int=1
-    and (r->>'entry_count')::int=0 and (r->>'roster_count')::int=3 and r->'tournament'->>'status'='registration'
+    (r->>'pool_registration_count')::int=3 and (r->>'pool_checked_in_count')::int=1
+    and (r->>'entry_count')::int=0 and (r->>'roster_count')::int=4 and r->'tournament'->>'status'='registration'
     and exists(select 1 from jsonb_array_elements(r->'roster') x where x->>'id'=pb::text and x->>'status'='withdrawn')
     and not exists(select 1 from jsonb_array_elements(r->'roster') x where (x-'id'-'display_name'-'has_profile'-'city'-'state'-'status')<>'{}'::jsonb));
   r:=public.competition_record(e,t,true,pa,0,'');
   insert into pool_qa values('Participant route scoped to pool',jsonb_array_length(r->'roster')=1 and r->'roster'->0->>'status'='checked_in');
   r:=public.competition_record(e,t,true,null,0,'Pool QA 3');
   insert into pool_qa values('Roster search includes history',r->>'roster_count'='1' and r->'roster'->0->>'id'=pb::text);
-  perform public.competition_registration_write(e,t,'withdraw',pc);
+  perform public.competition_registration_write(e,t,'withdraw',pextra);
   r:=public.competition_registration_write(e,t,'register',b);
   insert into pool_qa values('Re-registration preserves event participant identity',r->>'participant_id'=pb::text and r->>'status'='registered');
   r:=public.competition_registration_write(e,s,'register',a);
@@ -98,9 +100,9 @@ begin
   r:=public.competition_record(e,d,true,null,0,'');
   insert into pool_qa values('Doubles swap has players not teams',r->>'pool_registration_count'='2' and r->>'pool_checked_in_count'='1' and r->>'entry_count'='0');
   begin
-    perform public.competition_registration_write(e,d,'register',extra);
+    perform public.competition_registration_write(e,d,'register',overflow_event);
     insert into pool_qa values('Event capacity across tournaments enforced',false);
-  exception when invalid_parameter_value then insert into pool_qa values('Event capacity across tournaments enforced',true); end;
+  exception when invalid_parameter_value then insert into pool_qa values('Event capacity across tournaments enforced',sqlerrm='Event capacity reached'); end;
   begin
     perform public.competition_registration_write(e,d,'register',unconfirmed);
     insert into pool_qa values('Unconfirmed player cannot register',false);
@@ -154,10 +156,10 @@ insert into pool_qa values('No entries, memberships, seeds or matches generated 
   not exists(select 1 from public.tournament_entries where tournament_id in
   ('f0c25000-0000-4000-8000-000000000301','f0c25000-0000-4000-8000-000000000302','f0c25000-0000-4000-8000-000000000303'))
   and not exists(select 1 from public.matches where event_id='f0c25000-0000-4000-8000-000000000201'));
-insert into pool_qa values('Exactly twelve audited state transitions, no duplicate rows',
+insert into pool_qa values('Exactly thirteen audited state transitions, no duplicate rows',
   (select count(*) from app_private.authorization_audit where organization_id='f0c25000-0000-4000-8000-000000000101'
-    and action like 'competition_pool_registration_%')=12 and
-  (select count(*) from app_private.tournament_player_registrations where event_id='f0c25000-0000-4000-8000-000000000201')=6);
+    and action like 'competition_pool_registration_%')=13 and
+  (select count(*) from app_private.tournament_player_registrations where event_id='f0c25000-0000-4000-8000-000000000201')=7);
 select count(*) total_checks,count(*) filter(where passed) passed,coalesce(jsonb_agg(name) filter(where not passed),'[]') failed from pool_qa;
 do $$ begin if exists(select 1 from pool_qa where not passed) then raise exception 'Player pool QA failed'; end if; end $$;
 rollback;
