@@ -284,18 +284,81 @@ function renderForfeit(eventId, m) {
     )}</select></label><label>Reason<input name="reason" required minlength="3" maxlength="1000"></label><p class="competition-hint">Advances the chosen side, releases any board, and excludes this match from rating calculations.</p>`
   )}</details>`;
 }
+const queueHoldLabels = {
+  event_closed: "Event not open for play",
+  tournament_unavailable: "Tournament not ready",
+  tournament_paused: "Tournament paused",
+  match_paused: "Match paused",
+  earlier_rounders: "Earlier Rounder not complete",
+  lower_bracket: "Waiting for lower bracket to catch up",
+  player_busy: "Player in another match",
+};
+export function queueHoldLabel(match) {
+  const reason = queueHoldLabels[match?.hold_code] || "Not eligible";
+  const boards = Array.isArray(match?.busy_boards) ? match.busy_boards.filter(Boolean) : [];
+  return (
+    reason + (match?.hold_code === "player_busy" && boards.length ? " · " + boards.join(", ") : "")
+  );
+}
+const queueMatchLabel = (m) =>
+  `#${m.match_number} · ${m.tournament_name} · ${m.a} / ${m.b}${m.resuming ? " · Resume round " + m.next_round : ""}`;
+function renderVenueQueue(data) {
+  // Earlier staging deployments returned only ready; keep the existing manual
+  // controls usable until the migrated server response is available.
+  if (!data.queue_policy)
+    return `<p class="competition-hint">${(data.ready || []).length} of ${h(data.ready_count)} ready matches shown. Scores are server-confirmed.</p>`;
+  const boards = data.boards || [],
+    active = boards.filter((b) => b.match).length,
+    free = boards.filter((b) => b.enabled !== false && !b.match).length,
+    ready = data.ready || [],
+    held = data.held || [],
+    tournaments = data.tournament_queue || [];
+  return `<section class="admin-data-panel live-queue-dashboard">
+    <div class="live-queue-stats">
+      <div><strong>${h(free)}</strong><span>Available Boards</span></div>
+      <div><strong>${h(active)}</strong><span>Active Matches</span></div>
+      <div><strong>${h(data.ready_count)}</strong><span>Eligible Matches</span></div>
+      <div><strong>${h(data.held_count)}</strong><span>Held Matches</span></div>
+    </div>
+    <div class="live-queue-recommendation">${ready.length ? `<div><small>Next Recommended Match</small><strong>${h(queueMatchLabel(ready[0]))}</strong></div>` : "<strong>No eligible match right now</strong>"}${ready.length && !free ? "<span>Waiting for an available board</span>" : ""}</div>
+    ${tournaments.length ? `<h2>Tournament Queue</h2><div class="live-table-scroll"><table><thead><tr><th>Tournament</th><th>In Play</th><th>Eligible</th><th>Held</th><th>Pending</th><th>Completed</th></tr></thead><tbody>${tournaments.map((t) => `<tr><td><strong>${h(t.name)}</strong>${t.frozen ? '<small class="live-queue-state">Paused</small>' : ""}</td><td>${h(t.active_count)}</td><td>${h(t.ready_count)}</td><td>${h(t.held_count)}</td><td>${h(t.pending_count)}</td><td>${h(t.completed_count)}</td></tr>`).join("")}</tbody></table></div>` : ""}
+    ${Number(data.ready_count) > ready.length || Number(data.tournament_queue_count) > tournaments.length ? `<p class="competition-hint">Showing ${ready.length} of ${h(data.ready_count)} eligible matches and ${tournaments.length} of ${h(data.tournament_queue_count)} tournaments.</p>` : ""}
+    ${held.length ? `<details class="live-rounder-wave live-queue-held" data-queue-held><summary>Held Matches · ${h(data.held_count)}</summary><div class="live-table-scroll"><table><thead><tr><th>Match</th><th>Assignment Hold</th></tr></thead><tbody>${held.map((m) => `<tr><td>${h(queueMatchLabel(m))}</td><td>${h(queueHoldLabel(m))}</td></tr>`).join("")}</tbody></table></div>${Number(data.held_count) > held.length ? `<p class="competition-hint">Showing ${held.length} of ${h(data.held_count)} held matches.</p>` : ""}</details>` : ""}
+  </section>`;
+}
 export function renderBoardFloor(eventId, data, invite) {
   if (!data) return '<p class="admin-empty">Board floor unavailable.</p>';
   const path = "#director/competition/" + eventId;
   const ready = data.ready || [];
+  const available = (data.boards || []).filter((b) => b.enabled !== false && !b.match);
   const boardCards = (data.boards || [])
     .map((b) => {
-      const m = b.match;
-      const queue = ready.map((x) => [
-        x.id + "|" + x.version,
-        `#${x.match_number} · ${x.tournament_name} · ${x.a} / ${x.b}`,
-      ]);
-      return `<article class="admin-data-panel live-board-card"><header><h3>${h(b.label)}</h3><span class="live-battery" data-device-battery="${h(b.id)}">${h(boardBatteryLabel(b))}</span></header><p class="competition-hint" data-device-heartbeat="${h(b.id)}">${h(deviceConnection(b))}</p>${m ? liveMatchDisplay(m) + renderRoundForm(m, { eventId }) + historyLink(eventId, m.tournament_id, m) + renderCorrectionForm(m, eventId) + renderForfeit(eventId, m) + `<div class="competition-actions">${action(m.frozen ? "unfreeze" : "freeze", eventId, b.id, m, m.frozen ? "Resume" : "Pause")}${action("release", eventId, b.id, m, "Release Board")}</div>` : queue.length ? action("assign", eventId, b.id, null, "Assign Match", `<label>Ready Match<select name="assignment" required>${options(queue)}</select></label>`) : '<p class="competition-hint">No ready matches.</p>'}<div class="competition-actions">${action("pair", eventId, b.id, null, b.paired ? "Replace Tablet" : "Pair Tablet")}${b.paired || b.pairing_pending ? action("revoke", eventId, b.id, null, "Revoke Tablet") : ""}</div></article>`;
+      const m = b.match,
+        enabled = b.enabled !== false;
+      const queue = ready.map((x) => [x.id + "|" + x.version, queueMatchLabel(x)]);
+      const destinations = available
+        .filter((other) => other.id !== b.id)
+        .map((other) => [other.id, other.label + (other.paired ? "" : " · Not paired")]);
+      const move =
+        data.queue_policy && m && destinations.length
+          ? `<details class="live-rounder-wave" data-move-board="${h(b.id)}"><summary>Move Match to Another Board</summary>${action("move_board", eventId, b.id, m, "Move Match", `<label>Destination Board<select name="destination_board" required><option value="">Select available board</option>${options(destinations)}</select></label><label>Reason<input name="reason" required minlength="3" maxlength="1000"></label>`)}</details>`
+          : "";
+      const assignments = !enabled
+        ? '<p class="competition-hint">Board disabled.</p>'
+        : queue.length
+          ? (data.queue_policy
+              ? action("assign_next", eventId, b.id, ready[0], "Assign Recommended Match")
+              : "") +
+            action(
+              "assign",
+              eventId,
+              b.id,
+              null,
+              "Assign Match",
+              `<label>Eligible Match<select name="assignment" required>${options(queue)}</select></label>`
+            )
+          : '<p class="competition-hint">No eligible matches.</p>';
+      return `<article class="admin-data-panel live-board-card"><header><h3>${h(b.label)}</h3><span class="live-battery" data-device-battery="${h(b.id)}">${h(boardBatteryLabel(b))}</span></header><p class="competition-hint" data-device-heartbeat="${h(b.id)}">${h(deviceConnection(b))}</p>${m ? liveMatchDisplay(m) + renderRoundForm(m, { eventId }) + historyLink(eventId, m.tournament_id, m) + renderCorrectionForm(m, eventId) + renderForfeit(eventId, m) + `<div class="competition-actions">${action(m.frozen ? "unfreeze" : "freeze", eventId, b.id, m, m.frozen ? "Resume" : "Pause")}${action("release", eventId, b.id, m, "Release Board")}</div>` + move : assignments}${enabled ? `<div class="competition-actions">${action("pair", eventId, b.id, null, b.paired ? "Replace Tablet" : "Pair Tablet")}${b.paired || b.pairing_pending ? action("revoke", eventId, b.id, null, "Revoke Tablet") : ""}</div>` : ""}</article>`;
     })
     .join("");
   const recent = (data.recent || [])
@@ -304,7 +367,18 @@ export function renderBoardFloor(eventId, data, invite) {
         `<article class="admin-data-panel live-board-card">${liveMatchDisplay(m)}${historyLink(eventId, m.tournament_id, m)}${renderCorrectionForm(m, eventId)}</article>`
     )
     .join("");
-  return `${link("← Event", path)}<header class="comp-hero"><h1>Board Control</h1><p>${h(data.event_name)}</p><p data-live-status role="status"></p></header><div class="competition-actions">${action("add", eventId, null, null, "Add Board", '<label>Board Name (Optional)<input name="label" maxlength="80" placeholder="Board"></label>')}${action("share", eventId, null, null, "Create Spectator Code")}${action("share_revoke", eventId, null, null, "Revoke Spectator Code")}<button class="entry-button secondary" data-live-refresh>Refresh</button></div>${invite ? `<section class="admin-data-panel live-invite"><h2>${invite.kind === "pair" ? "Tablet Pairing Code" : "Spectator Access Code"}</h2><p>Open <a href="live.html?mode=${invite.kind === "pair" ? "tablet" : "spectator"}" target="_blank" rel="noopener">the ${invite.kind === "pair" ? "scoring tablet" : "spectator"} page</a> on the other device and enter this code. Valid for ${invite.kind === "pair" ? "10 minutes and one use" : "24 hours"}.</p><input aria-label="Access code" readonly value="${h(invite.code)}"><button class="entry-button secondary" type="button" data-live-copy>Copy Code</button></section>` : ""}<p class="competition-hint">${ready.length} of ${h(data.ready_count)} ready matches shown. Scores are server-confirmed.</p><div class="live-board-grid">${boardCards || '<p class="admin-empty">Add a board to begin.</p>'}</div>${ready.length ? `<details class="admin-data-panel live-rounder-setup"><summary>Ready Match Forfeits</summary>${ready.map((m) => renderForfeit(eventId, m)).join("")}</details>` : ""}${recent ? `<section class="admin-data-panel live-rounder-setup"><h2>Recent Completed Matches</h2><div class="live-board-grid">${recent}</div></section>` : ""}`;
+  // Existing director forfeit capabilities remain available for otherwise ready
+  // matches that are held for pacing or player availability, not paused/closed rows.
+  const forfeits = [
+    ...ready,
+    ...(data.held || []).filter((m) =>
+      ["player_busy", "earlier_rounders", "lower_bracket"].includes(m.hold_code)
+    ),
+  ]
+    .map((m) => renderForfeit(eventId, m))
+    .filter(Boolean)
+    .join("");
+  return `${link("← Event", path)}<header class="comp-hero"><h1>Board Control</h1><p>${h(data.event_name)}</p><p data-live-status role="status"></p></header><div class="competition-actions">${action("add", eventId, null, null, "Add Board", '<label>Board Name (Optional)<input name="label" maxlength="80" placeholder="Board"></label>')}${action("share", eventId, null, null, "Create Spectator Code")}${action("share_revoke", eventId, null, null, "Revoke Spectator Code")}<button class="entry-button secondary" data-live-refresh>Refresh</button></div>${invite ? `<section class="admin-data-panel live-invite"><h2>${invite.kind === "pair" ? "Tablet Pairing Code" : "Spectator Access Code"}</h2><p>Open <a href="live.html?mode=${invite.kind === "pair" ? "tablet" : "spectator"}" target="_blank" rel="noopener">the ${invite.kind === "pair" ? "scoring tablet" : "spectator"} page</a> on the other device and enter this code. Valid for ${invite.kind === "pair" ? "10 minutes and one use" : "24 hours"}.</p><input aria-label="Access code" readonly value="${h(invite.code)}"><button class="entry-button secondary" type="button" data-live-copy>Copy Code</button></section>` : ""}${renderVenueQueue(data)}<div class="live-board-grid">${boardCards || '<p class="admin-empty">Add a board to begin.</p>'}</div>${forfeits ? `<details class="admin-data-panel live-rounder-setup"><summary>Ready Match Forfeits</summary>${forfeits}</details>` : ""}${recent ? `<section class="admin-data-panel live-rounder-setup"><h2>Recent Completed Matches</h2><div class="live-board-grid">${recent}</div></section>` : ""}`;
 }
 export function renderRounders(eventId, tournamentId, data) {
   const path = "#director/competition/" + eventId + "/tournaments/" + tournamentId,

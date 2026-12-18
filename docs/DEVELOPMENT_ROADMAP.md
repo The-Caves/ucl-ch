@@ -30,13 +30,18 @@ Updated December 17, 2026. Owner-approved development order and handoff referenc
 - [x] 3.1 Private Realtime invalidation implementation for director boards, bracket and Rounders standings, paired tablet and private spectator; authorized snapshot reload, coalescing and bounded fallback.
 - [ ] Verify actual Realtime socket delivery, authorization against initialized provider message partitions, and latency across independent staging sessions (browser CI simulates the socket).
 - [x] 3.2 Tablet submitted-round recovery: durable same-tab session outbox, stable request retry after refresh/reload, explicit conflict protection, server receipts, online/visibility refresh and last-confirmed state. Director retries retain exact request signature while the form is open.
-- [ ] Independent concurrent session race/load testing, full outage validation, and separately decide unsent draft/offline scoring policy.
-- [ ] Intelligent board queues, multi-tournament player scheduling and bracket pacing, physical board reassignment.
+- [ ] 3.8 Independent Auth-issued and paired-device session races, actual Realtime delivery/authorization, outage and recovery validation; separately decide unsent draft/offline scoring policy.
+- [x] 3.4 Database-owned eligible and held match queues, live counts and director-confirmed next-match recommendations; manual choice remains available among eligible matches.
+- [x] 3.5 Cross-tournament scheduling within a parent event, shared participant conflict prevention and fair rotation across child tournaments.
+- [x] 3.6 Rounders wave holds and double-elimination lower-bracket catch-up holds, with understandable hold reasons and board conflict labels.
+- [x] 3.7 Atomic audited physical board reassignment preserving recorded scores, round ledger, roster and pause state; paired tablet sessions remain attached to physical boards.
 - [x] Android-capable best-effort battery/charging telemetry and stale/unsupported status; actual hardware not validated.
 - [x] 3.3 Board heartbeat freshness independent of supported/unsupported battery, connection interruption and fallback status; live bracket current scores with viewport preservation.
-- [ ] Query/index performance and multi-event reliability benchmarks.
+- [ ] 3.9 Query/index performance and multi-event reliability benchmarks; include 64/128-entry brackets, overlapping rosters and simultaneous boards.
 
-**Milestone 3 first implementation batch:** applied migration 20261218033034 to isolated UCL staging; 21 new SQL assertions passed before and after apply, 114 older scoring/correction assertions passed, 260 unit tests passed. Database Realtime message partitions were not initialized yet; full socket delivery and actual partition RLS tests remain gated. Private venue fanout is not the nationwide spectator architecture. Next prioritize server-owned board scheduling and pacing once browser QA passes.
+**Milestone 3 first implementation batch:** applied migration 20261218033034 to isolated UCL staging; 21 new SQL assertions passed before and after apply, 114 older scoring/correction assertions passed, 260 unit tests passed. Database Realtime message partitions were not initialized yet; full socket delivery and actual partition RLS tests remain gated. Private venue fanout is not the nationwide spectator architecture. This batch is merged.
+
+**Milestone 3 second implementation batch:** UCL staging migration 20261218035354; 41/41 scheduling and board-move SQL checks passed before and after apply, plus 263 prior scoring, rating, correction and live-invalidation checks. 262 local unit tests pass. A desktop/mobile browser journey exercises recommendation, hold reason and move controls using mocked RPCs. Queue policy v1 prioritizes partially scored returning matches, then least-recently-served child tournament, active match count, bracket wave and ready age. Directors choose when to dispatch and can choose another eligible match; no automatic dispatch, minimum-rest rule or event-priority policy was introduced. Hard holds cannot be overridden. The new queue is venue-scoped; nationwide capacity and independently concurrent devices are not established by these checks. Proceed to 3.8–3.9 after reviewing and merging this batch. Physical-device testing and official ratings remain intentionally deferred.
 
 ## 4 — Director and player experience
 - [ ] Audit full director workflows and common tournament requirements; establish consistent UCL theme.
