@@ -1351,6 +1351,27 @@ test("director creates a private event, configures a tournament and restores its
   const tournament = page.locator('[data-competition-command="create_tournament"]');
   await tournament.locator("[name=name]").fill("Doubles Swap QA");
   await expect(tournament.locator("[name=qualification_rounds]")).toBeHidden();
+  for (const [format, minimum, maximum] of [
+    ["singles", 2, 128],
+    ["fixed_doubles", 2, 128],
+    ["blind_draw_doubles", 3, 256],
+    ["singles_swap", 4, 128],
+    ["doubles_swap", 4, 256],
+  ]) {
+    await tournament.locator("[name=format]").selectOption(format);
+    const capacity = tournament.locator("[name=entry_capacity]");
+    await expect(capacity).toHaveAttribute("min", String(minimum));
+    await expect(capacity).toHaveAttribute("max", String(maximum));
+    await expect(tournament.locator("[data-capacity-hint]")).toContainText(
+      `Choose ${minimum}–${maximum}`
+    );
+    await capacity.fill(String(minimum - 1));
+    expect(await capacity.evaluate((input) => input.validity.rangeUnderflow)).toBe(true);
+    await capacity.fill(String(minimum));
+    expect(await capacity.evaluate((input) => input.validity.valid)).toBe(true);
+    await capacity.fill(String(maximum));
+    expect(await capacity.evaluate((input) => input.validity.valid)).toBe(true);
+  }
   await tournament.locator("[name=format]").selectOption("fixed_doubles");
   await expect(tournament.locator("[data-capacity-hint]")).toContainText("teams");
   await expect(tournament.locator("[name=entry_capacity]")).toHaveAttribute("max", "128");
@@ -1392,6 +1413,16 @@ test("director creates a private event, configures a tournament and restores its
   await expect(page.getByText("No participants have registered.")).toBeVisible();
   await page.getByRole("link", { name: "Back to Tournament" }).click();
   await page.reload();
+  await expect(page.getByRole("heading", { name: "Doubles Swap QA" })).toBeVisible();
+  await page.getByRole("link", { name: "Edit Tournament" }).click();
+  const editing = page.locator('[data-competition-command="edit_tournament"]');
+  const editCapacity = editing.locator("[name=entry_capacity]");
+  await expect(editCapacity).toHaveAttribute("min", "4");
+  await editCapacity.fill("3");
+  expect(await editCapacity.evaluate((input) => input.validity.rangeUnderflow)).toBe(true);
+  await editCapacity.fill("4");
+  expect(await editCapacity.evaluate((input) => input.validity.valid)).toBe(true);
+  await page.goBack();
   await expect(page.getByRole("heading", { name: "Doubles Swap QA" })).toBeVisible();
   await page.getByRole("link", { name: "Back to Event" }).click();
   await page.getByRole("link", { name: "Schedule Event" }).click();

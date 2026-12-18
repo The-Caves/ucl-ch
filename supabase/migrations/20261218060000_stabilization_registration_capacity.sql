@@ -15,6 +15,13 @@ as $$ select case when p_format='blind_draw_doubles'
  or (p_format in ('singles_swap','doubles_swap') and coalesce(p_team_size,case when p_format='doubles_swap' then 2 else 1 end)=2)
  then 256 else 128 end $$;
 revoke all on function app_private.registration_hard_limit(text,smallint) from public,anon,authenticated;
+-- Minimum configured capacity is the smallest launchable roster, not a
+-- minimum number of registrations required to accept the next participant.
+create function app_private.registration_minimum(p_format text)
+returns int language sql immutable security invoker set search_path=''
+as $$ select case p_format when 'blind_draw_doubles' then 3
+ when 'singles_swap' then 4 when 'doubles_swap' then 4 else 2 end $$;
+revoke all on function app_private.registration_minimum(text) from public,anon,authenticated;
 create function app_private.registration_capacity(t public.tournaments)
 returns int language sql immutable security invoker set search_path=''
 as $$ select least(coalesce(t.entry_capacity,app_private.registration_hard_limit(t.format,t.rounders_elimination_team_size)),
@@ -29,6 +36,13 @@ alter table public.tournaments add constraint tournament_entry_capacity_launch_l
    when format='blind_draw_doubles' or (format in ('singles_swap','doubles_swap')
      and coalesce(rounders_elimination_team_size,case when format='doubles_swap' then 2 else 1 end)=2)
    then 256 else 128 end);
+
+-- Validate existing rows without changing historical settings. If any legacy
+-- cap is below the format minimum, halt rollout for explicit remediation.
+alter table public.tournaments add constraint tournament_entry_capacity_launch_minimum
+ check(entry_capacity is null or entry_capacity>=case
+   when format='blind_draw_doubles' then 3
+   when format in ('singles_swap','doubles_swap') then 4 else 2 end);
 
 
 create or replace function app_private.competition_pool_registration_write(
@@ -522,8 +536,11 @@ begin
       elsif nullif(p_fields->>'rounders_elimination_team_size','') is not null then
         raise exception 'Elimination team selection applies only to rounders' using errcode='22023';
       end if;
-      if nullif(p_fields->>'entry_capacity','')::int > app_private.registration_hard_limit(format_value,final_team_size) then
-        raise exception 'Entry capacity exceeds the launch limit for this format' using errcode='22023';
+      if nullif(p_fields->>'entry_capacity','')::int not between app_private.registration_minimum(format_value)
+          and app_private.registration_hard_limit(format_value,final_team_size) then
+        raise exception 'Entry capacity must be %–% % for this format',
+          app_private.registration_minimum(format_value),app_private.registration_hard_limit(format_value,final_team_size),
+          case when format_value='fixed_doubles' then 'teams' else 'players' end using errcode='22023';
       end if;
       entry_fee:=coalesce((p_fields->>'entry_fee_enabled')::boolean,
         coalesce(nullif(p_fields->>'entry_fee_cents','')::integer,0)>0);
@@ -613,11 +630,11 @@ begin
   if t.format='blind_draw_doubles' then
     select count(*) into n from app_private.tournament_player_registrations
     where organization_id=e.organization_id and event_id=e.id and tournament_id=t.id and status<>'withdrawn';
-    if n<3 or n>max_people then raise exception 'Blind draw requires 3–256 active players (2–128 teams)' using errcode='22023'; end if;
+    if n<app_private.registration_minimum(t.format) or n>max_people then raise exception 'Blind draw requires %–% active players',app_private.registration_minimum(t.format),max_people using errcode='22023'; end if;
   else
     select count(*) into n from public.tournament_entries where organization_id=e.organization_id and event_id=e.id
       and tournament_id=t.id and status<>'withdrawn';
-    if n<2 or n>max_people then raise exception 'Seeding requires 2–128 active entries' using errcode='22023'; end if;
+    if n<app_private.registration_minimum(t.format) or n>max_people then raise exception 'Seeding requires %–% active %',app_private.registration_minimum(t.format),max_people,case when t.format='fixed_doubles' then 'teams' else 'players' end using errcode='22023'; end if;
   end if;
   roster:=app_private.seed_source_roster(e,t);
   if jsonb_array_length(roster)<>n or exists(select 1 from jsonb_array_elements(roster) r where r->>'status'<>'checked_in') then
@@ -727,8 +744,10 @@ begin
  n:=coalesce(cardinality(roster),0); rounds:=t.qualification_rounds;
  group_size:=case when t.format='singles_swap' then 2 else 4 end;
  remainder_n:=n%group_size; count_active:=n-remainder_n;
- if n<4 or n>least(128*p_team_size,app_private.registration_capacity(t)) or (count_active*rounds<n) then
-  raise exception 'Use 4–128 elimination entries and enough rounders for every player to play' using errcode='22023';end if;
+ if n<app_private.registration_minimum(t.format) or n>least(128*p_team_size,app_private.registration_capacity(t)) then
+  raise exception 'Rounders require %–% checked-in players',app_private.registration_minimum(t.format),least(128*p_team_size,app_private.registration_capacity(t)) using errcode='22023';end if;
+ if count_active*rounds<n then
+  raise exception 'Configure enough rounders for every player to play' using errcode='22023';end if;
  insert into app_private.tournament_rounders(organization_id,event_id,tournament_id,ranking,elimination_team_size,pairing_method,player_count,round_count,created_by)
  values(e.organization_id,e.id,t.id,p_ranking,p_team_size,p_pairing,n,rounds,(select auth.uid()));
  for r in 1..rounds loop

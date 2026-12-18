@@ -34,7 +34,7 @@ jobs:
       - name: Replay every migration on the fresh local stack
         run: |
           set -euo pipefail
-          psql -X -v ON_ERROR_STOP=1 'postgresql://postgres:postgres@127.0.0.1:54322/postgres' -f "$GITHUB_WORKSPACE/supabase/tests/disposable/bootstrap.sql"
+          PGPASSWORD=postgres psql -X -v ON_ERROR_STOP=1 'postgresql://postgres@127.0.0.1:54322/postgres' -f "$GITHUB_WORKSPACE/supabase/tests/disposable/bootstrap.sql"
           mkdir -p "$RUNNER_TEMP/ucl-local-db/supabase/migrations"
           cp "$GITHUB_WORKSPACE"/supabase/migrations/*.sql "$RUNNER_TEMP/ucl-local-db/supabase/migrations/"
           cd "$RUNNER_TEMP/ucl-local-db"

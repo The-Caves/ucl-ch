@@ -127,3 +127,29 @@ The physical-device pilot remains a later owner-led milestone, not a development
 - Applied the two correction closure migrations to isolated UCL staging; 38 rollback-only database assertions passed, plus 253 unit tests. Candidate rating recalculation remains versioned; no official ratings published. Physical hardware and national spectator validation remain deferred.
 
 See [Consolidated Development Roadmap](DEVELOPMENT_ROADMAP.md) for the current milestone order and handoff.
+
+### Stabilization S3 — configured capacity boundaries
+
+The pending S3 migration enforces an inclusive capacity range for new and
+edited tournament settings:
+
+| Format | Minimum | Maximum |
+| --- | ---: | ---: |
+| Singles | 2 players | 128 players |
+| Fixed doubles | 2 teams | 128 teams |
+| Blind draw | 3 players | 256 players |
+| Singles swap | 4 players | 128 or 256 players (elimination team size) |
+| Doubles swap | 4 players | 128 or 256 players (elimination team size) |
+
+Blank capacity selects the format's hard maximum. Minimum capacity is a
+configuration/launch rule, not a restriction on partial registration: directors
+can register and check in the first competitor, and can withdraw competitors
+before launch. Seeding and Rounders start use the same minimum with
+format-specific messages and the existing all-active-checked-in and eligibility
+rules. No bracket/rotation algorithm changes. The validated table CHECK rejects
+invalid capacities independently of the authorized create/edit RPC.
+Before approved staging rollout, preflight the existing records for invalid
+explicit capacity; a constraint failure must halt the migration, never silently
+rewrite historical settings or delete entries. Tests exercise direct constraints,
+both create/edit commands, every minimum/maximum, below-minimum launch failure,
+and successful real seeding/bracket generation or Rounders start at the minimum.
