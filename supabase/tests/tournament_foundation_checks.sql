@@ -1,5 +1,7 @@
--- Run against UCL staging only after the tournament foundation migration.
+-- Run against the disposable database or UCL staging after foundation migrations.
 -- Each row must pass. This read-only catalog test is NOT a real JWT test.
+begin;
+create temporary table foundation_qa as
 with expected(name) as (
   values ('events'),('tournaments'),('event_participants'),('tournament_entries'),
   ('entry_members'),('event_boards'),('matches'),('match_rounds')
@@ -54,6 +56,14 @@ with expected(name) as (
     not has_table_privilege('authenticated','public.organization_memberships','INSERT,UPDATE,DELETE,TRUNCATE')
     and not has_table_privilege('anon','public.organization_memberships','INSERT,UPDATE,DELETE,TRUNCATE')
 )
+select * from checks;
 select count(*) as total_checks, count(*) filter(where passed is true) as passed,
        coalesce(jsonb_agg(test) filter(where passed is distinct from true),'[]'::jsonb) as failed
-from checks;
+from foundation_qa;
+
+do $$ begin
+ if exists(select 1 from foundation_qa where passed is distinct from true) or not exists(select 1 from foundation_qa) then
+  raise exception 'Foundation catalog regression failed: %',(select string_agg(test,', ') from foundation_qa where passed is distinct from true);
+ end if;
+end $$;
+rollback;

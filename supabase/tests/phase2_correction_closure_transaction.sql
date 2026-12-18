@@ -187,4 +187,9 @@ do $$ begin
 exception when insufficient_privilege then insert into qa values('Cross-organization history denied',true);end $$;
 reset role;
 select name,passed from qa order by name;
+do $$ begin
+ if exists(select 1 from qa where passed is distinct from true) or not exists(select 1 from qa) then
+  raise exception 'Database regression failed: %',(select string_agg(name,', ') from qa where passed is distinct from true);
+ end if;
+end $$;
 rollback;

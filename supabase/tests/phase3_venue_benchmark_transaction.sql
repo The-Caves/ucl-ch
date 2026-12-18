@@ -120,4 +120,9 @@ insert into qa values('No player duplicated across active boards of same venue',
 select (select count(*) from qa) total_checks,(select count(*) from qa where passed) passed,
  coalesce((select jsonb_agg(name) from qa where not passed),'[]') failed,
  (select jsonb_agg(to_jsonb(x) order by operation) from (select operation,count(*) n,round(percentile_cont(.5) within group(order by sample_ms)::numeric,2) median_ms,round(max(sample_ms),2) max_ms,max(payload_bytes) max_json_bytes from samples group by operation)x) timings;
+do $$ begin
+ if exists(select 1 from qa where passed is distinct from true) or not exists(select 1 from qa) then
+  raise exception 'Database regression failed: %',(select string_agg(name,', ') from qa where passed is distinct from true);
+ end if;
+end $$;
 rollback;
