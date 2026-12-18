@@ -2,7 +2,9 @@
 // fixtures, table reads, or a stale fallback after a failed authorization.
 import { UCL_SUPABASE_URL, UCL_SUPABASE_PUBLISHABLE_KEY } from "./ucl-public-config.js";
 import {
-  publicSpectatorEvents,
+  publicSpectatorFilteredEvents,
+  publicSpectatorEventScoreboard,
+  validSpectatorDate,
   publicSpectatorEvent,
   publicSpectatorTournament,
   publicSpectatorMatch,
@@ -12,6 +14,8 @@ import {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ALLOWED = new Set([
   "public_spectator_events",
+  "public_spectator_events_filtered",
+  "public_spectator_event_scoreboard",
   "public_spectator_event",
   "public_spectator_tournament",
   "public_spectator_match",
@@ -47,6 +51,7 @@ export function parsePublicEventRoute(hash) {
   if (parts[0] !== "#spectate" || parts[1] !== "event" || !UUID.test(parts[2] || "")) return null;
   const event = parts[2];
   if (parts.length === 3) return { kind: "event", event };
+  if (parts.length === 4 && parts[3] === "scoreboard") return { kind: "scoreboard", event };
   if (parts[3] !== "tournament" || !UUID.test(parts[4] || "")) return null;
   const tournament = parts[4];
   if (parts.length === 5) return { kind: "tournament", event, tournament };
@@ -62,6 +67,7 @@ export function publicEventRoute(route) {
   if (!UUID.test(route.event || "")) throw Error("Invalid public event route");
   const event = "#spectate/event/" + route.event;
   if (route.kind === "event") return event;
+  if (route.kind === "scoreboard") return event + "/scoreboard";
   if (!UUID.test(route.tournament || "")) throw Error("Invalid public tournament route");
   const tournament = event + "/tournament/" + route.tournament;
   if (route.kind === "tournament") return tournament;
@@ -89,7 +95,14 @@ export function anonymousSpectatorClient(fetcher = globalThis.fetch) {
     },
   };
 }
-const defaultFilters = () => ({ search: "", state: "", status: "", from: "", through: "" });
+const defaultFilters = () => ({
+  search: "",
+  state: "",
+  status: "",
+  from: "",
+  through: "",
+  format: "",
+});
 export function venueDay(value, zone) {
   if (!value) return "";
   const date = new Date(value);
@@ -125,7 +138,11 @@ function dateLabel(value, zone) {
   }
 }
 function filtersFrom(values) {
-  const date = (value) => (/^\d{4}-\d{2}-\d{2}$/.test(value || "") ? value : "");
+  const date = (value) => {
+    if (!value) return "";
+    if (!validSpectatorDate(value)) throw Error("Enter a valid calendar date.");
+    return value;
+  };
   const from = date(values.from),
     through = date(values.through);
   if (from && through && from > through) throw Error("End date must be on or after start date.");
@@ -137,6 +154,7 @@ function filtersFrom(values) {
     status: ["live", "scheduled", "completed"].includes(values.status) ? values.status : "",
     from,
     through,
+    format: Object.hasOwn(FORMATS, values.format) ? values.format : "",
   };
 }
 
@@ -196,15 +214,25 @@ export function createPublicEventWorkspace({
       let result;
       switch (target.kind) {
         case "directory":
-          result = await publicSpectatorEvents(client, {
+          result = await publicSpectatorFilteredEvents(client, {
             search: filters.search,
             state: filters.state || null,
             status: filters.status || null,
+            from: filters.from || null,
+            through: filters.through || null,
+            format: filters.format || null,
             page,
           });
           break;
         case "event":
           result = await publicSpectatorEvent(client, target.event, page);
+          break;
+        case "scoreboard":
+          result = await publicSpectatorEventScoreboard(client, target.event, {
+            status: matchFilter || null,
+            format: format || null,
+            page,
+          });
           break;
         case "tournament":
           result = await publicSpectatorTournament(client, target.event, target.tournament, page);
@@ -303,11 +331,17 @@ export function createPublicEventWorkspace({
     },
     setFormat(value) {
       format = Object.hasOwn(FORMATS, value) ? value : "";
-      notify();
+      if (route.kind === "scoreboard") {
+        offset = 0;
+        void load();
+      } else notify();
     },
     setMatchFilter(value) {
       matchFilter = ["live", "upcoming", "final"].includes(value) ? value : "";
-      notify();
+      if (route.kind === "scoreboard") {
+        offset = 0;
+        void load();
+      } else notify();
     },
     page(value) {
       if (!data || !["ready", "refreshing"].includes(phase)) return;
@@ -386,9 +420,14 @@ function directoryView(s) {
     ]
       .map(([v, l]) => option(v, l, f.status))
       .join("") +
-    '</select></label><label>From (This Page)<input name="from" type="date" value="' +
+    '</select></label><label>Format<select name="format" aria-label="Format">' +
+    option("", "All Formats", f.format) +
+    Object.entries(FORMATS)
+      .map(([v, l]) => option(v, l, f.format))
+      .join("") +
+    '</select></label><label>From (Venue Date)<input name="from" type="date" value="' +
     esc(f.from) +
-    '"></label><label>Through (This Page)<input name="through" type="date" value="' +
+    '"></label><label>Through (Venue Date)<input name="through" type="date" value="' +
     esc(f.through) +
     '"></label><div class="spectator-filter-actions"><button class="entry-button primary" type="submit">Search</button><button type="button" class="entry-button secondary" data-spectator-clear>Reset</button></div></form>' +
     (s.filterError ? '<p role="alert">' + esc(s.filterError) + "</p>" : "") +
@@ -398,11 +437,7 @@ function directoryView(s) {
   );
 }
 function directoryResults(s) {
-  const f = s.filters;
-  const filtered = (s.data?.items || []).filter((e) => {
-    const day = venueDay(e.starts_at, e.time_zone);
-    return (!f.from || (day && day >= f.from)) && (!f.through || (day && day <= f.through));
-  });
+  const filtered = s.data?.items || [];
   return s.data
     ? '<div class="spectator-section-heading"><h2 tabindex="-1">Published Events</h2><span>' +
         filtered.length +
@@ -423,10 +458,10 @@ function directoryResults(s) {
         "</div>" +
         (!filtered.length
           ? empty(
-              s.data.items.length
-                ? "No events match the dates on this page. Try another page or reset dates."
-                : s.offset > 0
-                  ? "No events on this page. Return to the previous page."
+              s.offset > 0
+                ? "No events on this page. Return to the previous page."
+                : Object.values(s.filters).some(Boolean)
+                  ? "No published events match these filters."
                   : "No published events yet."
             )
           : "") +
@@ -446,7 +481,9 @@ function childCards(s) {
     esc(e.name) +
     "</h2>" +
     eventMeta(e) +
-    '</header><div class="spectator-section-heading"><h2>Tournaments</h2><label>Format (This Page)<select data-spectator-format aria-label="Format (This Page)">' +
+    '<div class="spectator-card-links">' +
+    link("Event Scoreboard", { kind: "scoreboard", event: e.id }, "primary") +
+    '</div></header><div class="spectator-section-heading"><h2>Tournaments</h2><label>Format (This Page)<select data-spectator-format aria-label="Format (This Page)">' +
     option("", "All Formats", s.format) +
     Object.entries(FORMATS)
       .map(([v, l]) => option(v, l, s.format))
@@ -606,6 +643,75 @@ function tournamentView(s) {
     pageControls(s, 64)
   );
 }
+function scoreboardHeader(s) {
+  const e = s.data.event;
+  return (
+    '<div class="spectator-breadcrumb">' +
+    link("All Events", { kind: "directory" }) +
+    ' <span aria-hidden="true">/</span> ' +
+    link(e.name, { kind: "event", event: e.id }) +
+    '</div><header class="spectator-event-hero">' +
+    status(e.status) +
+    "<h2>" +
+    esc(e.name) +
+    "</h2>" +
+    eventMeta(e) +
+    '</header><div class="spectator-section-heading"><h2>Event Scoreboard</h2></div>'
+  );
+}
+function scoreboardView(s) {
+  return (
+    "<div data-spectator-scoreboard-heading>" +
+    scoreboardHeader(s) +
+    "</div>" +
+    '<div class="spectator-scoreboard-filters"><label>Match Status<select data-spectator-match-filter aria-label="Match Status">' +
+    [
+      ["", "All Matches"],
+      ["live", "On Boards"],
+      ["upcoming", "Upcoming"],
+      ["final", "Results"],
+    ]
+      .map(([v, l]) => option(v, l, s.matchFilter))
+      .join("") +
+    '</select></label><label>Format<select data-spectator-format aria-label="Scoreboard Format">' +
+    option("", "All Formats", s.format) +
+    Object.entries(FORMATS)
+      .map(([v, l]) => option(v, l, s.format))
+      .join("") +
+    "</select></label></div><div data-spectator-scoreboard-results>" +
+    scoreboardResults(s) +
+    "</div>"
+  );
+}
+function scoreboardResults(s) {
+  const e = s.data.event;
+  return (
+    '<div class="spectator-match-grid">' +
+    s.data.items
+      .map(
+        ({ tournament: t, match: m }) =>
+          '<section class="spectator-scoreboard-item" data-scoreboard-match="' +
+          esc(m.id) +
+          '"><div class="spectator-scoreboard-tournament">' +
+          link(t.name, { kind: "tournament", event: e.id, tournament: t.id }) +
+          '<span class="spectator-muted">' +
+          esc(FORMATS[t.format] || "Tournament") +
+          "</span></div>" +
+          matchCard(m, { event: e.id, tournament: t.id }) +
+          "</section>"
+      )
+      .join("") +
+    "</div>" +
+    (!s.data.items.length
+      ? empty(
+          s.offset > 0
+            ? "No matches on this page. Return to the previous page."
+            : "No published matches match these filters."
+        )
+      : "") +
+    pageControls(s, 25)
+  );
+}
 function standingsView(s) {
   return (
     tournamentHeading(s) +
@@ -681,6 +787,35 @@ export function updatePublicDirectory(root, s, workspace, { unchanged = false } 
   }
   return true;
 }
+export function updatePublicScoreboard(root, s, workspace, { unchanged = false } = {}) {
+  const heading = root.querySelector("[data-spectator-scoreboard-heading]");
+  const results = root.querySelector("[data-spectator-scoreboard-results]");
+  const confirmed = root.querySelector("[data-spectator-confirmed]");
+  if (!s.data || !heading || !results || !confirmed) return false;
+  confirmed.textContent = confirmedText(s);
+  if (unchanged) return true;
+  const focused = root.ownerDocument.activeElement;
+  const section = results.contains(focused) ? results : heading.contains(focused) ? heading : null;
+  const href = section && focused.getAttribute("href");
+  const match = section && focused.closest("[data-scoreboard-match]")?.dataset.scoreboardMatch;
+  const pager = section && focused.dataset.spectatorPage;
+  heading.innerHTML = scoreboardHeader(s);
+  results.innerHTML = scoreboardResults(s);
+  bindPager(results, workspace);
+  if (section) {
+    const replacement = Array.from(section.querySelectorAll("a[href],button:not([disabled])")).find(
+      (el) =>
+        href
+          ? el.getAttribute("href") === href &&
+            (!match || el.closest("[data-scoreboard-match]")?.dataset.scoreboardMatch === match)
+          : pager && el.dataset.spectatorPage === pager
+    );
+    (replacement || root.querySelector("[data-spectator-match-filter]"))?.focus({
+      preventScroll: true,
+    });
+  }
+  return true;
+}
 export function renderPublicEventWorkspace(s) {
   const body =
     s.route.kind === "directory"
@@ -688,11 +823,13 @@ export function renderPublicEventWorkspace(s) {
       : s.data
         ? s.route.kind === "event"
           ? childCards(s)
-          : s.route.kind === "tournament"
-            ? tournamentView(s)
-            : s.route.kind === "standings"
-              ? standingsView(s)
-              : tournamentHeading(s) + matchCard(s.data.match, s.route, true)
+          : s.route.kind === "scoreboard"
+            ? scoreboardView(s)
+            : s.route.kind === "tournament"
+              ? tournamentView(s)
+              : s.route.kind === "standings"
+                ? standingsView(s)
+                : tournamentHeading(s) + matchCard(s.data.match, s.route, true)
         : '<div class="spectator-breadcrumb">' +
           link("All Events", { kind: "directory" }) +
           "</div>";

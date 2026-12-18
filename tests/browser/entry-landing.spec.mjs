@@ -680,7 +680,7 @@ test("normal spectator directory reads staging instead of simulator", async ({ p
     .toBe("NC");
   await expect(page.getByText("Staging Player", { exact: true })).toBeVisible();
   await expect(page.getByText("Jordan Matthews", { exact: true })).toHaveCount(0);
-  await page.route("**/rest/v1/rpc/public_spectator_events", (route) =>
+  await page.route("**/rest/v1/rpc/public_spectator_events_filtered", (route) =>
     route.fulfill({
       status: 200,
       contentType: "application/json",

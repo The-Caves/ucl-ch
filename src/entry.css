@@ -2944,7 +2944,7 @@ html[data-theme="dark"] .spectator-public-workspace {
   padding: 8px;
 }
 .spectator-public-workspace .spectator-filter-actions {
-  grid-column: span 2;
+  grid-column: span 1;
   display: flex;
   align-items: flex-end;
   justify-content: flex-end;
@@ -3117,6 +3117,7 @@ html[data-theme="dark"] .spectator-public-workspace .spectator-link.primary {
     padding: 12px;
   }
   .spectator-public-workspace .spectator-filter-actions {
+    grid-column: span 2;
     justify-content: stretch;
   }
   .spectator-public-workspace .spectator-filter-actions button {
@@ -3131,4 +3132,28 @@ html[data-theme="dark"] .spectator-public-workspace .spectator-link.primary {
   .spectator-public-workspace .spectator-card-links > a {
     flex: 1;
   }
+}
+
+.spectator-public-workspace .spectator-scoreboard-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.spectator-public-workspace .spectator-scoreboard-filters label {
+  flex: 1 1 150px;
+  max-width: 260px;
+}
+.spectator-public-workspace .spectator-scoreboard-item {
+  min-width: 0;
+  display: grid;
+  align-content: start;
+  gap: 6px;
+}
+.spectator-public-workspace .spectator-scoreboard-tournament {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
 }
