@@ -223,7 +223,7 @@ test("reviewed player substitution displays eligible search, seed, and correct i
   const data = {
     event_name: "QA",
     tournament_name: "QA",
-    tournament_status: "live",
+    tournament_status: "ready",
     frozen: true,
     tournament_revision: 15,
     substitution_supported: true,
@@ -275,6 +275,25 @@ test("reviewed player substitution displays eligible search, seed, and correct i
     cases: [{ ...c, mine: false, can_review: true }],
   });
   assert.match(review, /substitution_apply/);
+  const local = renderRepairWorkspace(e, t, {
+    ...data,
+    local_direct: true,
+    cases: [{ ...c, can_review: true }],
+  });
+  assert.match(local, /Apply Player Correction/);
+  const locked = renderRepairWorkspace(
+    e,
+    t,
+    {
+      ...data,
+      tournament_status: "live",
+      substitution_locked: true,
+      cases: [{ ...c, can_review: true }],
+    },
+    { candidates }
+  );
+  assert.match(locked, /Roster locked/);
+  assert.doesNotMatch(locked, /substitution_request|substitution_apply/);
   assert.doesNotMatch(review, /repair_manual_review|repair_cancel/);
   assert.match(review, /affected matches in review plan/);
   assert.match(

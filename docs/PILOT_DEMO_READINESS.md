@@ -80,7 +80,7 @@ Runner: scripts/staging-smoke.mjs
 In GitHub: **Actions → UCL Pilot Readiness Checks → Run workflow**. For automatically scheduled runs, keep the workflow merged into main and GitHub Actions enabled. GitHub can notify subscribed maintainers of failed workflows. The runner cannot proactively fix application errors; it provides deterministic evidence for development.
 
 ## Roadmap after the private demo
-A) Complete release-grade admin/role access and privacy controls; B) audit/protection of entry and door payments, partner substitutions, disputes and final bracket corrections; C) hosting move to Cloudflare and optimized public spectator API; D) monitored public pilots; E) capacity benchmarking for nationwide 5,000+ spectator traffic.
+A) Complete release-grade admin/role access and privacy controls; B) audit/protection of entry and door payments, pre-start registration corrections, roster locks, disputes and final bracket corrections; C) hosting move to Cloudflare and optimized public spectator API; D) monitored public pilots; E) capacity benchmarking for nationwide 5,000+ spectator traffic.
 
 Related: [Production Accounts & Security](PRODUCTION_AUTH_SECURITY.md), [Spectator-first Architecture](SPECTATOR_SCALING_ARCHITECTURE.md), [Live Scoring Architecture](LIVE_SCORING_ARCHITECTURE.md).
 
@@ -99,4 +99,4 @@ Physical devices and venue conditions remain untested. Automated test coverage i
 
 ### Scheduling decision (December 17, 2026)
 
-Owner will conduct the laptop/tablet/phone physical pilot later when the equipment and accounts are ready. Continue implementation and automated staging verification without requiring the owner to conduct hardware testing now; still require passing physical-device acceptance before asserting venue/demo readiness. Include the reviewed wrong-player replacement and replay workflow in that future pilot.
+Owner will conduct the laptop/tablet/phone physical pilot later when the equipment and accounts are ready. Continue implementation and automated staging verification without requiring the owner to conduct hardware testing now; still require passing physical-device acceptance before asserting venue/demo readiness. Include pre-start registration correction, post-start roster lock, audited round/throwing-end corrections, and reviewed winner-reversal replay in that future pilot.

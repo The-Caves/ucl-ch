@@ -2542,7 +2542,9 @@ async function loadDirectorOperations(client) {
       liveView === "repairs" &&
       response.data?.substitution_supported &&
       directorFilters.search.length >= 2 &&
-      (response.data.frozen || response.data.tournament_status === "completed") &&
+      response.data.tournament_status === "ready" &&
+      response.data.frozen &&
+      !response.data.substitution_locked &&
       !response.data.cases?.some((c) => c.status === "pending")
     ) {
       const lookup = await connection.rpc("competition_substitution_candidates", {
@@ -3270,6 +3272,7 @@ async function submitLiveCommand(event) {
       "forfeit",
       "repair_apply",
       "substitution_apply",
+      "correct_throwing_ends",
     ].includes(command) &&
     !window.confirm(
       {
@@ -3283,7 +3286,9 @@ async function submitLiveCommand(event) {
         freeze_tournament: "Pause all scoring and new match assignments for this tournament?",
         resume_tournament: "Resume all tournament scoring and assignments?",
         substitution_apply:
-          "Approve the roster replacement and replay the listed affected matches? The original entry and all played rounds remain in history; no recorded bags will be transferred.",
+          "Apply this pre-start registration correction and rebuild the listed unplayed bracket slots? No roster changes are allowed once play starts.",
+        correct_throwing_ends:
+          "Correct the recorded throwing ends for the selected registered partners? Team scores and bag counts will not change.",
         repair_apply:
           "Approve this correction and retire all listed dependent matches? Original rounds remain archived; affected games must be replayed.",
         forfeit:
@@ -3327,6 +3332,15 @@ async function submitLiveCommand(event) {
         p_entry: entry,
         p_old_participant: participant,
         p_replacement_profile: fd.get("replacement_profile"),
+        p_reason: fd.get("reason"),
+      });
+    } else if (command === "correct_throwing_ends") {
+      response = await client.rpc("competition_correct_throwing_ends", {
+        p_event: eventId,
+        p_match: match,
+        p_version: Number(version),
+        p_swap_a: fd.has("swap_a"),
+        p_swap_b: fd.has("swap_b"),
         p_reason: fd.get("reason"),
       });
     } else if (command === "substitution_apply") {
@@ -3465,15 +3479,15 @@ async function submitDirectorCorrection(event) {
     route = location.hash,
     button = form.querySelector("button"),
     status = form.querySelector(".registration-message");
-  if (!confirm("Record this audited last-round correction?")) return;
+  if (!confirm("Record this audited round correction?")) return;
   entryBusy = true;
   button.disabled = true;
   try {
     const request = buildRoundRequest(form, crypto.randomUUID()),
       fd = new FormData(form);
-    const { p_request, p_round, ...scores } = request;
+    const { p_request, ...scores } = request;
     const { client } = await getUclAuth();
-    const r = await client.rpc("competition_correct_round", {
+    const r = await client.rpc("competition_correct_recorded_round", {
       ...scores,
       p_event: form.dataset.event,
       p_reason: String(fd.get("reason") || ""),

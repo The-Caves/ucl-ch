@@ -51,20 +51,29 @@ export function renderRoundForm(m, { eventId = "", tablet = false } = {}) {
   return `<form class="live-round-form" data-live-score="${tablet ? "tablet" : "director"}" data-event="${h(eventId)}" data-match="${h(m.id)}" data-version="${h(m.version)}" data-round="${h(m.next_round)}"><h3>Round ${h(m.next_round)}</h3><div class="live-bags-grid">${bags("a", m.a, m.a_members)}${bags("b", m.b, m.b_members)}</div><button type="submit" class="entry-button primary">Save Round</button><p class="registration-message" role="status"></p></form>`;
 }
 function renderCorrectionForm(m, eventId) {
-  const r = m.rounds?.at(-1);
-  if (!r || m.forfeit_winner) return "";
-  const side = (id, team, members) =>
-    `<fieldset class="live-bag-side"><legend>${h(team)}</legend><label>Thrower<select name="${id}_thrower">${options(
-      members.map((x) => [x.id, x.name]),
-      r[id + "_thrower_id"]
-    )}</select></label><div class="live-bag-fields"><label>Bags In<select name="${id}_in">${options(
-      [0, 1, 2, 3, 4].map((x) => [x, x]),
-      r[id + "_in"]
-    )}</select></label><label>Bags On<select name="${id}_on">${options(
-      [0, 1, 2, 3, 4].map((x) => [x, x]),
-      r[id + "_on"]
-    )}</select></label></div></fieldset>`;
-  return `<details class="live-rounder-wave"><summary>Correct Last Round (${h(r.round_number)})</summary><form class="live-round-form" data-live-correction data-event="${h(eventId)}" data-match="${h(m.id)}" data-version="${h(m.version)}" data-round="${h(r.round_number)}"><p class="competition-hint">Original scores remain in the audit history. Changing a finalized winner requires a frozen active elimination tournament and no started dependent matches.</p><div class="live-bags-grid">${side("a", m.a, m.a_members || [])}${side("b", m.b, m.b_members || [])}</div><label>Correction Reason<input name="reason" required minlength="3" maxlength="1000"></label><button class="entry-button secondary" type="submit">Save Correction</button><p class="registration-message" role="status"></p></form></details>`;
+  if (!m.rounds?.length || m.forfeit_winner) return "";
+  const forms = [...m.rounds]
+    .reverse()
+    .map((r, index) => {
+      const side = (id, team, members) =>
+        `<fieldset class="live-bag-side"><legend>${h(team)}</legend><label>Thrower<select name="${id}_thrower">${options(
+          members.map((x) => [x.id, x.name]),
+          r[id + "_thrower_id"]
+        )}</select></label><div class="live-bag-fields"><label>Bags In<select name="${id}_in">${options(
+          [0, 1, 2, 3, 4].map((x) => [x, x]),
+          r[id + "_in"]
+        )}</select></label><label>Bags On<select name="${id}_on">${options(
+          [0, 1, 2, 3, 4].map((x) => [x, x]),
+          r[id + "_on"]
+        )}</select></label></div></fieldset>`;
+      return `<details class="live-rounder-wave"><summary>${index === 0 ? "Correct Last Round" : "Correct Round"} (${h(r.round_number)})</summary><form class="live-round-form" data-live-correction data-event="${h(eventId)}" data-match="${h(m.id)}" data-version="${h(m.version)}" data-round="${h(r.round_number)}"><p class="competition-hint">Original scores remain in the audit history. Changing a finalized winner requires a frozen active elimination tournament and no started dependent matches.</p><div class="live-bags-grid">${side("a", m.a, m.a_members || [])}${side("b", m.b, m.b_members || [])}</div><label>Correction Reason<input name="reason" required minlength="3" maxlength="1000"></label><button class="entry-button secondary" type="submit">Save Correction</button><p class="registration-message" role="status"></p></form></details>`;
+    })
+    .join("");
+  const sides = ["a", "b"].filter((side) => m[side + "_members"]?.length === 2);
+  const ends = sides.length
+    ? `<details class="live-rounder-wave"><summary>Correct Throwing Ends</summary>${action("correct_throwing_ends", eventId, null, m, "Save Throwing-End Correction", '<p class="competition-hint">Use only when the two registered partners on a side were recorded at the wrong ends throughout the match. Bag counts and team scores stay unchanged. No roster changes.</p>' + sides.map((side) => '<label><input type="checkbox" name="swap_' + side + '"> Correct ' + h(m[side]) + " throwing ends</label>").join("") + '<label>Correction Reason<input name="reason" required minlength="3" maxlength="1000"></label>')}</details>`
+    : "";
+  return ends + forms;
 }
 export function buildRoundRequest(form, requestId) {
   const fd = new FormData(form),
@@ -246,8 +255,8 @@ export function renderRepairWorkspace(
   const pending = cases.some((x) => x.status === "pending");
   const allowed = (data.frozen || data.tournament_status === "completed") && !pending;
   const substitutionForm =
-    data.substitution_supported && allowed
-      ? '<section class="admin-data-panel panel comp-section"><h2>Replace Incorrect Player</h2><div class="comp-section-body"><p class="competition-hint">Correct an incorrectly entered player. The replacement keeps the original seed and teammate. Any affected played games must be replayed; recorded bags stay with the original history. This is not a mid-tournament partner swap.</p>' +
+    data.substitution_supported && data.tournament_status === "ready" && allowed
+      ? '<section class="admin-data-panel panel comp-section"><h2>Replace Incorrect Player</h2><div class="comp-section-body"><p class="competition-hint">Correct an incorrectly entered player before play starts. The correct entrant keeps the seed and teammate. Only unplayed bracket slots are rebuilt. The roster locks when play starts.</p>' +
         '<form id="directorFilterForm" class="comp-filter roster-filter"><label>Search Replacement Player<input type="search" name="search" minlength="2" maxlength="80" value="' +
         h(search) +
         '" required placeholder="Player name or username"></label><button class="entry-button primary" type="submit">Search</button></form>' +
@@ -262,7 +271,7 @@ export function renderRepairWorkspace(
               eventId,
               null,
               { version: data.tournament_revision },
-              "Request Player Replacement",
+              data.local_direct ? "Preview Player Correction" : "Request Player Replacement",
               tournament +
                 '<label>Incorrect Player<select required name="original_member"><option value="">Choose an entrant</option>' +
                 options(
@@ -285,13 +294,17 @@ export function renderRepairWorkspace(
                 ) +
                 "</select></label>" +
                 reason +
-                '<p class="competition-hint">A second authorized director must review the original identity, new identity, seed and affected matches before changes are applied.</p>'
+                (data.local_direct
+                  ? '<p class="competition-hint">Review the change before applying it. The director and reason are recorded in the audit history.</p>'
+                  : '<p class="competition-hint">A second authorized director must review the correction before changes are applied.</p>')
             )
           : "") +
         "</div></section>"
-      : data.substitution_supported === false && allowed
-        ? '<p class="competition-hint">Direct replacement is unavailable for this bracket. Locked Rounders qualification and other unsupported states require manual review.</p>'
-        : "";
+      : data.substitution_locked || ["live", "completed"].includes(data.tournament_status)
+        ? '<p class="competition-hint">Roster locked once the tournament starts. Use round or throwing-end corrections instead. No player substitution is allowed.</p>'
+        : data.substitution_supported === false && allowed
+          ? '<p class="competition-hint">Direct replacement is unavailable for this bracket. Locked Rounders qualification and other unsupported states require manual review.</p>'
+          : "";
   const matchForms = (data.matches || [])
     .map((m) => {
       const r = m.rounds?.at(-1);
@@ -335,6 +348,7 @@ export function renderRepairWorkspace(
         h(m.status) +
         "</summary>" +
         liveMatchDisplay(m) +
+        renderCorrectionForm(m, eventId) +
         (m.status === "final" && r && !m.forfeit_winner
           ? action(
               "repair_winner_request",
@@ -343,7 +357,11 @@ export function renderRepairWorkspace(
               m,
               "Request Winner Correction",
               tournament +
-                '<p class="competition-hint">Correct the last round only. A finalized winner must reverse, and an independent reviewer must approve the replay plan.</p><div class="live-bags-grid">' +
+                '<p class="competition-hint">Correct the last round only. A finalized winner must reverse. ' +
+                (data.local_direct
+                  ? "Review the replay plan before applying."
+                  : "An independent reviewer must approve the replay plan.") +
+                '</p><div class="live-bags-grid">' +
                 side("a") +
                 side("b") +
                 "</div>" +
@@ -355,9 +373,9 @@ export function renderRepairWorkspace(
           eventId,
           null,
           m,
-          "Report Wrong Player",
+          "Report Matchup Issue",
           tournament +
-            '<p class="competition-hint">Records a roster dispute only. Does not transfer scores or change registered players.</p>' +
+            '<p class="competition-hint">Records a matchup issue only. Does not transfer scores or change registered players.</p>' +
             reason
         ) +
         "</details>"
@@ -370,7 +388,11 @@ export function renderRepairWorkspace(
     h(data.event_name) +
     " · " +
     h(data.tournament_name) +
-    '</p></section><p class="competition-hint">A winner correction requires independent state or national review with organization access. Only affected downstream matches are replaced; original scores and rounds remain in the audit history. Reopened tournaments remain paused.</p>' +
+    '</p></section><p class="competition-hint">' +
+    (data.local_direct
+      ? "Authorized local directors can apply audited corrections to local tournaments without additional approval."
+      : "A winner correction requires independent state or national review with organization access.") +
+    " Only affected downstream matches are replaced; original scores and rounds remain in the audit history. Reopened tournaments remain paused.</p>" +
     '<section class="competition-panel"><h2>Repair Cases</h2>' +
     (cases.length
       ? cases
@@ -454,16 +476,27 @@ export function renderRepairWorkspace(
               (c.status === "applied"
                 ? "<p>" + h(c.replaced_matches) + " replacement matches created.</p>"
                 : "") +
-              (c.can_review && c.status === "pending"
+              (c.can_review &&
+              c.status === "pending" &&
+              (!c.substitution || (data.tournament_status === "ready" && !data.substitution_locked))
                 ? (c.kind === "winner"
-                    ? action("repair_apply", eventId, null, null, "Approve and Rebuild", extra)
+                    ? action(
+                        "repair_apply",
+                        eventId,
+                        null,
+                        null,
+                        data.local_direct ? "Apply and Rebuild" : "Approve and Rebuild",
+                        extra
+                      )
                     : c.substitution
                       ? action(
                           "substitution_apply",
                           eventId,
                           null,
                           null,
-                          "Approve Player Replacement",
+                          data.local_direct
+                            ? "Apply Player Correction"
+                            : "Approve Player Replacement",
                           extra
                         )
                       : action(

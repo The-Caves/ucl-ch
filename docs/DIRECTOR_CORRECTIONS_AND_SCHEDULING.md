@@ -53,7 +53,7 @@ No automatic rewrite of already-started downstream games is allowed. This requir
 2. Add configurable match scoring modes and tournament rules (21 cancellation, points win-by-two option if chosen, round/time limits, best-of series, no-show/bye/forfeit behavior).
 3. Time/rest-aware scheduling across simultaneous brackets: minimum rest, manual holds, board constraints, fairness across divisions, scorekeeper restrictions, event priority and director overrides with warnings.
 4. Improve large-field bracket performance, lazy rendering and bracket viewport navigation; verify 64/128 with real scoring and board scheduling load.
-5. Explicit player/partner substitution rules, roster corrections after match start, sanctioned doubles lineup changes and rating recomputation policy.
+5. Pre-start registration correction rules, mandatory post-start roster lock, and audited recorded-round and throwing-end correction policy.
 
 ### P2 — director operations and reporting
 1. Director issue inbox for score disputes, approval flow for corrections, audit downloads and annotated match history.
@@ -74,6 +74,8 @@ No automatic rewrite of already-started downstream games is allowed. This requir
 
 These are implementation milestones and acceptance criteria, not claims of a production live tournament service.
 
-### Wrong player replacement (implemented in staging)
+### Registration and statistical corrections (staging)
 
-On an already generated singles/fixed doubles/blind-draw bracket, pause the tournament and open Repair Review. Search the correct player, select the incorrect seeded member, and provide a reason. An independent authorized reviewer must approve; the review lists the affected branch, original and replacement identities, and preserved seed. In-progress or previously played affected games are replayed from the original seed match. Original rounds stay attached to the historical entry, and unaffected matches retain their results. No transfer of bags or fabrication of scores. For an ordinary wrong-thrower selection within a correct roster, use the audited last-round correction. Transfers of earned Rounders qualification, verified retrospective attribution without replay, and elective substitutions require separate policies.
+Before play, an authorized local director may correct the wrong registered player in a paused, entirely unplayed generated singles, fixed doubles or blind-draw bracket. No second approval is needed for a local event; the before/after identity, reason, actor and affected bracket slots are audited. Higher-tier independent review remains unchanged. After the first assignment to a board, a scored round, or a forfeit, the roster is locked across the entire tournament. A director cannot replace a player or transfer their bags to a different entrant, even in a paused or completed tournament.
+
+For incorrectly recorded rounds or throwing ends, use Board Control to correct bag counts or the existing registered partners' throwing-end labels. Corrections retain the raw ledger; finalized stat projections reflect the corrected actual throws. Locked qualification rounds, completed parent events and invalid retrospective match histories remain blocked. The visible correction list currently covers the most recent 12 rounds of each displayed match.

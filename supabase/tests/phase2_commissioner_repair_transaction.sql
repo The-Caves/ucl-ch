@@ -11,7 +11,7 @@ insert into public.organizations(id,name,created_by) values('f0c2a000-0000-4000-
 insert into public.organization_memberships(organization_id,user_id,role,status) values('f0c2a000-0000-4000-8000-000000000101','f0c2a000-0000-4000-8000-000000000002','director','active');
 insert into app_private.director_appointments(user_id,role) values('f0c2a000-0000-4000-8000-000000000001','national'),('f0c2a000-0000-4000-8000-000000000002','national'),('f0c2a000-0000-4000-8000-000000000005','national');
 insert into public.events(id,organization_id,name,state,event_tier,starts_at,status)
-values('f0c2a000-0000-4000-8000-000000000201','f0c2a000-0000-4000-8000-000000000101','Repair QA Event','NC','local',now()+interval '1 day','scheduled');
+values('f0c2a000-0000-4000-8000-000000000201','f0c2a000-0000-4000-8000-000000000101','Repair QA Event','NC','regional',now()+interval '1 day','scheduled');
 insert into public.tournaments(id,organization_id,event_id,name,format,elimination,seeding_method,round_limit)
 values('f0c2a000-0000-4000-8000-000000000301','f0c2a000-0000-4000-8000-000000000101','f0c2a000-0000-4000-8000-000000000201','Repair QA','singles','double','manual',1);
 set local role authenticated;
