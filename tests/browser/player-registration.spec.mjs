@@ -46,6 +46,34 @@ const settleLayout = async (page, width) => {
     .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
     .toBe(true);
 };
+// WCAG 2.1 AA normal-text contrast against the nearest opaque surface.
+// Verify the rendered colors instead of assuming a dark-theme token exists.
+async function expectReadable(locator) {
+  const contrast = await locator.evaluate((node) => {
+    const rgb = (value) => value.match(/[\d.]+/g).map(Number);
+    const luminance = (color) =>
+      color.slice(0, 3).reduce((sum, channel, i) => {
+        const s = channel / 255;
+        return (
+          sum +
+          (s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4) * [0.2126, 0.7152, 0.0722][i]
+        );
+      }, 0);
+    const foreground = rgb(getComputedStyle(node).color);
+    let surface = node;
+    while (surface) {
+      const color = rgb(getComputedStyle(surface).backgroundColor);
+      if (color.length === 3 || color[3] === 1) {
+        const a = luminance(foreground),
+          b = luminance(color);
+        return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+      }
+      surface = surface.parentElement;
+    }
+    return 0;
+  });
+  expect(contrast).toBeGreaterThanOrEqual(4.5);
+}
 function backend() {
   const opts = [
     {
@@ -259,6 +287,8 @@ test("player searches open tournaments, reviews fees and capacity, and registers
   await page.goto("/#player/events");
   await expect(card(page, "Open Singles")).toBeVisible();
   await expect(card(page, "Fixed Doubles")).toBeVisible();
+  await expectReadable(page.locator(".player-reg-search label"));
+  await expectReadable(page.locator(".player-reg-tabs button").nth(1));
   const searchBox = page.getByRole("searchbox", { name: "Search Tournaments" });
   await searchBox.fill("Singles");
   for (const width of [320, 390, 768, 1365]) {
@@ -274,6 +304,9 @@ test("player searches open tournaments, reviews fees and capacity, and registers
   await expect(page.getByRole("heading", { name: "Review Registration" })).toBeVisible();
   await expect(page.locator(".player-reg-review")).toContainText("$15.00");
   await expect(page.locator(".player-reg-review")).toContainText("$5.00");
+  await expectReadable(page.locator(".player-reg-review .player-reg-facts dt").first());
+  await expectReadable(page.locator(".player-reg-review .player-reg-facts dd").first());
+  await expectReadable(page.locator(".player-reg-note"));
   await expect(page.locator(".player-reg-review")).toContainText("1 / 4 Players");
   await expect(page.getByRole("heading", { name: "Doubles Partner" })).toHaveCount(0);
   for (const width of [320, 390, 768, 1365]) await settleLayout(page, width);
@@ -310,9 +343,16 @@ test("stale doubles terms require explicit refresh, partner reselection, reconfi
   await page.addInitScript(() => localStorage.setItem("ucl-theme", "dark"));
   await page.goto("/#player/events");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect(card(page, "Fixed Doubles")).toBeVisible();
+  await expectReadable(page.locator(".player-reg-search label"));
+  await expectReadable(page.locator(".player-reg-tabs button").nth(1));
+  await expectReadable(card(page, "Fixed Doubles").locator(".player-reg-facts dd").first());
   await card(page, "Fixed Doubles").getByRole("button", { name: "Review & Register" }).click();
   const confirm = page.getByRole("button", { name: "Confirm Team Registration" });
   await expect(confirm).toBeDisabled();
+  await expectReadable(page.locator(".player-reg-review .player-reg-facts dt").first());
+  await expectReadable(page.locator(".player-reg-review .player-reg-facts dd").first());
+  await expectReadable(page.locator(".player-reg-note"));
   await page.getByRole("searchbox", { name: "Partner Name or State" }).fill("Taylor");
   await page.getByRole("button", { name: "Search", exact: true }).click();
   await expect(page.getByText("Own Player", { exact: true })).toHaveCount(0);

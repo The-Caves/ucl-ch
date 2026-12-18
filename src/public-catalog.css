@@ -5226,7 +5226,7 @@ body.entry-player.entry-browser .top #nav {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 5px;
   padding: 5px;
-  background: var(--ucl-dark-surface-e8eff7, #e8eff7);
+  background: var(--ucl-dark-surface-e8eef5, #e8eff7);
   border: 1px solid var(--ucl-dark-edge-c6d8e9, #c6d8e9);
   border-radius: 12px;
 }
@@ -5282,6 +5282,7 @@ body.entry-player.entry-browser .top #nav {
 .player-reg-card p,
 .player-reg-review p,
 .director-player-registration p {
+  color: var(--ucl-dark-ink-597086, #40576f);
   margin: 0;
   line-height: 1.5;
 }
@@ -5306,7 +5307,7 @@ body.entry-player.entry-browser .top #nav {
   align-items: center;
   padding: 6px 10px;
   border-radius: 999px;
-  background: var(--ucl-dark-surface-e8eff7, #e8eff7);
+  background: var(--ucl-dark-surface-e8eef5, #e8eff7);
   color: var(--ucl-dark-ink-173a5d, var(--ucl-brand-panel));
   border: 1px solid var(--ucl-dark-edge-c6d8e9, #c6d8e9);
   font-size: 12px;
@@ -5336,7 +5337,7 @@ body.entry-player.entry-browser .top #nav {
   min-width: 0;
   border-radius: 8px;
   padding: 10px;
-  background: var(--ucl-dark-surface-e8eff7, #e8eff7);
+  background: var(--ucl-dark-surface-e8eef5, #e8eff7);
   overflow-wrap: anywhere;
 }
 .player-reg-facts dt {
@@ -5370,6 +5371,17 @@ body.entry-player.entry-browser .top #nav {
   width: 100%;
   min-height: 44px;
 }
+.player-reg-search label {
+  color: var(--ucl-dark-ink-173a5d, var(--ucl-ink));
+}
+.player-reg-search .field {
+  margin: 0;
+  min-height: 44px;
+}
+.player-reg-search input::placeholder {
+  color: var(--ucl-dark-ink-597086, #597086);
+  opacity: 1;
+}
 .player-reg-search .public-link,
 .player-reg-panel .public-link,
 .player-reg-back .public-link {
@@ -5392,9 +5404,10 @@ body.entry-player.entry-browser .top #nav {
 }
 .player-reg-note,
 .player-reg-message {
+  color: var(--ucl-dark-ink-597086, #40576f);
   padding: 12px 14px;
   border-radius: 8px;
-  background: var(--ucl-dark-surface-e8eff7, #e8eff7);
+  background: var(--ucl-dark-surface-e8eef5, #e8eff7);
   border-left: 3px solid var(--ucl-chart-secondary);
   line-height: 1.5;
   margin: 0;
