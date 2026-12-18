@@ -83,6 +83,61 @@ insert into privacy_qa values
  ('Trusted administrator retains authorized profile access',(select city='Fictional Updated NC City' from public.profiles where id='f0c41000-0000-4000-8000-000000000002')),
  ('Administrator public lookup also returns only safe fields',(select (select count(*) from jsonb_object_keys(to_jsonb(p)))=3 from public.public_player_directory('Privacy Fixture 2') p));
 reset role;
+-- A local application jurisdiction and the applicant profile state can differ.
+-- Choose an unoccupied state other than SC so existing staging state appointments
+-- remain untouched. This section reuses only rollback-only synthetic identities.
+create temporary table privacy_review_state as
+select code from unnest(array['NC','AK','AL','AR','AZ','CA','CO','CT','DE','FL','GA','HI','IA','ID','IL','IN','KS','KY','LA','MA','MD','ME','MI','MN','MO','MS','MT','ND','NE','NH','NJ','NM','NV','NY','OH','OK','OR','PA','RI','SD','TN','TX','UT','VA','VT','WA','WI','WV','WY']) code
+where not exists(select 1 from app_private.director_appointments d where d.role='state' and d.state_code=code and d.revoked_at is null)
+limit 1;
+do $$ begin
+ if not exists(select 1 from privacy_review_state) then raise exception 'Vacant state jurisdiction required for application privacy test'; end if;
+end $$;
+grant select on privacy_review_state to authenticated;
+update public.profiles set state=(select code from privacy_review_state)
+where id='f0c41000-0000-4000-8000-000000000002';
+insert into app_private.director_appointments(user_id,role,state_code)
+select 'f0c41000-0000-4000-8000-000000000007','state',code from privacy_review_state;
+insert into app_private.director_appointments(user_id,role)
+values('f0c41000-0000-4000-8000-000000000008','national');
+insert into public.director_applications(id,applicant_user_id,requested_role,state_code,statement)
+values
+ ('f0c41000-0000-4000-8000-000000000401','f0c41000-0000-4000-8000-000000000002','local',(select code from privacy_review_state),'Same-state review'),
+ ('f0c41000-0000-4000-8000-000000000402','f0c41000-0000-4000-8000-000000000003','local',(select code from privacy_review_state),'Cross-state profile review'),
+ ('f0c41000-0000-4000-8000-000000000403','f0c41000-0000-4000-8000-000000000003','local','SC','Outside reviewer jurisdiction'),
+ ('f0c41000-0000-4000-8000-000000000404','f0c41000-0000-4000-8000-000000000003','state',(select code from privacy_review_state),'National review');
+set local role authenticated;
+set local request.jwt.claim.sub='f0c41000-0000-4000-8000-000000000007';
+insert into privacy_qa values
+ ('State reviewer sees authorized same-state profile city',public.get_director_application_detail('f0c41000-0000-4000-8000-000000000401')->>'applicant_city'='Fictional Updated NC City'),
+ ('State reviewer retains cross-state application and state but not profile city',
+   public.get_director_application_detail('f0c41000-0000-4000-8000-000000000402') @> '{"applicant_city":null,"applicant_state":"SC","statement":"Cross-state profile review","status":"pending","audit":[]}'::jsonb),
+ ('State reviewer cannot read application outside assigned jurisdiction',public.get_director_application_detail('f0c41000-0000-4000-8000-000000000403') is null),
+ ('Direct private RPC uses identical city masking',app_private.get_director_application_detail('f0c41000-0000-4000-8000-000000000402') @> '{"applicant_city":null,"applicant_state":"SC"}'::jsonb);
+select public.review_director_application('f0c41000-0000-4000-8000-000000000402','rejected','Privacy fixture reviewed within assigned jurisdiction');
+insert into privacy_qa values ('Authorized cross-state application decision and audit retained with masked city',public.get_director_application_detail('f0c41000-0000-4000-8000-000000000402') @> '{"applicant_city":null,"status":"rejected","audit":[{"decision":"rejected"}]}'::jsonb);
+set local request.jwt.claim.sub='f0c41000-0000-4000-8000-000000000008';
+insert into privacy_qa values
+ ('National reviewer sees cross-state profile city for authorized state application',public.get_director_application_detail('f0c41000-0000-4000-8000-000000000404')->>'applicant_city'='Fictional SC City'),
+ ('National director does not bypass local application review routing',public.get_director_application_detail('f0c41000-0000-4000-8000-000000000402') is null);
+set local request.jwt.claim.sub='f0c41000-0000-4000-8000-000000000005';
+insert into privacy_qa values
+ ('Administrator retains authorized applicant city',public.get_director_application_detail('f0c41000-0000-4000-8000-000000000402')->>'applicant_city'='Fictional SC City');
+set local request.jwt.claim.sub='f0c41000-0000-4000-8000-000000000006';
+insert into privacy_qa values
+ ('Ordinary authenticated player cannot read application',public.get_director_application_detail('f0c41000-0000-4000-8000-000000000402') is null),
+ ('Ordinary authenticated player cannot bypass wrapper',app_private.get_director_application_detail('f0c41000-0000-4000-8000-000000000402') is null);
+set local request.jwt.claim.sub='f0c41000-0000-4000-8000-000000000003';
+insert into privacy_qa values
+ ('Applicant cannot use reviewer-only detail RPC for their own application',public.get_director_application_detail('f0c41000-0000-4000-8000-000000000402') is null);
+reset role;
+set local role anon;
+set local request.jwt.claim.sub='';
+do $$ begin
+ perform public.get_director_application_detail('f0c41000-0000-4000-8000-000000000402');
+ insert into privacy_qa values('Anonymous application detail execution denied',false);
+exception when insufficient_privilege then insert into privacy_qa values('Anonymous application detail execution denied',true);end $$;
+reset role;
 select count(*) checks,count(*) filter(where passed) passed,
  coalesce(jsonb_agg(name) filter(where not passed),'[]'::jsonb) failures from privacy_qa;
 do $$ begin if exists(select 1 from privacy_qa where not passed) then raise exception 'Privacy regression failed'; end if; end $$;
