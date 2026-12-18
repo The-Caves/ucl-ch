@@ -1,0 +1,50 @@
+name: UCL Disposable Database Integration
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  database-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      UCL_DISPOSABLE_DB_TEST: fresh-local-ci
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: supabase/setup-cli@v3
+        with:
+          version: '2.122.1'
+      - name: Start empty PostgreSQL 17 Supabase stack
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/ucl-local-db"
+          cd "$RUNNER_TEMP/ucl-local-db"
+          supabase init
+          sed -i -E 's/^major_version = [0-9]+/major_version = 17/' supabase/config.toml
+          supabase start
+      - name: Replay every migration on the fresh local stack
+        run: |
+          set -euo pipefail
+          psql -X -v ON_ERROR_STOP=1 'postgresql://postgres:postgres@127.0.0.1:54322/postgres' -f "$GITHUB_WORKSPACE/supabase/tests/disposable/bootstrap.sql"
+          mkdir -p "$RUNNER_TEMP/ucl-local-db/supabase/migrations"
+          cp "$GITHUB_WORKSPACE"/supabase/migrations/*.sql "$RUNNER_TEMP/ucl-local-db/supabase/migrations/"
+          cd "$RUNNER_TEMP/ucl-local-db"
+          supabase migration up --local
+      - name: Test real database roles, RPCs, lifecycle, brackets and concurrent writes
+        run: bash scripts/run-disposable-db-integration.sh
+      - name: Destroy local stack even if validation fails
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/ucl-local-db/supabase/config.toml" ]; then
+            cd "$RUNNER_TEMP/ucl-local-db"
+            supabase stop --no-backup
+          fi

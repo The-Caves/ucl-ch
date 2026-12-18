@@ -89,4 +89,9 @@ begin
  exception when check_violation then insert into capacity_qa values('Table constraint rejects oversized setup',true);end;
 end $$;
 select count(*) as checks,count(*) filter(where passed) as passed,array_agg(name) filter(where not passed) as failed from capacity_qa;
+do $$ begin
+ if exists(select 1 from capacity_qa where passed is distinct from true) or not exists(select 1 from capacity_qa) then
+  raise exception 'Database regression failed: %',(select string_agg(name,', ') from capacity_qa where passed is distinct from true);
+ end if;
+end $$;
 rollback;

@@ -160,4 +160,9 @@ set local request.jwt.claim.sub='f0c2a000-0000-4000-8000-000000000003';
 insert into qa values('Player statistics exclude retired rounds',(public.my_staging_competition_stats()->0->>'games')::integer=2);
 reset role;
 select name,passed from qa order by name;
+do $$ begin
+ if exists(select 1 from qa where passed is distinct from true) or not exists(select 1 from qa) then
+  raise exception 'Database regression failed: %',(select string_agg(name,', ') from qa where passed is distinct from true);
+ end if;
+end $$;
 rollback;
