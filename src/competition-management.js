@@ -491,6 +491,43 @@ export function competitionDashboard(operations, filters, canCreate) {
   )}
   `;
 }
+// Visibility and registration are independent. Absent fields mean the
+// reviewed migration is not installed; do not offer an unsupported mutation.
+export function spectatorPublicationControl(event, tournament = null) {
+  const record = tournament || event;
+  if (
+    typeof event.spectator_published !== "boolean" ||
+    typeof record.spectator_published !== "boolean"
+  )
+    return "";
+  const eventEligible = ["scheduled", "live", "completed"].includes(event.status);
+  const eligible =
+    eventEligible &&
+    (!tournament ||
+      (event.spectator_published &&
+        ["registration", "ready", "live", "completed"].includes(tournament.status)));
+  const visible = eligible && record.spectator_published;
+  const type = tournament ? "Tournament" : "Event";
+  const canChange = record.spectator_published || eligible;
+  const description = tournament
+    ? "Publishing makes the tournament's confirmed scores, bracket and public player names available without an account. Private profiles and guest names remain masked. Registration settings and private spectator codes are unchanged."
+    : "Publishing lists the event name, venue, location and schedule. Each eligible tournament must be published separately. Withdrawing this event also withdraws all its public tournaments; existing private spectator codes remain separate.";
+  return panel(
+    "Public Spectator Access",
+    `<div class="director-player-registration"><div class="director-reg-summary"><span class="player-reg-status ${visible ? "open" : ""}">${visible ? "Published" : "Private"}</span></div><p>${description}</p>
+    ${
+      !canChange
+        ? '<p class="competition-hint">' +
+          (tournament
+            ? "Publish the scheduled event and move the tournament beyond draft before enabling public access."
+            : "Schedule the event before publishing.") +
+          "</p>"
+        : `<form data-spectator-publication data-event="${html(event.id)}" data-event-revision="${html(event.revision)}" data-event-publication-version="${html(event.spectator_publication_version)}" data-tournament="${html(tournament?.id || "")}" data-tournament-revision="${html(tournament?.revision ?? "")}" data-tournament-publication-version="${html(tournament?.spectator_publication_version ?? "")}" data-published="${!record.spectator_published}">
+    <div class="competition-actions"><button class="entry-button ${record.spectator_published ? "secondary" : "primary"}" type="submit">${record.spectator_published ? "Withdraw Public" : "Publish"} ${type}${record.spectator_published ? "" : " Publicly"}</button></div><p class="registration-message" role="status"></p></form>`
+    }
+    <div class="competition-actions"><button type="button" class="entry-button secondary" data-spectator-publication-refresh>Refresh Publication Status</button></div></div>`
+  );
+}
 export function competitionDetailView(detail, roles, offset = 0) {
   const e = detail.event,
     path = base + "/" + e.id,
@@ -511,6 +548,7 @@ export function competitionDetailView(detail, roles, offset = 0) {
     ["Boards", detail.board_count],
   ])}
   ${panel("Event Controls", `<div class="competition-actions">${routeLink("View Participants", path + "/participants")}${["scheduled", "live"].includes(e.status) ? routeLink("Board Control", path + "/boards", "primary") : ""}${editable && e.status === "draft" ? routeLink("Schedule Event", path + "/schedule", "primary") : ""}${canEditEventDetails ? routeLink("Cancel Event", path + "/cancel", "danger") : ""}</div>` + renderEventLifecycle(e, tournaments, detail.can_close))}
+  ${spectatorPublicationControl(e)}
   ${panel(
     "Tournaments",
     `<div class="comp-card-grid">${
@@ -676,6 +714,7 @@ export function competitionPage(route, operations, workspace, states, roles, fil
         ["Event Boards", detail.board_count],
       ]) +
       panel("Player Registration", playerRegistrationControl(e, t, detail)) +
+      spectatorPublicationControl(e, t) +
       panel(
         "Tournament Details",
         facts([

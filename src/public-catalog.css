@@ -5460,6 +5460,13 @@ body.entry-player.entry-browser .top #nav {
 .director-player-registration .competition-actions {
   margin: 0;
 }
+[data-spectator-publication] .entry-button.primary {
+  background: #b91e3c;
+  color: #fff;
+}
+[data-spectator-publication] .entry-button.primary:hover {
+  background: #a51b36;
+}
 @media (max-width: 650px) {
   .player-reg-card-grid,
   .player-reg-history,
