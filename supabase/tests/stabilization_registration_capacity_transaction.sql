@@ -160,14 +160,18 @@ begin
 end $$;
 reset role;
 do $$
-declare fmt text; minimum int;
+declare fmt text; minimum int; violated text;
 begin
  for fmt,minimum in values('singles',2),('fixed_doubles',2),('blind_draw_doubles',3),('singles_swap',4),('doubles_swap',4) loop
   begin
    insert into public.tournaments(organization_id,event_id,name,format,elimination,entry_capacity)
    values('f0c43000-0000-4001-8000-000000000001','f0c43000-0000-4001-8000-000000000002','Below minimum QA',fmt,'double',minimum-1);
    insert into capacity_qa values(fmt||' table constraint rejects below-minimum setup',false);
-  exception when check_violation then insert into capacity_qa values(fmt||' table constraint rejects below-minimum setup',true);end;
+  exception when check_violation then
+   get stacked diagnostics violated=constraint_name;
+   insert into capacity_qa values(fmt||' table constraint rejects below-minimum setup',
+    violated='tournament_entry_capacity_launch_minimum' or (minimum=2 and violated='tournaments_entry_capacity_check'));
+  end;
  end loop;
  begin
   insert into public.tournaments(organization_id,event_id,name,format,elimination,entry_capacity)
