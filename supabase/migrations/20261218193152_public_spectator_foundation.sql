@@ -120,7 +120,7 @@ create function app_private.spectator_profile(p_id uuid)
 returns jsonb language sql stable security invoker set search_path='' as $$
  select jsonb_build_object('name',p.display_name,'state',p.state)
  from public.profiles p join auth.users u on u.id=p.id
- where p.id=p_id and p.discoverable and u.email_confirmed_at is not null and not u.is_anonymous
+ where p.id=p_id and p.discoverable and u.email_confirmed_at is not null and not u.is_anonymous and u.deleted_at is null
   and (u.banned_until is null or u.banned_until<=now())
   and not exists(select 1 from app_private.platform_admins a where a.user_id=p.id and a.disabled_at is null)
 $$;

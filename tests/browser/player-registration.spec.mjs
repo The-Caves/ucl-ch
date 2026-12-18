@@ -854,11 +854,16 @@ test("director publishes parent and child separately, requires explicit confirma
   const child = page.getByRole("button", { name: "Publish Tournament Publicly" });
   await expect(child).toBeVisible();
   for (const width of [320, 390, 768, 1365]) await settleLayout(page, width);
-  await expectReadable(page.locator("form[data-spectator-publication] button"));
+  await expectReadable(child);
+  await page.addInitScript(() => localStorage.setItem("ucl-theme", "dark"));
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expectReadable(child);
   page.once("dialog", (d) => d.accept());
   await child.click();
   await expect(page.getByRole("button", { name: "Withdraw Public Tournament" })).toBeVisible();
   expect(server.tournament.spectator_published).toBe(true);
+  await expectReadable(page.getByRole("button", { name: "Withdraw Public Tournament" }));
   await page.goto("/#director/competition/" + ids.event);
   page.once("dialog", (d) => d.accept());
   await page.getByRole("button", { name: "Withdraw Public Event" }).click();

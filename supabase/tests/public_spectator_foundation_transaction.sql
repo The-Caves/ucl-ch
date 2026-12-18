@@ -33,13 +33,13 @@ insert into public.events(id,organization_id,name,city,state,venue,venue_address
  (pg_temp.s_id(203),pg_temp.s_id(101),'Spectator QA Draft','Raleigh','NC','Private Venue','','','local',now()+interval '3 days','draft',0),
  (pg_temp.s_id(204),pg_temp.s_id(101),'Spectator QA Cancelled','Raleigh','NC','Private Venue','','','local',now()+interval '4 days','cancelled',0),
  (pg_temp.s_id(205),pg_temp.s_id(101),'Spectator QA Cross State','Columbia','SC','Other Venue','','','local',now()+interval '5 days','scheduled',0);
-insert into public.tournaments(id,organization_id,event_id,name,format,elimination,status,round_limit,description,entry_fee_cents)
-values (pg_temp.s_id(301),pg_temp.s_id(101),pg_temp.s_id(201),'Spectator QA Singles','singles','single','draft',2,'Confidential Tournament Description',100),
- (pg_temp.s_id(302),pg_temp.s_id(101),pg_temp.s_id(201),'Confidential Private Sibling','singles','single','live',2,'',0),
- (pg_temp.s_id(303),pg_temp.s_id(101),pg_temp.s_id(201),'Confidential Draft Child','singles','single','draft',2,'',0),
- (pg_temp.s_id(304),pg_temp.s_id(102),pg_temp.s_id(202),'Confidential Cross Tenant','singles','single','ready',2,'',0),
- (pg_temp.s_id(305),pg_temp.s_id(101),pg_temp.s_id(201),'Spectator QA Swap','singles_swap','single','draft',2,'',0),
- (pg_temp.s_id(306),pg_temp.s_id(101),pg_temp.s_id(201),'Spectator QA Paged','singles','single','ready',2,'',0);
+insert into public.tournaments(id,organization_id,event_id,name,format,elimination,status,round_limit,description,entry_fee_cents,entry_fee_enabled)
+values (pg_temp.s_id(301),pg_temp.s_id(101),pg_temp.s_id(201),'Spectator QA Singles','singles','single','draft',2,'Confidential Tournament Description',100,true),
+ (pg_temp.s_id(302),pg_temp.s_id(101),pg_temp.s_id(201),'Confidential Private Sibling','singles','single','live',2,'',0,false),
+ (pg_temp.s_id(303),pg_temp.s_id(101),pg_temp.s_id(201),'Confidential Draft Child','singles','single','draft',2,'',0,false),
+ (pg_temp.s_id(304),pg_temp.s_id(102),pg_temp.s_id(202),'Confidential Cross Tenant','singles','single','ready',2,'',0,false),
+ (pg_temp.s_id(305),pg_temp.s_id(101),pg_temp.s_id(201),'Spectator QA Swap','singles_swap','single','draft',2,'',0,false),
+ (pg_temp.s_id(306),pg_temp.s_id(101),pg_temp.s_id(201),'Spectator QA Paged','singles','single','ready',2,'',0,false);
 update public.tournaments set qualification_rounds=2,pairing_method='random',seeding_method='qualification' where id=pg_temp.s_id(305);
 insert into spectator_qa values
  ('All records default private',not exists(select 1 from public.events where spectator_published) and not exists(select 1 from public.tournaments where spectator_published)),
@@ -87,6 +87,7 @@ begin
  begin perform pg_temp.publish(201,303,true);insert into spectator_qa values('Child cannot publish before parent',false);
  exception when invalid_parameter_value then insert into spectator_qa values('Child cannot publish before parent',true);end;
  r:=pg_temp.publish(201,null,true);
+ insert into spectator_qa values('Private live sibling does not reveal operational status',public.public_spectator_event(e)->'event'->>'status'='scheduled' and jsonb_array_length(public.public_spectator_event(e)->'items')=0);
  insert into spectator_qa values('Director explicitly publishes event',r->>'published'='true' and r->>'changed'='true');
  r:=pg_temp.publish(201,null,true);
  insert into spectator_qa values('Identical fresh publication idempotent',r->>'changed'='false');
@@ -128,7 +129,7 @@ reset role;
 -- Actual match IDs and two entry IDs, no account/participant IDs in the projection.
 -- Large page fixture uses the same event's two registered participants.
 do $$
-declare a uuid;b uuid;pa uuid;pb uuid;i int;
+declare a uuid;b uuid;pa uuid;pb uuid;
 begin
  select id into pa from public.event_participants where event_id=pg_temp.s_id(201) and profile_id=pg_temp.s_id(2);
  select id into pb from public.event_participants where event_id=pg_temp.s_id(201) and profile_id=pg_temp.s_id(3);
@@ -216,6 +217,39 @@ begin
  insert into spectator_state values('after_score',r);
 end $$;
 reset role;
+-- The same published fixture must never project disallowed account identities.
+update auth.users set banned_until=now()+interval '1 day' where id=pg_temp.s_id(2);
+update auth.users set email_confirmed_at=null where id=pg_temp.s_id(8);
+set local role anon;
+set local request.jwt.claim.sub='';
+do $$ declare m uuid;r jsonb;
+begin
+ select (v->>'id')::uuid into m from spectator_state where k='assigned';
+ r:=public.public_spectator_match(pg_temp.s_id(201),pg_temp.s_id(301),m);
+ insert into spectator_qa values('Banned account masked even in published match',not r::text like '%Spectator QA 2%');
+ begin perform public.public_spectator_player_matches(pg_temp.s_id(8));insert into spectator_qa values('Unconfirmed player lookup denied',false);
+ exception when insufficient_privilege then insert into spectator_qa values('Unconfirmed player lookup denied',true);end;
+end $$;
+reset role;
+update auth.users set banned_until=null,is_anonymous=true where id=pg_temp.s_id(2);
+set local role anon;
+set local request.jwt.claim.sub='';
+do $$ declare m uuid;
+begin
+ select (v->>'id')::uuid into m from spectator_state where k='assigned';
+ insert into spectator_qa values('Anonymous account masked in published match',not public.public_spectator_match(pg_temp.s_id(201),pg_temp.s_id(301),m)::text like '%Spectator QA 2%');
+end $$;
+reset role;
+update auth.users set is_anonymous=false,deleted_at=now() where id=pg_temp.s_id(2);
+set local role anon;
+set local request.jwt.claim.sub='';
+do $$ declare m uuid;
+begin
+ select (v->>'id')::uuid into m from spectator_state where k='assigned';
+ insert into spectator_qa values('Soft-deleted account masked in published match',not public.public_spectator_match(pg_temp.s_id(201),pg_temp.s_id(301),m)::text like '%Spectator QA 2%');
+end $$;
+reset role;
+update auth.users set deleted_at=null where id=pg_temp.s_id(2);
 update public.profiles set discoverable=false where id=pg_temp.s_id(2);
 set local role anon;
 set local request.jwt.claim.sub='';
