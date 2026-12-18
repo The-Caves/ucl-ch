@@ -48,7 +48,7 @@ SQL
 }
 race() {
   local label="$1" idx="$2" count="$3" candidate_a="$4" candidate_b="$5" partner_a="${6:-}" partner_b="${7:-}"
-  local tid a b rc_a=0 rc_b=0 actual table_name
+  local tid a b rc_a=0 rc_b=0 actual table_name expected_error
   tid="$(tournament_id "$idx")"
   a="$(player_id "$candidate_a")"; b="$(player_id "$candidate_b")"
   [[ -z "$partner_a" ]] || partner_a="$(player_id "$partner_a")"
@@ -59,10 +59,15 @@ race() {
   local pid_b=$!
   wait "$pid_a" || rc_a=$?
   wait "$pid_b" || rc_b=$?
+  case "$idx" in
+    4) expected_error='Team capacity reached' ;;
+    5) expected_error='Tournament player capacity reached' ;;
+    *) expected_error='Tournament capacity reached' ;;
+  esac
   if [[ "$rc_a" == 0 && "$rc_b" == 3 ]]; then
-    grep -Ei '22023:.*(Tournament|Team) capacity reached' "$scratch/b.log"
+    grep -E "22023:.*$expected_error" "$scratch/b.log" || { cat "$scratch/a.log" "$scratch/b.log" >&2; exit 1; }
   elif [[ "$rc_b" == 0 && "$rc_a" == 3 ]]; then
-    grep -Ei '22023:.*(Tournament|Team) capacity reached' "$scratch/a.log"
+    grep -E "22023:.*$expected_error" "$scratch/a.log" || { cat "$scratch/a.log" "$scratch/b.log" >&2; exit 1; }
   else
     cat "$scratch/a.log" "$scratch/b.log" >&2
     echo "Race failed: expected one commit and one capacity rejection" >&2
