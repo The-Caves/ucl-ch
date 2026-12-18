@@ -153,3 +153,6 @@ explicit capacity; a constraint failure must halt the migration, never silently
 rewrite historical settings or delete entries. Tests exercise direct constraints,
 both create/edit commands, every minimum/maximum, below-minimum launch failure,
 and successful real seeding/bracket generation or Rounders start at the minimum.
+The original pool-intake regression fixture uses a launchable three-player blind
+draw capacity and four-player parent event cap; it still verifies each overflow
+error, released slot, history, duplicate retry and the exact audit count.
