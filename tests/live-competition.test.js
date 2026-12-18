@@ -218,3 +218,67 @@ test("repair workspace distinguishes requester and independent reviewer and esca
   assert.match(roster, /repair_manual_review/);
   assert.doesNotMatch(roster, /repair_apply/);
 });
+
+test("reviewed player substitution displays eligible search, seed, and correct independent action", () => {
+  const data = {
+    event_name: "QA",
+    tournament_name: "QA",
+    tournament_status: "live",
+    frozen: true,
+    tournament_revision: 15,
+    substitution_supported: true,
+    substitution_entries: [
+      {
+        id: "seed-entry",
+        seed: 2,
+        name: "<Original> / Teammate",
+        members: [
+          { id: "out", name: "<Original>", slot: 1 },
+          { id: "stay", name: "Teammate", slot: 2 },
+        ],
+      },
+    ],
+    matches: [],
+    cases: [],
+  };
+  const candidates = [
+    { id: "incoming", display_name: "<Replacement>", username: "qa", state: "NC" },
+  ];
+  const html = renderRepairWorkspace(e, t, data, { candidates, search: "qa" });
+  assert.match(html, /Replace Incorrect Player/);
+  assert.match(html, /data-live-command="substitution_request"/);
+  assert.match(html, /data-version="15"/);
+  assert.match(html, /seed-entry\|out/);
+  assert.match(html, /&lt;Replacement&gt;/);
+  assert.doesNotMatch(html, /<Replacement>/);
+  assert.doesNotMatch(
+    renderRepairWorkspace(e, t, { ...data, frozen: false }, { candidates, search: "qa" }),
+    /substitution_request/
+  );
+  const c = {
+    id: "sub-case",
+    match_number: 1,
+    kind: "roster",
+    status: "pending",
+    reason: "QA error",
+    mine: true,
+    can_review: false,
+    substitution: { outgoing_name: "<Original>", incoming_name: "<Replacement>", seed: 2 },
+    impact: [],
+  };
+  const mine = renderRepairWorkspace(e, t, { ...data, cases: [c] }, { candidates, search: "qa" });
+  assert.match(mine, /Player Replacement/);
+  assert.match(mine, /repair_cancel/);
+  assert.doesNotMatch(mine, /substitution_request|substitution_apply/);
+  const review = renderRepairWorkspace(e, t, {
+    ...data,
+    cases: [{ ...c, mine: false, can_review: true }],
+  });
+  assert.match(review, /substitution_apply/);
+  assert.doesNotMatch(review, /repair_manual_review|repair_cancel/);
+  assert.match(review, /affected matches in review plan/);
+  assert.match(
+    renderRepairWorkspace(e, t, { ...data, substitution_supported: false }),
+    /Locked Rounders qualification/
+  );
+});

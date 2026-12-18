@@ -96,3 +96,7 @@ The staging-only RPC path is now implemented, including reviewed completed-brack
 6. Record real-device pass/fail and outstanding defects before showing organization owners. Explicitly leave official rating publication disabled, and do not treat a successful private pilot as 5,000-spectator capacity proof.
 
 Physical devices and venue conditions remain untested. Automated test coverage includes the actual anonymous tablet and spectator RPCs, director scopes, preserved audit history, and wrong-roster referral. No physical-device pass should be marked until these steps are observed.
+
+### Scheduling decision (December 17, 2026)
+
+Owner will conduct the laptop/tablet/phone physical pilot later when the equipment and accounts are ready. Continue implementation and automated staging verification without requiring the owner to conduct hardware testing now; still require passing physical-device acceptance before asserting venue/demo readiness. Include the reviewed wrong-player replacement and replay workflow in that future pilot.

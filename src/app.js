@@ -2538,6 +2538,21 @@ async function loadDirectorOperations(client) {
       candidateError = Boolean(lookup.error || !Array.isArray(lookup.data));
       if (!candidateError) candidates = lookup.data;
     }
+    if (
+      liveView === "repairs" &&
+      response.data?.substitution_supported &&
+      directorFilters.search.length >= 2 &&
+      (response.data.frozen || response.data.tournament_status === "completed") &&
+      !response.data.cases?.some((c) => c.status === "pending")
+    ) {
+      const lookup = await connection.rpc("competition_substitution_candidates", {
+        p_event: eventId,
+        p_tournament: competition.tournamentId,
+        p_search: directorFilters.search,
+      });
+      candidateError = Boolean(lookup.error || !Array.isArray(lookup.data));
+      if (!candidateError) candidates = lookup.data;
+    }
     if (seq === directorRequestSeq && actor === realAccount?.user?.id && route === location.hash)
       directorOperations = eventId
         ? {
@@ -3254,6 +3269,7 @@ async function submitLiveCommand(event) {
       "resume_tournament",
       "forfeit",
       "repair_apply",
+      "substitution_apply",
     ].includes(command) &&
     !window.confirm(
       {
@@ -3266,6 +3282,8 @@ async function submitLiveCommand(event) {
         release: "Release this board? Saved rounds remain on the match.",
         freeze_tournament: "Pause all scoring and new match assignments for this tournament?",
         resume_tournament: "Resume all tournament scoring and assignments?",
+        substitution_apply:
+          "Approve the roster replacement and replay the listed affected matches? The original entry and all played rounds remain in history; no recorded bags will be transferred.",
         repair_apply:
           "Approve this correction and retire all listed dependent matches? Original rounds remain archived; affected games must be replayed.",
         forfeit:
@@ -3298,7 +3316,27 @@ async function submitLiveCommand(event) {
         p_event: eventId,
         p_revoke: command === "share_revoke",
       });
-    else if (command === "repair_winner_request" || command === "repair_roster_request") {
+    else if (command === "substitution_request") {
+      const [entry, participant] = String(fd.get("original_member") || "").split("|");
+      if (!entry || !participant || !fd.get("replacement_profile"))
+        throw Error("Select both the incorrect player and the replacement.");
+      response = await client.rpc("competition_request_substitution", {
+        p_event: eventId,
+        p_tournament: fd.get("tournament"),
+        p_revision: Number(version),
+        p_entry: entry,
+        p_old_participant: participant,
+        p_replacement_profile: fd.get("replacement_profile"),
+        p_reason: fd.get("reason"),
+      });
+    } else if (command === "substitution_apply") {
+      response = await client.rpc("competition_apply_substitution", {
+        p_event: eventId,
+        p_tournament: fd.get("tournament"),
+        p_case: fd.get("repair_case"),
+        p_reason: fd.get("reason"),
+      });
+    } else if (command === "repair_winner_request" || command === "repair_roster_request") {
       let proposal = null;
       if (command === "repair_winner_request") {
         proposal = {};

@@ -228,7 +228,12 @@ export function renderSpectator(data) {
 }
 
 // A reviewed repair never silently changes the roster or overwrites the played bag ledger.
-export function renderRepairWorkspace(eventId, tournamentId, data) {
+export function renderRepairWorkspace(
+  eventId,
+  tournamentId,
+  data,
+  { candidates = [], candidateError = false, search = "" } = {}
+) {
   const back = link(
     "Back to Tournament",
     "#director/competition/" + eventId + "/tournaments/" + tournamentId
@@ -240,6 +245,53 @@ export function renderRepairWorkspace(eventId, tournamentId, data) {
   const cases = data.cases || [];
   const pending = cases.some((x) => x.status === "pending");
   const allowed = (data.frozen || data.tournament_status === "completed") && !pending;
+  const substitutionForm =
+    data.substitution_supported && allowed
+      ? '<section class="admin-data-panel panel comp-section"><h2>Replace Incorrect Player</h2><div class="comp-section-body"><p class="competition-hint">Correct an incorrectly entered player. The replacement keeps the original seed and teammate. Any affected played games must be replayed; recorded bags stay with the original history. This is not a mid-tournament partner swap.</p>' +
+        '<form id="directorFilterForm" class="comp-filter roster-filter"><label>Search Replacement Player<input type="search" name="search" minlength="2" maxlength="80" value="' +
+        h(search) +
+        '" required placeholder="Player name or username"></label><button class="entry-button primary" type="submit">Search</button></form>' +
+        (candidateError
+          ? '<p role="alert">Replacement search unavailable. Refresh and try again.</p>'
+          : search.length >= 2 && !candidates.length
+            ? "<p>No available eligible replacement players found.</p>"
+            : "") +
+        (candidates.length
+          ? action(
+              "substitution_request",
+              eventId,
+              null,
+              { version: data.tournament_revision },
+              "Request Player Replacement",
+              tournament +
+                '<label>Incorrect Player<select required name="original_member"><option value="">Choose an entrant</option>' +
+                options(
+                  (data.substitution_entries || []).flatMap((e) =>
+                    (e.members || []).map((m) => [
+                      e.id + "|" + m.id,
+                      "Seed " + e.seed + " · " + m.name + " (" + e.name + ")",
+                    ])
+                  )
+                ) +
+                "</select></label>" +
+                '<label>Correct Replacement<select name="replacement_profile" required><option value="">Select replacement</option>' +
+                options(
+                  candidates.map((p) => [
+                    p.id,
+                    p.display_name +
+                      (p.username ? " (@" + p.username + ")" : "") +
+                      (p.state ? " · " + p.state : ""),
+                  ])
+                ) +
+                "</select></label>" +
+                reason +
+                '<p class="competition-hint">A second authorized director must review the original identity, new identity, seed and affected matches before changes are applied.</p>'
+            )
+          : "") +
+        "</div></section>"
+      : data.substitution_supported === false && allowed
+        ? '<p class="competition-hint">Direct replacement is unavailable for this bracket. Locked Rounders qualification and other unsupported states require manual review.</p>'
+        : "";
   const matchForms = (data.matches || [])
     .map((m) => {
       const r = m.rounds?.at(-1);
@@ -334,12 +386,27 @@ export function renderRepairWorkspace(eventId, tournamentId, data) {
               '<article class="live-rounder-wave"><h3>Match ' +
               h(c.match_number) +
               " · " +
-              h(c.kind === "winner" ? "Winner Correction" : "Wrong Player") +
+              h(
+                c.kind === "winner"
+                  ? "Winner Correction"
+                  : c.substitution
+                    ? "Player Replacement"
+                    : "Roster Dispute"
+              ) +
               "</h3><p><strong>" +
               h(c.status.replaceAll("_", " ")) +
               "</strong> · " +
               h(c.reason) +
               "</p>" +
+              (c.substitution
+                ? "<p><strong>" +
+                  h(c.substitution.outgoing_name) +
+                  " → " +
+                  h(c.substitution.incoming_name) +
+                  "</strong> · Seed " +
+                  h(c.substitution.seed) +
+                  "</p><p>Only the affected branch is rebuilt. Past bags are not transferred.</p>"
+                : "") +
               (proposal
                 ? "<p>Proposed score: " +
                   h(proposal.old_score_a) +
@@ -353,7 +420,9 @@ export function renderRepairWorkspace(eventId, tournamentId, data) {
                 : "") +
               "<p>" +
               h(c.impact?.length || 0) +
-              " dependent matches in review plan</p>" +
+              (c.substitution
+                ? " affected matches in review plan</p>"
+                : " dependent matches in review plan</p>") +
               ((c.impact || []).length
                 ? "<ul>" +
                   c.impact
@@ -388,14 +457,23 @@ export function renderRepairWorkspace(eventId, tournamentId, data) {
               (c.can_review && c.status === "pending"
                 ? (c.kind === "winner"
                     ? action("repair_apply", eventId, null, null, "Approve and Rebuild", extra)
-                    : action(
-                        "repair_manual_review",
-                        eventId,
-                        null,
-                        null,
-                        "Refer for Manual Handling",
-                        extra
-                      )) + action("repair_reject", eventId, null, null, "Reject Request", extra)
+                    : c.substitution
+                      ? action(
+                          "substitution_apply",
+                          eventId,
+                          null,
+                          null,
+                          "Approve Player Replacement",
+                          extra
+                        )
+                      : action(
+                          "repair_manual_review",
+                          eventId,
+                          null,
+                          null,
+                          "Refer for Manual Handling",
+                          extra
+                        )) + action("repair_reject", eventId, null, null, "Reject Request", extra)
                 : "") +
               (c.mine && c.status === "pending"
                 ? action("repair_cancel", eventId, null, null, "Cancel Request", extra)
@@ -405,7 +483,9 @@ export function renderRepairWorkspace(eventId, tournamentId, data) {
           })
           .join("")
       : "<p>No repair cases.</p>") +
-    '</section><section class="competition-panel"><h2>Report a Match Issue</h2>' +
+    "</section>" +
+    substitutionForm +
+    '<section class="competition-panel"><h2>Report a Match Issue</h2>' +
     (allowed
       ? matchForms || "<p>No eligible matches.</p>"
       : pending

@@ -73,3 +73,7 @@ No automatic rewrite of already-started downstream games is allowed. This requir
 - A real cross-device pilot must pass the separate requirements in [Live Scoring Architecture](LIVE_SCORING_ARCHITECTURE.md).
 
 These are implementation milestones and acceptance criteria, not claims of a production live tournament service.
+
+### Wrong player replacement (implemented in staging)
+
+On an already generated singles/fixed doubles/blind-draw bracket, pause the tournament and open Repair Review. Search the correct player, select the incorrect seeded member, and provide a reason. An independent authorized reviewer must approve; the review lists the affected branch, original and replacement identities, and preserved seed. In-progress or previously played affected games are replayed from the original seed match. Original rounds stay attached to the historical entry, and unaffected matches retain their results. No transfer of bags or fabrication of scores. For an ordinary wrong-thrower selection within a correct roster, use the audited last-round correction. Transfers of earned Rounders qualification, verified retrospective attribution without replay, and elective substitutions require separate policies.

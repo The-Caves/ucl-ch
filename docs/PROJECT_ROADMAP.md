@@ -187,11 +187,13 @@ See [Phase 2 — Private competition setup](PHASE_2_COMPETITION.md) for the data
 - [x] Trusted round scoring and atomic finalization/advancement, board release, immutable request receipts, audited last-round corrections preserving finalized winners.
 - [x] Whole-tournament pause/resume, audited ready/live forfeits without fabricated scores, frozen active elimination winner reversal with atomic unplayed-descendant repair.
 - [x] Independent scoped review of scored winner reversals with already-started dependencies, including completed tournaments; audited retirement, replay, stale-rating invalidation.
-- [ ] Finalized forfeits, completed parent-event reopen, locked Rounders replay, wrong-roster substitution/attribution policy and implementation; manual roster dispute referral available.
+- [x] Wrong registered player substitution for generated singles, fixed doubles and blind-draw elimination brackets; independent review, original seed/teammate retained, affected games replayed, original history retained.
+- [ ] Finalized forfeits, completed parent-event reopen, locked Rounders replay/substitution, and verified correction of historical bag ownership without replay; manual roster dispute referral available.
 - [x] Event board assignment, single-use tablet pairing, revoked/expired session enforcement, passive battery heartbeat, shared score snapshots and expiring private spectator access.
-- [ ] Realtime push/fan-out and independent physical device pilot; private staging uses bounded four-second polling.
+- [ ] Realtime push/fan-out; private staging uses bounded four-second polling.
 - [x] Per-match staging player facts and owner-only PPR, games, recorded rounds and win/loss summaries.
 - [x] Private candidate Singles/Doubles rating pipeline, individual direct-end vs team contribution, tournament-completion queue, staging cron worker, owner history and bounded versioned replay.
 - [x] Unofficial 64-player synthetic point-pot, win-floor, direct-end and absolute-PPR/placement research; no deployed formula change.
 - [ ] League-approved official CSR/PPR calibration, publication and official correction policy; candidate ratings do not determine eligibility.
-- [ ] Real Auth/physical-device pilot, director UI polish.
+- [ ] Director UI polish and remaining automated Auth integration checks.
+- [ ] Later owner-led physical-device pilot (director laptop, Android tablet, spectator phone), not a blocker for ongoing development; complete before venue/organization demonstration.

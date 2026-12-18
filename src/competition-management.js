@@ -403,7 +403,12 @@ export function competitionPage(route, operations, workspace, states, roles, fil
   if (view === "bracket") return competitionBracketPage(tp, operations.bracket);
   if (view === "boards") return renderBoardFloor(eventId, operations.floor, operations.invite);
   if (view === "rounders") return renderRounders(eventId, tournamentId, operations.rounders);
-  if (view === "repairs") return renderRepairWorkspace(eventId, tournamentId, operations.repairs);
+  if (view === "repairs")
+    return renderRepairWorkspace(eventId, tournamentId, operations.repairs, {
+      candidates: operations.candidates,
+      candidateError: operations.candidateError,
+      search: filters.search,
+    });
   if (!e) return empty("This event is unavailable.");
   if (view === "event") return competitionDetailView(detail, roles, filters.offset);
   const editable = ["draft", "scheduled"].includes(e.status);
@@ -619,7 +624,7 @@ function seedPreparationPanel(event, tournament, plan, generated) {
     (plan?.locked
       ? '<p class="competition-hint">Seeds are locked. ' +
         (generated
-          ? "The bracket has been generated."
+          ? "The bracket has been generated. The list below is the original locked seeding; approved player replacements appear in Repair Review and the current bracket."
           : "Generate the bracket from these locked seeds.") +
         "</p>"
       : '<p class="competition-hint">Check in or withdraw every active competitor, then prepare and review a seed preview. No matches are created until bracket generation.</p>') +
