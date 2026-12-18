@@ -40,13 +40,25 @@ const envelope = (data) => ({
   observed_at: "2026-12-18T12:00:00Z",
   ...data,
 });
-async function mockPublic(page) {
-  let withdrawn = false;
+async function mockPublic(page, { pendingDirector = false, secondPage = false } = {}) {
+  let withdrawn = false,
+    eventStatus = "live",
+    version = "a",
+    holdNext = null;
   const requests = [];
   await page.route("**/src/ucl-auth-client.js", (route) =>
     route.fulfill({
       contentType: "application/javascript",
-      body: "export async function getUclAuth(){return {client:{auth:{onAuthStateChange:()=>({}),getSession:async()=>({data:{session:null}})},rpc:async()=>({data:[]})}}}",
+      body: pendingDirector
+        ? `
+        const account = {user:{id:"pending-director",emailConfirmed:true},profile:{display_name:"Pending Director",account_kind:"director"},access:{}};
+        const session = {user:{id:account.user.id}};
+        const application = {id:"pending-reference",applicant_user_id:account.user.id,requested_role:"local",state_code:"NC",status:"pending",created_at:"2026-12-16"};
+        const query = {select:()=>query,order:()=>query,limit:async()=>({data:[application]})};
+        const client = {auth:{onAuthStateChange:()=>({}),getSession:async()=>({data:{session}})},rpc:async()=>({data:[]}),from:()=>query};
+        export async function getUclAuth(){return {client,bindIdentity:()=>({client,loadMyAccount:async()=>account})}}
+      `
+        : "export async function getUclAuth(){return {client:{auth:{onAuthStateChange:()=>({}),getSession:async()=>({data:{session:null}})},rpc:async()=>({data:[]})}}}",
     })
   );
   await page.route("**/rest/v1/rpc/public_spectator_*", async (route) => {
@@ -63,8 +75,12 @@ async function mockPublic(page) {
       status = 200;
     if (name === "public_spectator_events") {
       data = envelope({
-        items: withdrawn || args.p_offset === 25 ? [] : [header],
+        items:
+          withdrawn || (args.p_offset === 25 && !secondPage)
+            ? []
+            : [{ ...header, status: eventStatus }],
         next_offset: args.p_offset === 0 && !withdrawn ? 25 : null,
+        version: version.repeat(64),
       });
     } else if (withdrawn) {
       status = 401;
@@ -88,6 +104,11 @@ async function mockPublic(page) {
       status = 404;
       data = { code: "42501" };
     }
+    if (holdNext && name === "public_spectator_events") {
+      const hold = holdNext;
+      holdNext = null;
+      await hold;
+    }
     return route.fulfill({
       status,
       headers,
@@ -99,6 +120,18 @@ async function mockPublic(page) {
     requests,
     withdraw: () => {
       withdrawn = true;
+      version = "c";
+    },
+    complete: () => {
+      eventStatus = "completed";
+      version = "b";
+    },
+    hold: () => {
+      let release;
+      holdNext = new Promise((resolve) => {
+        release = resolve;
+      });
+      return release;
     },
   };
 }
@@ -164,4 +197,143 @@ test("public standings, light and dark responsive layouts, reconnect clears and 
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
     true
   );
+});
+
+test("spectator settings Back and Forward restore the original route and revalidate", async ({
+  page,
+}) => {
+  const api = await mockPublic(page);
+  await page.goto("/#spectate/events");
+  await expect(page.getByRole("heading", { name: header.name })).toBeVisible();
+  await page.getByRole("link", { name: "View Event" }).click();
+  await expect(page.getByRole("heading", { name: child.name })).toBeVisible();
+  const count = () => api.requests.filter((r) => r.name === "public_spectator_event").length;
+  const before = count();
+  await page.locator(".staging-directory [data-action='settings']").click();
+  await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(eventHash + "$"));
+  await page.goBack();
+  await expect(page.getByRole("heading", { name: child.name })).toBeVisible();
+  await expect.poll(count).toBe(before + 1);
+  await page.goForward();
+  await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
+  await page.locator("[data-action='settingsback']").click();
+  await expect(page.getByRole("heading", { name: child.name })).toBeVisible();
+  await expect.poll(count).toBe(before + 2);
+  await page.goBack();
+  await expect(page).toHaveURL(/#spectate\/events$/);
+  await expect(page.getByRole("heading", { name: header.name })).toBeVisible();
+  await page.goForward();
+  await expect(page.getByRole("heading", { name: child.name })).toBeVisible();
+  await page.goForward();
+  await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
+  api.withdraw();
+  await page.goBack();
+  await expect(page.getByRole("alert")).toContainText("no longer published");
+  await expect(page.getByRole("heading", { name: child.name })).toHaveCount(0);
+});
+
+test("pending director session restoration preserves public URLs but not private director access", async ({
+  page,
+}) => {
+  const api = await mockPublic(page, { pendingDirector: true });
+  await page.goto("/" + matchHash);
+  await expect(page.getByRole("button", { name: "My Account", exact: true })).toBeVisible();
+  await expect(page.getByText("Visible Entrant", { exact: true })).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(matchHash + "$"));
+  await page.getByRole("link", { name: "All Events" }).click();
+  await expect(page.getByRole("heading", { name: header.name })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("button", { name: "My Account", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: header.name })).toBeVisible();
+  await expect(page).toHaveURL(/#spectate\/events$/);
+  expect(api.requests.every((r) => r.authorization === null)).toBe(true);
+  await page.getByRole("button", { name: "My Account", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Director Approval Pending" })).toBeVisible();
+  await page.goto("/#director/overview");
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Director Approval Pending" })).toBeVisible();
+  await expect(page.locator("form[data-spectator-publication]")).toHaveCount(0);
+  await page.goto("/" + matchHash);
+  await expect(page.getByText("Visible Entrant", { exact: true })).toBeVisible();
+});
+
+test("directory revalidates only the visible current page, preserves draft filters and focus, removes withdrawn events", async ({
+  page,
+}) => {
+  const api = await mockPublic(page, { secondPage: true });
+  await page.clock.install();
+  await page.goto("/#spectate/events");
+  await expect(page.getByRole("heading", { name: header.name })).toBeVisible();
+  const search = page.getByLabel("Search Events");
+  await search.fill("Winter");
+  await page.getByLabel("State", { exact: true }).selectOption("NC");
+  await page.getByLabel("From (This Page)").fill("2026-12-18");
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  await expect
+    .poll(() => api.requests.at(-1)?.args)
+    .toMatchObject({ p_search: "Winter", p_state: "NC", p_offset: 0 });
+  await expect(page.getByRole("heading", { name: header.name })).toBeVisible();
+  await page.getByRole("button", { name: "Next", exact: true }).click();
+  await expect(page.getByText("Page 2", { exact: true })).toBeVisible();
+  await search.fill("Winter draft");
+  await page.getByLabel("Status", { exact: true }).selectOption("scheduled");
+  await search.focus();
+  await search.evaluate((el) => el.setSelectionRange(3, 3));
+  const calls = api.requests.length;
+  api.complete();
+  await page.evaluate(() => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await page.clock.fastForward(35000);
+  expect(api.requests.length).toBe(calls);
+  await page.evaluate(() => {
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => "visible",
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expect(page.locator(".spectator-status")).toHaveText("Completed");
+  expect(api.requests.length).toBe(calls + 1);
+  await expect(search).toHaveValue("Winter draft");
+  await expect(search).toBeFocused();
+  expect(await search.evaluate((el) => el.selectionStart)).toBe(3);
+  await expect(page.getByLabel("State", { exact: true })).toHaveValue("NC");
+  await expect(page.getByLabel("Status", { exact: true })).toHaveValue("scheduled");
+  await expect(page.getByLabel("From (This Page)")).toHaveValue("2026-12-18");
+  await expect(page.getByText("Page 2", { exact: true })).toBeVisible();
+  expect(api.requests.at(-1).args).toMatchObject({
+    p_search: "Winter",
+    p_state: "NC",
+    p_status: null,
+    p_offset: 25,
+  });
+  const release = api.hold();
+  api.withdraw();
+  const link = page.getByRole("link", { name: "View Event" });
+  await link.focus();
+  await page.clock.fastForward(35000);
+  await expect.poll(() => api.requests.length).toBe(calls + 2);
+  // Duplicate visibility/online notifications while the request is held.
+  await page.evaluate(() => {
+    document.dispatchEvent(new Event("visibilitychange"));
+    window.dispatchEvent(new Event("online"));
+  });
+  release();
+  await expect(
+    page.getByText("No events on this page. Return to the previous page.")
+  ).toBeVisible();
+  expect(api.requests.length).toBe(calls + 2);
+  await expect(link).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Published Events" })).toBeFocused();
+  await expect(search).toHaveValue("Winter draft");
+  await expect(page.getByText("Page 2", { exact: true })).toBeVisible();
+  expect(api.requests.at(-1).args).toMatchObject({
+    p_search: "Winter",
+    p_state: "NC",
+    p_status: null,
+    p_offset: 25,
+  });
 });

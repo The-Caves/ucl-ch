@@ -44,7 +44,9 @@ import {
   createPublicEventWorkspace,
   renderPublicEventWorkspace,
   bindPublicEventWorkspace,
+  updatePublicDirectory,
   parsePublicEventRoute,
+  publicEventRoute,
   directoryRoute,
   playerDirectoryRoute,
 } from "./public-event-workspace.js";
@@ -2401,8 +2403,14 @@ let realAccount = null,
   accountLoadSeq = 0;
 const authIdentity = createAuthIdentityBoundary(reconcileAccountIdentity);
 const publicEvents = createPublicEventWorkspace({
-  onChange: (state, { unchanged }) => {
+  onChange: (state, { unchanged, background }) => {
     if (entryMode !== "staging" || stagingTab !== "events" || settingsOrigin) return;
+    if (
+      background &&
+      state.route.kind === "directory" &&
+      updatePublicDirectory($("#view"), state, publicEvents, { unchanged })
+    )
+      return;
     const confirmed = document.querySelector("[data-spectator-confirmed]");
     if (unchanged && confirmed && state.data)
       confirmed.textContent =
@@ -2883,6 +2891,8 @@ function reconcileAccountIdentity(next, previous) {
   if (!next.actor) {
     if (hasAccountRoute()) history.replaceState(null, "", location.pathname + location.search);
     if (["account", "apply", "pending", "restoring"].includes(entryMode)) showEntry("landing");
+    else if (entryMode === "staging" && stagingTab === "players")
+      void loadStagingPlayers(stagingSearch);
     else render();
     return;
   }
@@ -2890,6 +2900,8 @@ function reconcileAccountIdentity(next, previous) {
   // Invalidate and remove old UI now; obtain server-derived roles on the next task.
   if (entryMode === "updatepassword" || entryMode === "demo") return;
   if (entryMode !== "staging" && (entryMode !== "browse" || previous.actor)) showEntry("restoring");
+  else if (entryMode === "staging" && stagingTab === "players")
+    void loadStagingPlayers(stagingSearch);
   else render();
   const seq = accountLoadSeq;
   setTimeout(() => {
@@ -3003,6 +3015,13 @@ async function refreshRealAccount({ autoRestore = false, scope = null } = {}) {
     clearAccountFavorites();
   } else if (!directorAwaitingAccess()) await loadAccountFavorites(client, result.user.id);
   if (seq !== accountLoadSeq) return;
+  // Public routes are an independent anonymous workspace, even for a pending
+  // director. Only explicit account navigation enters the approval gate.
+  if (autoRestore && entryMode === "staging" && parsePublicEventRoute(location.hash)) {
+    const accountButton = $("#view [data-action='entryaccount']");
+    if (accountButton) accountButton.textContent = "My Account";
+    return;
+  }
   if (directorAwaitingAccess()) showEntry("pending");
   else if (!autoRestore || ["landing", "restoring"].includes(entryMode)) {
     if (entryDirectorIntent && nextRoles.length && !isPlatformAdmin())
@@ -4806,17 +4825,46 @@ function restoreStatsReturn() {
 function returnFromSettings() {
   const y = settingsOrigin?.scroll || 0;
   settingsOrigin = null;
-  if (entryMode === "staging" && stagingTab === "events") void publicEvents.refresh();
-  else render();
+  // The public workspace may already be active on this same hash. Render
+  // explicitly before revalidation rather than relying on open() to notify.
+  const route = parsePublicEventRoute(location.hash);
+  if (route) {
+    const same =
+      entryMode === "staging" &&
+      (route.kind === "players"
+        ? stagingTab === "players"
+        : stagingTab === "events" &&
+          publicEventRoute(publicEvents.state().route) === location.hash);
+    handlePublicHash();
+    render();
+    if (same) {
+      if (route.kind === "players") void loadStagingPlayers(stagingSearch);
+      else void publicEvents.refresh();
+    }
+  } else render();
   requestAnimationFrame(() => window.scrollTo({ top: y, behavior: "instant" }));
 }
 window.addEventListener("hashchange", () => {
+  if (settingsOrigin && history.state?.uclSettings) return;
   if (handlePublicHash()) window.scrollTo(0, 0);
   else if (entryMode === "staging" && !hasAccountRoute()) showEntry("landing");
 });
 window.addEventListener("popstate", () => {
+  // Settings shares the originating hash. History state, not the hash alone,
+  // determines whether Back closes it or Forward restores it.
+  if (history.state?.uclSettings && parsePublicEventRoute(location.hash)) {
+    settingsOrigin = { scroll: history.state.scroll || 0 };
+    handlePublicHash();
+    render();
+    window.scrollTo(0, 0);
+    return;
+  }
+  if (settingsOrigin) {
+    returnFromSettings();
+    return;
+  }
   if (handlePublicHash()) return;
-  if (settingsOrigin) returnFromSettings();
+  if (realAccount && hasAccountRoute() && directorAwaitingAccess()) showEntry("pending");
   else if (realAccount && hasAccountRoute() && !directorAwaitingAccess()) {
     entryMode = "account";
     resetDirectorFilters();
@@ -6125,7 +6173,7 @@ document.addEventListener("click", (e) => {
   if (action === "settings") {
     if (!settingsOrigin) {
       settingsOrigin = { scroll: window.scrollY };
-      history.pushState({ uclSettings: true }, "", location.href);
+      history.pushState({ uclSettings: true, scroll: settingsOrigin.scroll }, "", location.href);
       render();
       window.scrollTo({ top: 0, behavior: "instant" });
     }
@@ -7225,24 +7273,20 @@ try {
 }
 const publicEventActive = () =>
   entryMode === "staging" && stagingTab === "events" && !settingsOrigin;
-window.addEventListener("online", () => {
-  if (publicEventActive()) void publicEvents.refresh();
-});
+function revalidatePublicEvents(immediate = false) {
+  if (publicEventActive())
+    void publicEvents.revalidate({
+      visible: document.visibilityState === "visible",
+      online: navigator.onLine,
+      immediate,
+    });
+}
+window.addEventListener("online", () => revalidatePublicEvents(true));
 window.addEventListener("offline", () => {
   if (publicEventActive()) publicEvents.disconnected();
 });
-document.addEventListener("visibilitychange", () => {
-  if (publicEventActive() && document.visibilityState === "visible") void publicEvents.refresh();
-});
-setInterval(() => {
-  if (
-    publicEventActive() &&
-    document.visibilityState === "visible" &&
-    navigator.onLine &&
-    publicEvents.state().route.kind !== "directory"
-  )
-    void publicEvents.refresh({ background: true });
-}, 15000);
+document.addEventListener("visibilitychange", () => revalidatePublicEvents(true));
+setInterval(revalidatePublicEvents, 5000);
 // Restore a real session only on the welcome page; spectators can browse even if
 // the auth CDN is unreachable. Never treat local demo identities as secure sessions.
 getUclAuth()

@@ -143,6 +143,7 @@ function filtersFrom(values) {
 export function createPublicEventWorkspace({
   client = anonymousSpectatorClient(),
   onChange = () => {},
+  now = Date.now,
 } = {}) {
   let route = { kind: "directory" },
     offset = 0,
@@ -154,7 +155,9 @@ export function createPublicEventWorkspace({
     filters = defaultFilters(),
     format = "",
     matchFilter = "",
-    filterError = "";
+    filterError = "",
+    pending = 0,
+    lastRead = -Infinity;
   function view() {
     return {
       route,
@@ -168,12 +171,14 @@ export function createPublicEventWorkspace({
       filterError,
     };
   }
-  function notify(unchanged = false) {
-    onChange(view(), { unchanged });
+  function notify(unchanged = false, background = false) {
+    onChange(view(), { unchanged, background });
   }
   async function load({ background = false } = {}) {
     if (!active) return;
-    if (background && ["loading", "refreshing"].includes(phase)) return;
+    if (background && pending) return;
+    ++pending;
+    lastRead = now();
     const request = ++generation,
       target = route,
       page = offset;
@@ -186,7 +191,7 @@ export function createPublicEventWorkspace({
     error = "";
     // Background refresh does not destroy focus on a still usable page. A
     // failed authorization, network failure or route change always clears it.
-    if (phase === "loading") notify();
+    if (phase === "loading") notify(false, background);
     try {
       let result;
       switch (target.kind) {
@@ -237,7 +242,8 @@ export function createPublicEventWorkspace({
           ? "This competition is unavailable or no longer published."
           : "Unable to confirm current public results. Check your connection and retry.";
     } finally {
-      if (active && request === generation) notify(unchanged);
+      --pending;
+      if (active && request === generation) notify(unchanged, background);
     }
   }
   return {
@@ -263,13 +269,19 @@ export function createPublicEventWorkspace({
       error = "";
     },
     refresh: load,
+    revalidate({ visible, online, immediate = false }) {
+      if (!active || !visible || !online || pending) return;
+      const interval = route.kind === "directory" ? 30000 : 15000;
+      if (immediate || now() - lastRead >= interval) return load({ background: true });
+    },
     disconnected() {
       if (active) {
         ++generation;
+        lastRead = -Infinity;
         data = null;
         phase = "error";
         error = "Connection lost. Current public results cannot be confirmed.";
-        notify();
+        notify(false, true);
       }
     },
     setFilters(values) {
@@ -298,7 +310,7 @@ export function createPublicEventWorkspace({
       notify();
     },
     page(value) {
-      if (!data || phase !== "ready") return;
+      if (!data || !["ready", "refreshing"].includes(phase)) return;
       const size = route.kind === "tournament" ? 64 : 25;
       const target = value === "next" ? data.next_offset : Math.max(0, offset - size);
       if (Number.isInteger(target) && target >= 0 && target <= 10000 && target !== offset) {
@@ -359,10 +371,6 @@ function eventMeta(e) {
 }
 function directoryView(s) {
   const f = s.filters;
-  const filtered = (s.data?.items || []).filter((e) => {
-    const day = venueDay(e.starts_at, e.time_zone);
-    return (!f.from || (day && day >= f.from)) && (!f.through || (day && day <= f.through));
-  });
   return (
     '<section class="spectator-directory"><form data-spectator-filters class="spectator-filters"><label class="spectator-query">Search Events<input name="search" type="search" maxlength="80" placeholder="Event, city or venue" value="' +
     esc(f.search) +
@@ -384,8 +392,19 @@ function directoryView(s) {
     esc(f.through) +
     '"></label><div class="spectator-filter-actions"><button class="entry-button primary" type="submit">Search</button><button type="button" class="entry-button secondary" data-spectator-clear>Reset</button></div></form>' +
     (s.filterError ? '<p role="alert">' + esc(s.filterError) + "</p>" : "") +
-    (s.data
-      ? '<div class="spectator-section-heading"><h2>Published Events</h2><span>' +
+    "<div data-spectator-directory-results>" +
+    directoryResults(s) +
+    "</div></section>"
+  );
+}
+function directoryResults(s) {
+  const f = s.filters;
+  const filtered = (s.data?.items || []).filter((e) => {
+    const day = venueDay(e.starts_at, e.time_zone);
+    return (!f.from || (day && day >= f.from)) && (!f.through || (day && day <= f.through));
+  });
+  return s.data
+    ? '<div class="spectator-section-heading"><h2 tabindex="-1">Published Events</h2><span>' +
         filtered.length +
         ' on this page</span></div><div class="spectator-card-grid">' +
         filtered
@@ -412,10 +431,9 @@ function directoryView(s) {
             )
           : "") +
         pageControls(s, 25)
-      : "") +
-    "</section>"
-  );
+    : "";
 }
+
 function childCards(s) {
   const e = s.data.event,
     items = s.data.items.filter((t) => !s.format || t.format === s.format);
@@ -622,6 +640,47 @@ function standingsView(s) {
         ))
   );
 }
+function confirmedText(s) {
+  return s.phase === "loading"
+    ? "Loading public competition…"
+    : s.phase === "refreshing"
+      ? "Checking for updates…"
+      : s.data
+        ? "Last Confirmed " + new Date(s.data.observed_at).toLocaleTimeString()
+        : "";
+}
+function refreshError(s) {
+  return s.phase === "error" || s.phase === "unavailable"
+    ? '<div class="spectator-empty" role="alert">' + esc(s.error) + "</div>"
+    : "";
+}
+// Keep the filter form (including unsubmitted values and caret) mounted.
+export function updatePublicDirectory(root, s, workspace, { unchanged = false } = {}) {
+  const results = root.querySelector("[data-spectator-directory-results]");
+  const confirmed = root.querySelector("[data-spectator-confirmed]");
+  const feedback = root.querySelector("[data-spectator-error]");
+  if (!results || !confirmed || !feedback) return false;
+  confirmed.textContent = confirmedText(s);
+  if (s.phase !== "loading") root.querySelector("[data-spectator-refresh]").disabled = false;
+  feedback.innerHTML = refreshError(s);
+  if (unchanged) return true;
+  const focused = root.ownerDocument.activeElement;
+  const inside = results.contains(focused);
+  const href = inside && focused.getAttribute("href");
+  const pager = inside && focused.dataset.spectatorPage;
+  results.innerHTML = directoryResults(s);
+  bindPager(results, workspace);
+  if (inside) {
+    const replacement = Array.from(results.querySelectorAll("a[href],button:not([disabled])")).find(
+      (el) =>
+        href ? el.getAttribute("href") === href : pager && el.dataset.spectatorPage === pager
+    );
+    (replacement || results.querySelector("h2") || root.querySelector("[name=search]"))?.focus({
+      preventScroll: true,
+    });
+  }
+  return true;
+}
 export function renderPublicEventWorkspace(s) {
   const body =
     s.route.kind === "directory"
@@ -639,21 +698,14 @@ export function renderPublicEventWorkspace(s) {
           "</div>";
   return (
     '<div class="spectator-public-workspace"><div class="spectator-refresh"><span role="status" data-spectator-confirmed>' +
-    (s.phase === "loading"
-      ? "Loading public competition…"
-      : s.phase === "refreshing"
-        ? "Checking for updates…"
-        : s.data
-          ? "Last Confirmed " + esc(new Date(s.data.observed_at).toLocaleTimeString())
-          : "") +
+    esc(confirmedText(s)) +
     '</span><button type="button" class="entry-button secondary" data-spectator-refresh ' +
     (s.phase === "loading" ? "disabled" : "") +
     ">Refresh</button></div>" +
     body +
-    (s.phase === "error" || s.phase === "unavailable"
-      ? '<div class="spectator-empty" role="alert">' + esc(s.error) + "</div>"
-      : "") +
-    "</div>"
+    "<div data-spectator-error>" +
+    refreshError(s) +
+    "</div></div>"
   );
 }
 export function bindPublicEventWorkspace(root, workspace) {
@@ -663,7 +715,10 @@ export function bindPublicEventWorkspace(root, workspace) {
   });
   root
     .querySelector("[data-spectator-refresh]")
-    ?.addEventListener("click", () => void workspace.refresh());
+    ?.addEventListener(
+      "click",
+      () => void workspace.refresh({ background: workspace.state().route.kind === "directory" })
+    );
   root
     .querySelector("[data-spectator-clear]")
     ?.addEventListener("click", () => workspace.clearFilters());
@@ -673,6 +728,9 @@ export function bindPublicEventWorkspace(root, workspace) {
   root
     .querySelector("[data-spectator-match-filter]")
     ?.addEventListener("change", (e) => workspace.setMatchFilter(e.target.value));
+  bindPager(root, workspace);
+}
+function bindPager(root, workspace) {
   root
     .querySelectorAll("[data-spectator-page]")
     .forEach((b) => b.addEventListener("click", () => workspace.page(b.dataset.spectatorPage)));

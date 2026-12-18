@@ -190,3 +190,63 @@ test("locked standings use server rank and other-scope envelopes fail closed", a
   assert.equal(workspace.state().data, null);
   assert.equal(workspace.state().phase, "error");
 });
+
+test("directory revalidation is bounded, visible, online and single-flight on the committed page", async () => {
+  let now = 0,
+    hold = false,
+    release;
+  const calls = [],
+    changes = [];
+  const workspace = createPublicEventWorkspace({
+    now: () => now,
+    onChange: (state, meta) => changes.push({ state, meta }),
+    client: {
+      rpc: async (name, args) => {
+        calls.push({ name, args });
+        if (hold)
+          await new Promise((resolve) => {
+            release = resolve;
+          });
+        return wrap({
+          items: hold ? [] : [header],
+          next_offset: args.p_offset === 0 ? 25 : null,
+          version: (hold ? "b" : "a").repeat(64),
+        });
+      },
+    },
+  });
+  workspace.open({ kind: "directory" });
+  await flush();
+  workspace.setFilters({ search: "Event", state: "NC", status: "scheduled" });
+  await flush();
+  workspace.page("next");
+  await flush();
+  const visible = { visible: true, online: true };
+  now = 29999;
+  await workspace.revalidate(visible);
+  assert.equal(calls.length, 3);
+  now = 30000;
+  await workspace.revalidate({ ...visible, visible: false });
+  await workspace.revalidate({ ...visible, online: false, immediate: true });
+  assert.equal(calls.length, 3);
+  hold = true;
+  const inFlight = workspace.revalidate(visible);
+  now += 60000;
+  await workspace.revalidate(visible);
+  await workspace.revalidate({ ...visible, immediate: true });
+  assert.equal(calls.length, 4);
+  assert.deepEqual(calls.at(-1).args, {
+    p_search: "Event",
+    p_state: "NC",
+    p_status: "scheduled",
+    p_offset: 25,
+  });
+  release();
+  await inFlight;
+  assert.equal(workspace.state().offset, 25);
+  assert.deepEqual(workspace.state().data.items, []);
+  assert.deepEqual(changes.at(-1).meta, { unchanged: false, background: true });
+  workspace.close();
+  await workspace.revalidate({ ...visible, immediate: true });
+  assert.equal(calls.length, 4);
+});
