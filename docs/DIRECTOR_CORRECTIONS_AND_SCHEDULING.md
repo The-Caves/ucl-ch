@@ -53,7 +53,7 @@ No automatic rewrite of already-started downstream games is allowed. This requir
 2. Add configurable match scoring modes and tournament rules (21 cancellation, points win-by-two option if chosen, round/time limits, best-of series, no-show/bye/forfeit behavior).
 3. Time/rest-aware scheduling across simultaneous brackets: minimum rest, manual holds, board constraints, fairness across divisions, scorekeeper restrictions, event priority and director overrides with warnings.
 4. Improve large-field bracket performance, lazy rendering and bracket viewport navigation; verify 64/128 with real scoring and board scheduling load.
-5. Explicit player/partner substitution rules, roster corrections after match start, sanctioned doubles lineup changes and rating recomputation policy.
+5. Pre-start registration correction rules, mandatory post-start roster lock, and audited recorded-round and throwing-end correction policy.
 
 ### P2 — director operations and reporting
 1. Director issue inbox for score disputes, approval flow for corrections, audit downloads and annotated match history.
@@ -73,3 +73,9 @@ No automatic rewrite of already-started downstream games is allowed. This requir
 - A real cross-device pilot must pass the separate requirements in [Live Scoring Architecture](LIVE_SCORING_ARCHITECTURE.md).
 
 These are implementation milestones and acceptance criteria, not claims of a production live tournament service.
+
+### Registration and statistical corrections (staging)
+
+Before play, an authorized local director may correct the wrong registered player in a paused, entirely unplayed generated singles, fixed doubles or blind-draw bracket. No second approval is needed for a local event; the before/after identity, reason, actor and affected bracket slots are audited. Higher-tier independent review remains unchanged. After the first assignment to a board, a scored round, or a forfeit, the roster is locked across the entire tournament. A director cannot replace a player or transfer their bags to a different entrant, even in a paused or completed tournament.
+
+For incorrectly recorded rounds or throwing ends, use Board Control to correct bag counts or the existing registered partners' throwing-end labels. Corrections retain the raw ledger; finalized stat projections reflect the corrected actual throws. Locked qualification rounds, completed parent events and invalid retrospective match histories remain blocked. The visible correction list currently covers the most recent 12 rounds of each displayed match.

@@ -1,4 +1,9 @@
-import { renderBoardFloor, renderRounders, renderTournamentControl } from "./live-competition.js";
+import {
+  renderBoardFloor,
+  renderRounders,
+  renderTournamentControl,
+  renderRepairWorkspace,
+} from "./live-competition.js";
 import { bracketLayout } from "./bracket-layout.js";
 // Private, server-authorized staging setup. Never read or mutate the demo simulator.
 const html = (value) =>
@@ -156,7 +161,7 @@ export function parseCompetitionRoute(hash) {
   if (tournamentId === "new" && !sub) return { view: "new_tournament", eventId };
   if (!uuid.test(tournamentId || "")) return null;
   if (!sub) return { view: "tournament", eventId, tournamentId };
-  if (["bracket", "rounders"].includes(sub) && !participantId)
+  if (["bracket", "rounders", "repairs"].includes(sub) && !participantId)
     return { view: sub, eventId, tournamentId };
   if (["edit", "cancel"].includes(sub) && !participantId)
     return { view: sub + "_tournament", eventId, tournamentId };
@@ -398,6 +403,12 @@ export function competitionPage(route, operations, workspace, states, roles, fil
   if (view === "bracket") return competitionBracketPage(tp, operations.bracket);
   if (view === "boards") return renderBoardFloor(eventId, operations.floor, operations.invite);
   if (view === "rounders") return renderRounders(eventId, tournamentId, operations.rounders);
+  if (view === "repairs")
+    return renderRepairWorkspace(eventId, tournamentId, operations.repairs, {
+      candidates: operations.candidates,
+      candidateError: operations.candidateError,
+      search: filters.search,
+    });
   if (!e) return empty("This event is unavailable.");
   if (view === "event") return competitionDetailView(detail, roles, filters.offset);
   const editable = ["draft", "scheduled"].includes(e.status);
@@ -495,6 +506,9 @@ export function competitionPage(route, operations, workspace, states, roles, fil
               renderTournamentControl(e.id, t) +
               routeLink("Board Control", path + "/boards")
           )
+        : "") +
+      (detail.bracket_generated && ["ready", "live", "completed"].includes(t.status)
+        ? panel("Disputed Results", routeLink("Repair Review", tp + "/repairs"))
         : "") +
       panel("Participants", routeLink("View Participants", tp + "/participants", "primary")) +
       (["singles_swap", "doubles_swap"].includes(t.format)
@@ -610,7 +624,7 @@ function seedPreparationPanel(event, tournament, plan, generated) {
     (plan?.locked
       ? '<p class="competition-hint">Seeds are locked. ' +
         (generated
-          ? "The bracket has been generated."
+          ? "The bracket has been generated. The list below is the original locked seeding; approved player replacements appear in Repair Review and the current bracket."
           : "Generate the bracket from these locked seeds.") +
         "</p>"
       : '<p class="competition-hint">Check in or withdraw every active competitor, then prepare and review a seed preview. No matches are created until bracket generation.</p>') +

@@ -5,6 +5,7 @@ import {
   renderRounders,
   renderRoundForm,
   renderSpectator,
+  renderRepairWorkspace,
 } from "../src/live-competition.js";
 import { parseCompetitionRoute } from "../src/competition-management.js";
 import { pairTeams } from "../src/tournament-formats.js";
@@ -169,4 +170,134 @@ test("tournament-wide controls, forfeits and candidate CSR history remain explic
   assert.match(html, /&lt;test&gt;/);
   assert.match(html, /\+12\.00/);
   assert.match(html, /-4\.00/);
+});
+
+test("repair workspace distinguishes requester and independent reviewer and escapes audit text", () => {
+  const base = {
+    event_name: "QA",
+    tournament_name: "Tournament",
+    tournament_status: "live",
+    frozen: true,
+    matches: [{ ...match, status: "final" }],
+  };
+  const path = "#director/competition/" + e + "/tournaments/" + t + "/repairs";
+  assert.equal(parseCompetitionRoute(path).view, "repairs");
+  const report = renderRepairWorkspace(e, t, { ...base, cases: [] });
+  assert.match(report, /repair_winner_request/);
+  assert.match(report, /repair_roster_request/);
+  assert.match(report, /&lt;Team A&gt;/);
+  assert.doesNotMatch(
+    renderRepairWorkspace(e, t, { ...base, frozen: false, cases: [] }),
+    /repair_winner_request/
+  );
+  const c = {
+    id: "case",
+    match_number: 1,
+    kind: "winner",
+    status: "pending",
+    reason: "<script>",
+    mine: true,
+    can_review: false,
+    impact: [],
+  };
+  const mine = renderRepairWorkspace(e, t, { ...base, cases: [c] });
+  assert.match(mine, /repair_cancel/);
+  assert.match(mine, /&lt;script&gt;/);
+  assert.doesNotMatch(mine, /repair_apply|repair_winner_request/);
+  const reviewer = renderRepairWorkspace(e, t, {
+    ...base,
+    cases: [{ ...c, mine: false, can_review: true }],
+  });
+  assert.match(reviewer, /repair_apply/);
+  assert.match(reviewer, /repair_reject/);
+  assert.doesNotMatch(reviewer, /repair_cancel/);
+  const roster = renderRepairWorkspace(e, t, {
+    ...base,
+    cases: [{ ...c, kind: "roster", mine: false, can_review: true }],
+  });
+  assert.match(roster, /repair_manual_review/);
+  assert.doesNotMatch(roster, /repair_apply/);
+});
+
+test("reviewed player substitution displays eligible search, seed, and correct independent action", () => {
+  const data = {
+    event_name: "QA",
+    tournament_name: "QA",
+    tournament_status: "ready",
+    frozen: true,
+    tournament_revision: 15,
+    substitution_supported: true,
+    substitution_entries: [
+      {
+        id: "seed-entry",
+        seed: 2,
+        name: "<Original> / Teammate",
+        members: [
+          { id: "out", name: "<Original>", slot: 1 },
+          { id: "stay", name: "Teammate", slot: 2 },
+        ],
+      },
+    ],
+    matches: [],
+    cases: [],
+  };
+  const candidates = [
+    { id: "incoming", display_name: "<Replacement>", username: "qa", state: "NC" },
+  ];
+  const html = renderRepairWorkspace(e, t, data, { candidates, search: "qa" });
+  assert.match(html, /Replace Incorrect Player/);
+  assert.match(html, /data-live-command="substitution_request"/);
+  assert.match(html, /data-version="15"/);
+  assert.match(html, /seed-entry\|out/);
+  assert.match(html, /&lt;Replacement&gt;/);
+  assert.doesNotMatch(html, /<Replacement>/);
+  assert.doesNotMatch(
+    renderRepairWorkspace(e, t, { ...data, frozen: false }, { candidates, search: "qa" }),
+    /substitution_request/
+  );
+  const c = {
+    id: "sub-case",
+    match_number: 1,
+    kind: "roster",
+    status: "pending",
+    reason: "QA error",
+    mine: true,
+    can_review: false,
+    substitution: { outgoing_name: "<Original>", incoming_name: "<Replacement>", seed: 2 },
+    impact: [],
+  };
+  const mine = renderRepairWorkspace(e, t, { ...data, cases: [c] }, { candidates, search: "qa" });
+  assert.match(mine, /Player Replacement/);
+  assert.match(mine, /repair_cancel/);
+  assert.doesNotMatch(mine, /substitution_request|substitution_apply/);
+  const review = renderRepairWorkspace(e, t, {
+    ...data,
+    cases: [{ ...c, mine: false, can_review: true }],
+  });
+  assert.match(review, /substitution_apply/);
+  const local = renderRepairWorkspace(e, t, {
+    ...data,
+    local_direct: true,
+    cases: [{ ...c, can_review: true }],
+  });
+  assert.match(local, /Apply Player Correction/);
+  const locked = renderRepairWorkspace(
+    e,
+    t,
+    {
+      ...data,
+      tournament_status: "live",
+      substitution_locked: true,
+      cases: [{ ...c, can_review: true }],
+    },
+    { candidates }
+  );
+  assert.match(locked, /Roster locked/);
+  assert.doesNotMatch(locked, /substitution_request|substitution_apply/);
+  assert.doesNotMatch(review, /repair_manual_review|repair_cancel/);
+  assert.match(review, /affected matches in review plan/);
+  assert.match(
+    renderRepairWorkspace(e, t, { ...data, substitution_supported: false }),
+    /Locked Rounders qualification/
+  );
 });

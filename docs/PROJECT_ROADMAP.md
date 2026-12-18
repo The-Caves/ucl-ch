@@ -184,12 +184,16 @@ See [Phase 2 — Private competition setup](PHASE_2_COMPETITION.md) for the data
 - [x] Manual seed preview reorder, validation, audit and lock.
 - [x] Database-owned Rounders scheduling, standings (PPR or record), rotating sit-outs, five pairing methods and elimination team formation/seeding.
 - [x] Transactional single/double elimination generation, 2–128 entries, sibling-section loser crossover, seeded byes and conditional reset; internal advancement resolver tested.
-- [x] Trusted round scoring and atomic finalization/advancement, board release, immutable request receipts, audited last-round corrections preserving finalized winners.
+- [x] Trusted round scoring and atomic finalization/advancement, board release, immutable request receipts, audited recorded-round and throwing-end corrections preserving original ledger.
 - [x] Whole-tournament pause/resume, audited ready/live forfeits without fabricated scores, frozen active elimination winner reversal with atomic unplayed-descendant repair.
-- [ ] Commissioner-supervised repair of already-started dependencies, completed winner reversals, finalized forfeits and roster/substitution errors.
+- [x] Direct audited local correction and independent higher-tier review of scored winner reversals with already-started dependencies, including completed tournaments; audited retirement, replay, stale-rating invalidation.
+- [x] Pre-start registration corrections for generated singles, fixed doubles and blind-draw elimination brackets; direct local authorization, original seed/teammate retained, only unplayed bracket slots rebuilt. Roster locked once play begins, including for directors.
+- [ ] Finalized forfeits, completed parent-event reopen, locked Rounders replay, and full historical round navigation; manual matchup issue reporting available. Post-start player substitution is prohibited, not a future feature.
 - [x] Event board assignment, single-use tablet pairing, revoked/expired session enforcement, passive battery heartbeat, shared score snapshots and expiring private spectator access.
-- [ ] Realtime push/fan-out and independent physical device pilot; private staging uses bounded four-second polling.
+- [ ] Realtime push/fan-out; private staging uses bounded four-second polling.
 - [x] Per-match staging player facts and owner-only PPR, games, recorded rounds and win/loss summaries.
 - [x] Private candidate Singles/Doubles rating pipeline, individual direct-end vs team contribution, tournament-completion queue, staging cron worker, owner history and bounded versioned replay.
+- [x] Unofficial 64-player synthetic point-pot, win-floor, direct-end and absolute-PPR/placement research; no deployed formula change.
 - [ ] League-approved official CSR/PPR calibration, publication and official correction policy; candidate ratings do not determine eligibility.
-- [ ] Real Auth/physical-device pilot, director UI polish.
+- [ ] Director UI polish and remaining automated Auth integration checks.
+- [ ] Later owner-led physical-device pilot (director laptop, Android tablet, spectator phone), not a blocker for ongoing development; complete before venue/organization demonstration.

@@ -2468,7 +2468,9 @@ async function loadDirectorOperations(client) {
           ? "rounders"
           : competition?.view === "bracket"
             ? "bracket"
-            : null;
+            : competition?.view === "repairs"
+              ? "repairs"
+              : null;
     const record =
       competition &&
       (competition.tournamentId || ["roster", "participant"].includes(competition.view));
@@ -2487,31 +2489,36 @@ async function loadDirectorOperations(client) {
                   p_event: eventId,
                   p_tournament: competition.tournamentId,
                 })
-              : record
-                ? await connection.rpc("competition_record", {
+              : liveView === "repairs"
+                ? await connection.rpc("competition_repair_workspace", {
                     p_event: eventId,
-                    p_tournament: competition.tournamentId || null,
-                    p_roster: ["roster", "participant"].includes(competition.view),
-                    p_participant: competition.participantId || null,
-                    p_offset: directorFilters.offset,
-                    p_search: directorFilters.search,
+                    p_tournament: competition.tournamentId,
                   })
-                : eventId
-                  ? await connection.rpc("competition_event_detail", {
+                : record
+                  ? await connection.rpc("competition_record", {
                       p_event: eventId,
+                      p_tournament: competition.tournamentId || null,
+                      p_roster: ["roster", "participant"].includes(competition.view),
+                      p_participant: competition.participantId || null,
                       p_offset: directorFilters.offset,
-                    })
-                  : await connection.rpc("director_operations", {
-                      p_section: currentDirectorPage(),
-                      p_status: directorFilters.status,
                       p_search: directorFilters.search,
-                      p_sort: directorFilters.sort,
-                      p_offset: directorFilters.offset,
-                      p_director: directorProfileId(),
-                    });
+                    })
+                  : eventId
+                    ? await connection.rpc("competition_event_detail", {
+                        p_event: eventId,
+                        p_offset: directorFilters.offset,
+                      })
+                    : await connection.rpc("director_operations", {
+                        p_section: currentDirectorPage(),
+                        p_status: directorFilters.status,
+                        p_search: directorFilters.search,
+                        p_sort: directorFilters.sort,
+                        p_offset: directorFilters.offset,
+                        p_director: directorProfileId(),
+                      });
     if (
       response.error ||
-      !(liveView === "floor" || liveView === "rounders"
+      !(liveView === "floor" || liveView === "rounders" || liveView === "repairs"
         ? response.data?.event_name
         : liveView === "bracket"
           ? response.data?.tournament_name
@@ -2524,6 +2531,23 @@ async function loadDirectorOperations(client) {
       candidateError = false;
     if (competition?.view === "add_participant" && directorFilters.search.length >= 2) {
       const lookup = await connection.rpc("competition_registration_candidates", {
+        p_event: eventId,
+        p_tournament: competition.tournamentId,
+        p_search: directorFilters.search,
+      });
+      candidateError = Boolean(lookup.error || !Array.isArray(lookup.data));
+      if (!candidateError) candidates = lookup.data;
+    }
+    if (
+      liveView === "repairs" &&
+      response.data?.substitution_supported &&
+      directorFilters.search.length >= 2 &&
+      response.data.tournament_status === "ready" &&
+      response.data.frozen &&
+      !response.data.substitution_locked &&
+      !response.data.cases?.some((c) => c.status === "pending")
+    ) {
+      const lookup = await connection.rpc("competition_substitution_candidates", {
         p_event: eventId,
         p_tournament: competition.tournamentId,
         p_search: directorFilters.search,
@@ -3246,6 +3270,9 @@ async function submitLiveCommand(event) {
       "freeze_tournament",
       "resume_tournament",
       "forfeit",
+      "repair_apply",
+      "substitution_apply",
+      "correct_throwing_ends",
     ].includes(command) &&
     !window.confirm(
       {
@@ -3258,6 +3285,12 @@ async function submitLiveCommand(event) {
         release: "Release this board? Saved rounds remain on the match.",
         freeze_tournament: "Pause all scoring and new match assignments for this tournament?",
         resume_tournament: "Resume all tournament scoring and assignments?",
+        substitution_apply:
+          "Apply this pre-start registration correction and rebuild the listed unplayed bracket slots? No roster changes are allowed once play starts.",
+        correct_throwing_ends:
+          "Correct the recorded throwing ends for the selected registered partners? Team scores and bag counts will not change.",
+        repair_apply:
+          "Approve this correction and retire all listed dependent matches? Original rounds remain archived; affected games must be replayed.",
         forfeit:
           "Record this forfeit and advance the chosen winner? The original bag ledger remains unchanged.",
       }[command]
@@ -3288,7 +3321,76 @@ async function submitLiveCommand(event) {
         p_event: eventId,
         p_revoke: command === "share_revoke",
       });
-    else if (["freeze_tournament", "resume_tournament", "forfeit"].includes(command))
+    else if (command === "substitution_request") {
+      const [entry, participant] = String(fd.get("original_member") || "").split("|");
+      if (!entry || !participant || !fd.get("replacement_profile"))
+        throw Error("Select both the incorrect player and the replacement.");
+      response = await client.rpc("competition_request_substitution", {
+        p_event: eventId,
+        p_tournament: fd.get("tournament"),
+        p_revision: Number(version),
+        p_entry: entry,
+        p_old_participant: participant,
+        p_replacement_profile: fd.get("replacement_profile"),
+        p_reason: fd.get("reason"),
+      });
+    } else if (command === "correct_throwing_ends") {
+      response = await client.rpc("competition_correct_throwing_ends", {
+        p_event: eventId,
+        p_match: match,
+        p_version: Number(version),
+        p_swap_a: fd.has("swap_a"),
+        p_swap_b: fd.has("swap_b"),
+        p_reason: fd.get("reason"),
+      });
+    } else if (command === "substitution_apply") {
+      response = await client.rpc("competition_apply_substitution", {
+        p_event: eventId,
+        p_tournament: fd.get("tournament"),
+        p_case: fd.get("repair_case"),
+        p_reason: fd.get("reason"),
+      });
+    } else if (command === "repair_winner_request" || command === "repair_roster_request") {
+      let proposal = null;
+      if (command === "repair_winner_request") {
+        proposal = {};
+        for (const side of ["a", "b"]) {
+          const a = Number(fd.get(side + "_in")),
+            b = Number(fd.get(side + "_on"));
+          if (
+            !Number.isInteger(a) ||
+            !Number.isInteger(b) ||
+            a < 0 ||
+            b < 0 ||
+            a + b > 4 ||
+            !fd.get(side + "_thrower")
+          )
+            throw Error("Select actual throwers and valid four-bag counts.");
+          proposal[side + "_in"] = a;
+          proposal[side + "_on"] = b;
+          proposal[side + "_thrower"] = fd.get(side + "_thrower");
+        }
+      }
+      response = await client.rpc("competition_request_repair", {
+        p_event: eventId,
+        p_tournament: fd.get("tournament"),
+        p_match: match,
+        p_version: Number(version),
+        p_kind: proposal ? "winner" : "roster",
+        p_reason: fd.get("reason"),
+        p_proposal: proposal,
+      });
+    } else if (
+      ["repair_apply", "repair_reject", "repair_cancel", "repair_manual_review"].includes(command)
+    ) {
+      response = await client.rpc("competition_review_repair", {
+        p_event: eventId,
+        p_tournament: fd.get("tournament"),
+        p_case: fd.get("repair_case"),
+        p_decision: command.slice(7),
+        p_reason: fd.get("reason"),
+      });
+    } else if (["freeze_tournament", "resume_tournament", "forfeit"].includes(command))
       response = await client.rpc("competition_director_control", {
         p_event: eventId,
         p_tournament: fd.get("tournament"),
@@ -3377,15 +3479,15 @@ async function submitDirectorCorrection(event) {
     route = location.hash,
     button = form.querySelector("button"),
     status = form.querySelector(".registration-message");
-  if (!confirm("Record this audited last-round correction?")) return;
+  if (!confirm("Record this audited round correction?")) return;
   entryBusy = true;
   button.disabled = true;
   try {
     const request = buildRoundRequest(form, crypto.randomUUID()),
       fd = new FormData(form);
-    const { p_request, p_round, ...scores } = request;
+    const { p_request, ...scores } = request;
     const { client } = await getUclAuth();
-    const r = await client.rpc("competition_correct_round", {
+    const r = await client.rpc("competition_correct_recorded_round", {
       ...scores,
       p_event: form.dataset.event,
       p_reason: String(fd.get("reason") || ""),
