@@ -336,6 +336,8 @@ test("complete history is paginated, supports earlier-round winner previews, and
 test("event closure and reopening do not present registration edits", () => {
   const event = { id: e, status: "live", revision: 4 };
   assert.equal(renderEventLifecycle(event, [{ status: "live" }]), "");
+  assert.equal(renderEventLifecycle(event, [{ status: "completed" }], false), "");
+  assert.match(renderEventLifecycle(event, [], true), /data-live-command="event_close"/);
   assert.match(
     renderEventLifecycle(event, [{ status: "completed" }]),
     /data-live-command="event_close"/

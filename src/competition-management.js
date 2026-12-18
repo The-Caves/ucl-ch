@@ -473,7 +473,9 @@ export function competitionDashboard(operations, filters, canCreate) {
 export function competitionDetailView(detail, roles, offset = 0) {
   const e = detail.event,
     path = base + "/" + e.id,
-    editable = ["draft", "scheduled"].includes(e.status);
+    editable = ["draft", "scheduled"].includes(e.status),
+    operationalStatus = e.operational_status || e.status,
+    canEditEventDetails = editable && operationalStatus !== "live";
   const tournaments = detail.tournaments || [];
   const audit = (detail.audit || [])
     .map(
@@ -481,13 +483,13 @@ export function competitionDetailView(detail, roles, offset = 0) {
         `<article class="admin-record"><div><strong>${html(title(a.action.replace(/^competition_/, "")))}</strong><small>${html(a.actor || "Unknown Actor")} · ${html(new Date(a.occurred_at).toLocaleString())}</small>${a.reason ? `<small>${html(a.reason)}</small>` : ""}</div></article>`
     )
     .join("");
-  return `${back("All Events", base)}${hero(e.name, [e.venue, e.city, e.state].filter(Boolean).join(" · "), editable ? routeLink("+ Create Tournament", path + "/tournaments/new", "primary") + routeLink("Edit Event", path + "/edit") : "", e.status)}
+  return `${back("All Events", base)}${hero(e.name, [e.venue, e.city, e.state].filter(Boolean).join(" · "), (editable ? routeLink("+ Create Tournament", path + "/tournaments/new", "primary") : "") + (canEditEventDetails ? routeLink("Edit Event", path + "/edit") : ""), operationalStatus)}
   ${stats([
     ["Tournaments", detail.tournament_count, "red"],
     ["Participants", detail.participant_count, "blue"],
     ["Boards", detail.board_count],
   ])}
-  ${panel("Event Controls", `<div class="competition-actions">${routeLink("View Participants", path + "/participants")}${["scheduled", "live"].includes(e.status) ? routeLink("Board Control", path + "/boards", "primary") : ""}${editable && e.status === "draft" ? routeLink("Schedule Event", path + "/schedule", "primary") : ""}${editable ? routeLink("Cancel Event", path + "/cancel", "danger") : ""}</div>` + renderEventLifecycle(e, tournaments))}
+  ${panel("Event Controls", `<div class="competition-actions">${routeLink("View Participants", path + "/participants")}${["scheduled", "live"].includes(e.status) ? routeLink("Board Control", path + "/boards", "primary") : ""}${editable && e.status === "draft" ? routeLink("Schedule Event", path + "/schedule", "primary") : ""}${canEditEventDetails ? routeLink("Cancel Event", path + "/cancel", "danger") : ""}</div>` + renderEventLifecycle(e, tournaments, detail.can_close))}
   ${panel(
     "Tournaments",
     `<div class="comp-card-grid">${

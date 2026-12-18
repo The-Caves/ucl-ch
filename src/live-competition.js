@@ -83,15 +83,14 @@ function historyLink(eventId, tournamentId, match) {
       )
     : "";
 }
-export function renderEventLifecycle(e, tournaments = []) {
+export function renderEventLifecycle(e, tournaments = [], serverCanClose = null) {
   const completed = e.status === "completed";
-  if (
-    !completed &&
-    (!["scheduled", "live"].includes(e.status) ||
-      !tournaments.some((t) => t.status === "completed") ||
-      tournaments.some((t) => !["completed", "cancelled"].includes(t.status)))
-  )
-    return "";
+  const canClose =
+    serverCanClose ??
+    (["scheduled", "live"].includes(e.status) &&
+      tournaments.some((t) => t.status === "completed") &&
+      tournaments.every((t) => ["completed", "cancelled"].includes(t.status)));
+  if (!completed && !canClose) return "";
   return action(
     completed ? "event_reopen" : "event_close",
     e.id,
