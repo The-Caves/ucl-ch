@@ -83,6 +83,8 @@ Three approved migrations were applied immediately following their respective me
 
 **Next active milestone: 4.4 — Player self-registration, fixed-doubles partner selection, and notifications.** Build on the stabilized schema and director workflows. Use actual Auth identity and narrow RPCs; never accept client-supplied director privilege or bypass registration windows, rating eligibility, capacity or tenant boundaries. One player registers the team without extra approval from the partner; notify the partner. Keep official rating policy, payment processing, public operational data and unrelated projects untouched. New functionality must remain in review branches until independently validated.
 
+4.4A implementation is in a separate review branch: [Player Self-Registration](PLAYER_SELF_REGISTRATION.md). Explicit per-tournament director opt-in, shared registration cores, own registration status and recipient-only partner notices; no extra partner approval. P2 independent review correction: required event+tournament configuration token, validated under the parent-first transaction locks; ordinary roster writes do not invalidate confirmations. Re-review required before merge. 4.4B responsive player/director controls and hosted validation remain uncompleted. No 4.4 migration is installed on staging.
+
 ## 5 — Public spectator platform
 - [ ] Nationwide live event directory with search/filters, public event hubs and event-wide scoreboards.
 - [ ] Live player search/tracking, board/opponent lookup, public match/bracket/standings and live PPR.
