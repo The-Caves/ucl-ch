@@ -339,3 +339,23 @@ begin
   ) into result;
   return result;
 end $$;
+
+-- Review jurisdiction authorizes the application, not necessarily the applicant profile city.
+-- Preserve the existing review/audit scope; independently mask the profile location.
+create or replace function app_private.get_director_application_detail(p_application_id uuid)
+returns jsonb language sql stable security definer set search_path=''
+as $$
+  select jsonb_build_object(
+    'id',a.id,'applicant_name',coalesce(nullif(concat_ws(' ',p.first_name,p.last_name),''),p.display_name),
+    'applicant_city',case when app_private.can_read_player_city(p.id,p.state) then p.city end,'applicant_state',p.state,'requested_role',a.requested_role,
+    'state_code',a.state_code,'statement',a.statement,'status',a.status,
+    'business_name',a.business_name,'venue_address',a.venue_address,'venue_city',a.venue_city,
+    'venue_postal_code',a.venue_postal_code,'created_at',a.created_at,
+    'audit',coalesce((select jsonb_agg(jsonb_build_object('decision',r.decision,'note',r.note,
+      'recorded_at',r.recorded_at,'reviewer_name',reviewer.display_name) order by r.recorded_at,r.id)
+      from app_private.director_review_audit r left join public.profiles reviewer on reviewer.id=r.reviewed_by
+      where r.application_id=a.id),'[]'::jsonb))
+  from public.director_applications a join public.profiles p on p.id=a.applicant_user_id
+  where a.id=p_application_id and a.applicant_user_id<>(select auth.uid())
+    and app_private.can_review_director_request(a.requested_role,a.state_code)
+$$;
