@@ -5218,3 +5218,263 @@ body.entry-player.entry-browser .top #nav {
     justify-content: center;
   }
 }
+
+/* Authenticated registration: use the league's semantic colors and matching
+   panel surfaces, with the same structured layout on desktop and phone. */
+.player-reg-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+  padding: 5px;
+  background: var(--ucl-dark-surface-e8eff7, #e8eff7);
+  border: 1px solid var(--ucl-dark-edge-c6d8e9, #c6d8e9);
+  border-radius: 12px;
+}
+.player-reg-tabs button {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ucl-dark-ink-173a5d, var(--ucl-ink));
+  border-radius: 8px;
+  font: inherit;
+  font-size: clamp(12px, 1.6vw, 15px);
+  font-weight: 750;
+  padding: 9px 6px;
+  min-height: 44px;
+  cursor: pointer;
+  line-height: 1.2;
+}
+.player-reg-tabs button.active {
+  background: var(--ucl-brand-panel);
+  color: var(--ucl-brand-contrast);
+}
+.player-reg-tabs button:focus-visible,
+.player-reg-panel button:focus-visible,
+.player-reg-panel input:focus-visible {
+  outline: 3px solid var(--ucl-chart-secondary);
+  outline-offset: 2px;
+}
+.player-reg-card-grid,
+.player-reg-history,
+.player-reg-notices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.player-reg-card {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: clamp(14px, 2vw, 20px);
+  border: 1px solid var(--ucl-dark-edge-c6d8e9, #c6d8e9);
+  border-radius: 12px;
+  background: var(--ucl-dark-surface-f5f7fa, #f5f7fa);
+  overflow-wrap: anywhere;
+}
+.player-reg-card h3,
+.player-reg-review-heading h3 {
+  color: var(--ucl-dark-ink-173a5d, var(--ucl-ink));
+  margin: 0;
+  font-size: clamp(18px, 2.2vw, 22px);
+  text-align: var(--ucl-section-heading-align);
+  line-height: 1.23;
+}
+.player-reg-card p,
+.player-reg-review p,
+.director-player-registration p {
+  margin: 0;
+  line-height: 1.5;
+}
+.player-reg-card-top,
+.director-reg-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.player-reg-card-top > span:not(.player-reg-status) {
+  font-size: 13px;
+}
+.player-reg-format {
+  color: var(--ucl-dark-ink-173a5d, var(--ucl-brand-panel));
+  font-size: 13px;
+  font-weight: 750;
+}
+.player-reg-status {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: var(--ucl-dark-surface-e8eff7, #e8eff7);
+  color: var(--ucl-dark-ink-173a5d, var(--ucl-brand-panel));
+  border: 1px solid var(--ucl-dark-edge-c6d8e9, #c6d8e9);
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.25;
+}
+.player-reg-status.open,
+.player-reg-status.registered {
+  color: var(--ucl-result-win);
+  border-color: var(--ucl-result-win);
+}
+.player-reg-status.full {
+  color: var(--ucl-result-loss);
+  border-color: var(--ucl-result-loss);
+}
+.player-reg-event,
+.player-reg-date {
+  font-weight: 650;
+}
+.player-reg-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+.player-reg-facts > div {
+  min-width: 0;
+  border-radius: 8px;
+  padding: 10px;
+  background: var(--ucl-dark-surface-e8eff7, #e8eff7);
+  overflow-wrap: anywhere;
+}
+.player-reg-facts dt {
+  font-size: 12px;
+  font-weight: 650;
+}
+.player-reg-facts dd {
+  margin: 4px 0 0;
+  font-size: 15px;
+  font-weight: 800;
+}
+.player-reg-capacity {
+  display: grid;
+  gap: 7px;
+  margin-top: auto;
+}
+.player-reg-capacity > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+.player-reg-capacity progress {
+  width: 100%;
+  height: 8px;
+  accent-color: var(--ucl-chart-secondary);
+}
+.player-reg-card .public-link {
+  margin-top: auto;
+  width: 100%;
+  min-height: 44px;
+}
+.player-reg-search .public-link,
+.player-reg-panel .public-link,
+.player-reg-back .public-link {
+  min-height: 44px;
+}
+.player-reg-review {
+  display: grid;
+  gap: 16px;
+}
+.player-reg-review-heading {
+  text-align: center;
+  display: grid;
+  gap: 7px;
+}
+.player-reg-review-heading .player-reg-format {
+  color: var(--ucl-chart-secondary);
+}
+.player-reg-review .player-reg-facts {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.player-reg-note,
+.player-reg-message {
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: var(--ucl-dark-surface-e8eff7, #e8eff7);
+  border-left: 3px solid var(--ucl-chart-secondary);
+  line-height: 1.5;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.player-reg-message.error {
+  border-color: var(--ucl-result-loss);
+  color: var(--ucl-result-loss);
+  font-weight: 650;
+}
+.player-reg-selected {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--ucl-dark-edge-c6d8e9, #c6d8e9);
+  border-radius: 8px;
+  background: var(--ucl-dark-surface-f5f7fa, #f5f7fa);
+  overflow-wrap: anywhere;
+}
+.player-reg-selected > div {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+.player-reg-partners {
+  display: grid;
+  gap: 8px;
+}
+.player-reg-selected .public-link {
+  max-width: 55%;
+  white-space: normal;
+}
+.player-reg-page,
+.player-reg-refresh {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.player-reg-card.unread {
+  border-left: 4px solid var(--ucl-chart-secondary);
+}
+.director-player-registration {
+  display: grid;
+  gap: 14px;
+}
+.director-player-registration .competition-actions {
+  margin: 0;
+}
+@media (max-width: 650px) {
+  .player-reg-card-grid,
+  .player-reg-history,
+  .player-reg-notices {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .player-reg-review .player-reg-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .player-reg-search {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .player-reg-search > *,
+  .player-reg-back .public-link {
+    width: 100%;
+  }
+  .player-reg-selected {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .player-reg-selected .public-link {
+    max-width: 100%;
+    width: 100%;
+  }
+}
+@media (max-width: 350px) {
+  .player-reg-review .player-reg-facts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

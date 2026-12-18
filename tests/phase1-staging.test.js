@@ -153,6 +153,12 @@ test("player workspace has distinct views, personal identity, and no simulated r
     const html = accountView({
       ...data,
       playerPage: page,
+      registrationWorkspace: {
+        tab: "mine",
+        items: data.playerCompetition,
+        offset: 0,
+        loading: false,
+      },
       playerDirectory: {
         players: [{ display_name: "Real QA Player", city: "Raleigh", state: "NC" }],
       },

@@ -36,6 +36,8 @@ import {
   playerHeaderNav,
 } from "./entry-views.js";
 import { getUclAuth } from "./ucl-auth-client.js";
+import { createRegistrationWorkspace } from "./player-registration-workspace.js";
+import { loadMyPlayerRegistrations, setPlayerRegistration } from "./player-registration-service.js";
 import {
   spectatorHome,
   spectatorEvents,
@@ -2417,6 +2419,21 @@ const memberWorkspace = () =>
   !isPlatformAdmin() &&
   !directorMode() &&
   !directorAwaitingAccess();
+const registrationWorkspace = createRegistrationWorkspace({
+  getClient: async () => (await getUclAuth()).client,
+  onChange: () => render(),
+  onRegistered: async (client, actor) => {
+    try {
+      const rows = await loadMyPlayerRegistrations(client);
+      if (realAccount?.user?.id === actor) {
+        playerCompetition = rows;
+        if (memberWorkspace() && playerRoute() === "home") render();
+      }
+    } catch {
+      if (realAccount?.user?.id === actor) playerCompetition = null;
+    }
+  },
+});
 const memberPreview = () => isPublicView() && browserAudience === "member" && Boolean(realAccount);
 const memberNavigation = () => isPublicView() || memberWorkspace();
 
@@ -2750,7 +2767,8 @@ async function resendEntryConfirmation() {
 async function toggleProfileDiscovery() {
   if (!realAccount || entryBusy || directorAwaitingAccess() || isPlatformAdmin()) return;
   const discoverable = !realAccount.profile?.discoverable;
-  if (discoverable && !window.confirm("Show your name, city and state to spectators?")) return;
+  if (discoverable && !window.confirm("Show your name and state in the public player directory?"))
+    return;
   entryBusy = true;
   try {
     const { accounts } = await getUclAuth();
@@ -2855,7 +2873,9 @@ async function refreshRealAccount({ autoRestore = false } = {}) {
   if (!isPlatformAdmin() && !directorAwaitingAccess()) {
     try {
       const [response, stats, rating] = await Promise.all([
-        client.rpc("player_competition_summary"),
+        loadMyPlayerRegistrations(client)
+          .then((data) => ({ data }))
+          .catch(() => ({ error: true })),
         client.rpc("my_staging_competition_stats"),
         client.rpc("my_rating_candidate_history"),
       ]);
@@ -3867,6 +3887,54 @@ document.addEventListener("visibilitychange", () => {
   if (!document.hidden) directorLiveRefresh.request();
 });
 // Roster writes use only the authenticated server transaction; never cache a speculative entry.
+// A director opts in per tournament; the server validates the reviewed manager
+// revision and scope. Never automatically retry a stale setting change.
+async function submitPlayerRegistrationSetting(e) {
+  e.preventDefault();
+  if (entryBusy || entryMode !== "account" || !directorMode() || !realAccount) return;
+  const form = e.currentTarget,
+    actor = realAccount.user.id,
+    route = location.hash;
+  const { event: eventId, tournament: tournamentId, revision, enabled } = form.dataset;
+  const button = form.querySelector('button[type="submit"]'),
+    status = form.querySelector('[role="status"]');
+  const current = () =>
+    realAccount?.user?.id === actor &&
+    location.hash === route &&
+    entryMode === "account" &&
+    directorMode();
+  entryBusy = true;
+  button.disabled = true;
+  status.textContent = "Saving registration access…";
+  let requireRefresh = false;
+  try {
+    const { client } = await getUclAuth();
+    if (!current()) return;
+    await setPlayerRegistration(client, {
+      eventId,
+      tournamentId,
+      revision: Number(revision),
+      enabled: enabled === "true",
+    });
+    if (!current()) return;
+    entryMessage =
+      enabled === "true"
+        ? "Player self-registration enabled. Eligible players can find the tournament during its registration window."
+        : "Player self-registration disabled. Existing registrations remain unchanged.";
+    await loadDirectorOperations(client);
+  } catch (error) {
+    requireRefresh = true;
+    if (current() && form.isConnected)
+      status.textContent =
+        error?.code === "40001"
+          ? "Tournament settings changed. Refresh and review before trying again."
+          : "Unable to confirm the registration setting. Refresh the tournament to verify current access.";
+  } finally {
+    entryBusy = false;
+    if (button.isConnected) button.disabled = requireRefresh;
+  }
+}
+
 async function submitRegistration(e) {
   e.preventDefault();
   if (entryBusy || entryMode !== "account" || !directorMode() || !realAccount) return;
@@ -4646,6 +4714,9 @@ function bindStatCharts() {
   }
 }
 function render() {
+  registrationWorkspace.sync(
+    !settingsOrigin && memberWorkspace() && playerRoute() === "events" ? realAccount.user.id : null
+  );
   updateDirectorLiveSubscription();
   queueMicrotask(showDirectorLiveStatus);
   if (entryMode !== "account" || !(directorMode() || isPlatformAdmin()))
@@ -4749,6 +4820,7 @@ function render() {
             operations: directorOperations,
             directorFilters,
             playerCompetition,
+            registrationWorkspace: registrationWorkspace.state(),
             playerStagingStats,
             playerRatingCandidate,
             playerPage: playerRoute(),
@@ -4809,6 +4881,13 @@ function render() {
                 ? '<section class="entry-workspace" role="status"><h1>Restoring Your Session</h1><p>Please wait…</p></section>'
                 : entryView(entryMode, entryMessage, entryDirectorIntent);
     bindPasswordToggles($("#view"));
+    if (memberWorkspace() && playerRoute() === "events") registrationWorkspace.bind($("#view"));
+    document
+      .querySelectorAll("form[data-player-reg-setting]")
+      .forEach((form) => form.addEventListener("submit", submitPlayerRegistrationSetting));
+    document
+      .querySelectorAll("[data-player-reg-director-refresh]")
+      .forEach((button) => button.addEventListener("click", () => void loadDirectorOperations()));
     const confirm = $("#uclAuthForm [name=confirmPassword]");
     if (confirm) {
       const pw = $("#uclAuthForm [name=password]");

@@ -767,7 +767,7 @@ test("director switches into player view, restores route, and reviews applicatio
     const saved={select:()=>saved,order:()=>saved,eq:()=>saved,limit:async()=>({data:[{kind:"player",target_key:"1"}],error:null})};
     const client={auth:{onAuthStateChange:()=>({}),getSession:async()=>({data:{session:sessionStorage.getItem("qa-signed")?{user:{id:"director"}}:null}})},from:table=>table==="profiles"?profiles:table==="preview_favorites"?saved:query,rpc:async(name,args)=>{
       if(name==="public_player_directory") return {data:[{id:"player-id",display_name:"Real Staging Player",city:"Private QA City",state:"NC"}]};
-      if(name==="player_competition_summary") return {data:[{tournament_name:"Real QA Tournament",event_name:"QA Event",city:"Raleigh",state:"NC",starts_at:"2026-12-17",registration_status:"registered"}]};
+      if(name==="my_player_registrations") return {data:[{tournament_name:"Real QA Tournament",event_name:"QA Event",starts_at:"2026-12-17",format:"singles",tournament_status:"registration",registration_status:"registered"}]};
       if(name==="get_my_director_roles") return {data:[{role:"national"}]};
       if(name==="get_director_workspace") return {data:{directors:[{role:"state",state_code:"NC",display_name:"QA State Director"}],applications:[application]}};
       if(name==="director_operations") {
@@ -821,6 +821,7 @@ test("director switches into player view, restores route, and reviews applicatio
   await menu(page);
   await page.locator('#nav [data-action="entryplayer:events"]').click();
   await expect(page.locator("#view h1")).toHaveText("Tournaments");
+  await page.getByRole("button", { name: "My Tournaments", exact: true }).click();
   await expect(page.getByText("Real QA Tournament", { exact: true })).toBeVisible();
   await page.goBack();
   await expect(page.locator("#view h1")).toHaveText("Find Players");

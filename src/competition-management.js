@@ -547,6 +547,46 @@ export function competitionDetailView(detail, roles, offset = 0) {
   )}
   ${panel("Recent Activity", audit || empty("No audit entries yet."))}`;
 }
+// A separate director control explains the published discovery scope without
+// implying the full event or roster is public. The server decides eligibility.
+export function playerRegistrationControl(event, tournament, detail = {}) {
+  if (typeof tournament.player_registration_enabled !== "boolean")
+    return '<p class="competition-hint">Player self-registration is not available on the current schema.</p>';
+  const enabled = tournament.player_registration_enabled;
+  const editable =
+    registrationAvailable(event, tournament) &&
+    !detail.bracket_generated &&
+    !detail.seed_plan?.locked &&
+    !detail.rounders_started &&
+    !(usesPlayerPool(tournament) && Number(detail.entry_count) > 0);
+  const opens = tournament.registration_opens_at || event.registration_opens_at;
+  const closes = tournament.registration_closes_at || event.registration_closes_at;
+  const future = opens && new Date(opens).getTime() > Date.now(),
+    expired = closes && new Date(closes).getTime() < Date.now();
+  const available = editable && !future && !expired;
+  const count = usesPlayerPool(tournament) ? detail.pool_registration_count : detail.entry_count;
+  const max = capacityValue(tournament);
+  const full = count != null && Number(count) >= Number(max);
+  const state = !enabled
+    ? "Director Registration Only"
+    : !editable
+      ? "Enabled · Tournament Locked"
+      : future
+        ? "Enabled · Opens Later"
+        : expired
+          ? "Enabled · Window Closed"
+          : full
+            ? "Enabled · Full"
+            : "Enabled · Registration Open";
+  return `<div class="director-player-registration"><div class="director-reg-summary"><span class="player-reg-status ${enabled && available ? (full ? "full" : "open") : ""}">${html(state)}</span><strong>${html(count ?? "—")} / ${html(max)} ${title(capacityUnit(tournament.format))}</strong></div>
+    <p>${enabled ? "Confirmed players can discover this opted-in tournament when registration is open. Disabling player access prevents new self-registration without withdrawing existing entries or changing director registration." : "Keep entries director-managed, or enable authenticated players to register themselves during the configured window. This does not publish the roster, collect money, or check players in."}</p>
+    ${facts([
+      ["Registration Opens", dateText(opens, event.time_zone)],
+      ["Registration Closes", dateText(closes, event.time_zone)],
+    ])}
+    ${!enabled && !editable ? '<p class="competition-hint">Enable is unavailable until the event is scheduled and the tournament is editable and unseeded.</p>' : `<form data-player-reg-setting data-event="${html(event.id)}" data-tournament="${html(tournament.id)}" data-revision="${html(tournament.revision)}" data-enabled="${!enabled}"><div class="competition-actions"><button class="entry-button ${enabled ? "secondary" : "primary"}" type="submit">${enabled ? "Disable Player Registration" : "Enable Player Registration"}</button></div><p class="registration-message" role="status"></p></form>`}
+    <div class="competition-actions">${routeLink("View Participants", base + "/" + event.id + "/tournaments/" + tournament.id + "/participants")}<button type="button" class="entry-button secondary" data-player-reg-director-refresh>Refresh Registration Status</button></div></div>`;
+}
 export function competitionPage(route, operations, workspace, states, roles, filters) {
   const { view, eventId, tournamentId, participantId } = route;
   const path = base + "/" + eventId,
@@ -635,6 +675,7 @@ export function competitionPage(route, operations, workspace, states, roles, fil
         [capacityLabel(t), capacityValue(t), "blue"],
         ["Event Boards", detail.board_count],
       ]) +
+      panel("Player Registration", playerRegistrationControl(e, t, detail)) +
       panel(
         "Tournament Details",
         facts([
@@ -682,7 +723,9 @@ export function competitionPage(route, operations, workspace, states, roles, fil
       (detail.bracket_generated && ["ready", "live", "completed"].includes(t.status)
         ? panel("Disputed Results", routeLink("Repair Review", tp + "/repairs"))
         : "") +
-      panel("Participants", routeLink("View Participants", tp + "/participants", "primary")) +
+      (typeof t.player_registration_enabled === "boolean"
+        ? ""
+        : panel("Participants", routeLink("View Participants", tp + "/participants", "primary"))) +
       (["singles_swap", "doubles_swap"].includes(t.format)
         ? panel(
             "Rounders",

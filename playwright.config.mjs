@@ -26,7 +26,7 @@ export default defineConfig({
     },
     {
       name: "player-mobile-webkit",
-      testMatch: "**/mobile-stats.spec.mjs",
+      testMatch: ["**/mobile-stats.spec.mjs", "**/player-registration.spec.mjs"],
       use: {
         browserName: "webkit",
         viewport: { width: 390, height: 844 },

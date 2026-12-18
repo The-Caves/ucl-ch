@@ -25,6 +25,8 @@ export const PUBLIC_FILES = [
   "src/brand.css",
   "src/brand.js",
   "src/entry-views.js",
+  "src/player-registration-service.js",
+  "src/player-registration-workspace.js",
   "src/league-event-service.js",
   "src/competition-management.js",
   "src/spectator-views.js",
