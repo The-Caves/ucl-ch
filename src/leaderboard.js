@@ -1,3 +1,4 @@
+import { csrEligible } from "./rating-eligibility.js";
 import { rating } from "./engine.js";
 import { doublesRatings } from "./player-statistics.js";
 
@@ -30,7 +31,6 @@ export function searchableRoster(basePlayers, accounts = []) {
 
 export function buildLeaderboard(players, matches, format = "singles") {
   if (!["singles", "doubles"].includes(format)) throw Error("Invalid leaderboard format");
-  const minimumGames = format === "doubles" ? 8 : 10;
   const rated = format === "doubles" ? doublesRatings(players, matches) : rating(players, matches);
   const ratings = new Map(rated.map((r) => [String(r.id), r]));
   const rows = players
@@ -42,7 +42,7 @@ export function buildLeaderboard(players, matches, format = "singles") {
         games: value.games,
         wins: value.wins,
         losses: value.games - value.wins,
-        qualified: value.games >= minimumGames,
+        qualified: csrEligible(value.games),
       };
     })
     .sort(

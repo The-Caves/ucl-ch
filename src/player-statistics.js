@@ -1,3 +1,4 @@
+import { csrEligible } from "./rating-eligibility.js";
 // Keep singles and doubles participation separate from recorded individual turns.
 export function includesPlayer(team, id) {
   return Array.isArray(team)
@@ -89,6 +90,6 @@ export function doublesRatings(players, matches) {
     }
   }
   return [...map.values()]
-    .map((p) => ({ ...p, rating: Math.round(p.rating), provisional: p.games < 8 }))
+    .map((p) => ({ ...p, rating: Math.round(p.rating), provisional: !csrEligible(p.games) }))
     .sort((a, b) => b.rating - a.rating);
 }

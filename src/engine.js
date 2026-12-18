@@ -1,3 +1,4 @@
+import { csrEligible } from "./rating-eligibility.js";
 import { scheduleCandidates } from "./scheduling-policy.js";
 // Tournament graph: explicit winner/loser routing, no guessed loser destinations.
 export function makeBracket(ids, eventId) {
@@ -196,7 +197,7 @@ export function rating(players, matches) {
     b.wins += 1 - win;
   }
   return Object.values(map)
-    .map((x) => ({ ...x, rating: Math.round(x.rating), provisional: x.games < 8 }))
+    .map((x) => ({ ...x, rating: Math.round(x.rating), provisional: !csrEligible(x.games) }))
     .sort((a, b) => b.rating - a.rating);
 }
 

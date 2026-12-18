@@ -110,3 +110,18 @@ test("leaderboard shows 25 at a time and caps at 100", () => {
   assert.doesNotMatch(last, /data-action="leaderboardmore"/);
   assert.match(last, /Showing up to 100/);
 });
+
+test("both leaderboard formats explain the same ten-game eligibility threshold", () => {
+  for (const format of ["singles", "doubles"]) {
+    const html = renderLeaderboardDirectory({
+      rows: buildLeaderboard(BASE_PLAYERS, [], format),
+      states: [],
+      cities: [],
+      format,
+      state: "all",
+      city: "all",
+      query: "",
+    });
+    assert.match(html, new RegExp("Ranked status requires 10 completed " + format + " games"));
+  }
+});
