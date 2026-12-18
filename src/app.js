@@ -2674,7 +2674,7 @@ function resetDirectorFilters() {
 function navigateDirector(path, initialFilters = {}) {
   resetDirectorFilters();
   Object.assign(directorFilters, initialFilters);
-  history.pushState(null, "", path);
+  if (location.hash !== path) history.pushState(null, "", path);
   entryMessage = "";
   void loadDirectorOperations();
   window.scrollTo(0, 0);
@@ -5915,7 +5915,7 @@ document.addEventListener("click", (e) => {
     const search =
       location.hash === "#director/competition"
         ? String(
-            document.querySelector("#directorFilterForm [name=search]")?.value ||
+            document.querySelector("#directorFilterForm [name=search]")?.value ??
               directorFilters.search
           )
             .trim()

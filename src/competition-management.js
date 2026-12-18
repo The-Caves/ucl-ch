@@ -49,7 +49,7 @@ const seedMethods = [
   ["manual", "Manual"],
   ["csr", "CSR"],
   ["ppr", "PPR"],
-  ["qualification", "Rounder Standings"],
+  ["qualification", "Rounders Standings"],
 ];
 const pairs = [
   ["", "Not Applicable"],
@@ -180,7 +180,7 @@ const routeLink = (label, path, kind = "secondary") =>
   `<a class="entry-button ${kind} comp-link" href="${html(path)}" data-action="entrycompetition:${html(path.slice(base.length))}">${label}</a>`;
 const back = (label, path) => routeLink("← " + label, path, "secondary");
 const setupSummary = (kind, editing, label, path, event = {}) =>
-  `<aside class="director-setup-summary" aria-label="Review Configuration"><section class="director-summary-card"><h2>Review Configuration</h2><dl data-setup-summary></dl><p class="competition-hint">${editing ? "Changes are checked against the existing record before saving." : kind === "event" ? "Save a private draft, then add tournaments and schedule the event." : "Creates a draft inside this event. Registration, bracket generation and play are separate steps."}</p>${kind === "tournament" ? `<p class="competition-hint">Parent Event: <strong>${html(event.name)}</strong></p>` : ""}${status()}${formFooter(label, path)}</section></aside>`;
+  `<aside class="director-setup-summary" aria-label="Review Configuration"><section class="director-summary-card"><h2>Review Configuration</h2><dl data-setup-summary></dl><p class="competition-hint">${editing ? "Changes are checked against the existing record before saving." : kind === "event" ? "Save a private draft, then add tournaments and schedule the event." : "Creates a draft inside this event. Registration, bracket generation and play are separate steps."}</p>${kind === "tournament" ? `<p class="competition-hint">Parent Event: <strong>${html(event.name)}</strong></p>` : ""}${status()}<div class="competition-actions competition-wide">${button(label)}${routeLink("Cancel", path)}</div></section></aside>`;
 const formFooter = (label, path) =>
   `<div class="competition-actions competition-wide">${routeLink("Cancel", path)}${button(label)}</div>`;
 export function eventCreateForm(organizations, states, roles, event = {}) {
@@ -346,6 +346,14 @@ function syncSetupSummary(form) {
       ]
     : [
         ["Event", value("name") || "Unnamed Event"],
+        ...(form.elements.namedItem("organization_id")
+          ? [
+              [
+                "Organization",
+                value("organization_id") ? selected("organization_id") : "Choose organization",
+              ],
+            ]
+          : []),
         ["Level", selected("event_tier")],
         [
           "Venue",

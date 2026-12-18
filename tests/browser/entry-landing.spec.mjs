@@ -1114,6 +1114,11 @@ test("director dashboards filter authorized events and retain real actions in bo
   await page.locator("#directorFilterForm [name=search]").fill("No Such Venue");
   await page.locator("#directorFilterForm").getByRole("button", { name: "Search" }).click();
   await expect(page.locator(".director-portfolio-row")).toHaveCount(0);
+  // Clearing the field and switching status must not retain a stale search.
+  await page.locator("#directorFilterForm [name=search]").fill("");
+  await page.locator(".director-status-metric.live").click();
+  await expect(page.locator(".director-portfolio-row")).toHaveCount(1);
+  await expect(page.locator("#directorFilterForm [name=search]")).toHaveValue("");
   await page.locator("#directorFilterForm [name=search]").fill("QA Hall");
   await page.locator("#directorFilterForm").getByRole("button", { name: "Search" }).click();
   await expect(page.locator(".director-portfolio-row")).toHaveCount(1);
