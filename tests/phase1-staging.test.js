@@ -174,3 +174,19 @@ test("player workspace has distinct views, personal identity, and no simulated r
     if (page === "stats") assert.match(html, /My Statistics/);
   }
 });
+
+test("public player directory links only discoverable rows with valid public identifiers", () => {
+  const html = stagingDirectoryView({
+    players: [
+      {
+        id: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+        display_name: "Public Name",
+        state: "NC",
+        city: "Hidden City",
+      },
+      { id: "bad", display_name: "Bad ID", state: "SC" },
+    ],
+  });
+  assert.match(html, /#spectate\/player\/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee/);
+  assert.doesNotMatch(html, /Hidden City|#spectate\/player\/bad/);
+});

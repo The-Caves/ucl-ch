@@ -5,6 +5,7 @@ const match = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 const eventHash = "#spectate/event/" + event;
 const tournamentHash = eventHash + "/tournament/" + tournament;
 const matchHash = tournamentHash + "/match/" + match;
+const trackedPlayer = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
 const header = {
   id: event,
   name: "Published Winter Open",
@@ -58,7 +59,7 @@ async function mockPublic(page, { pendingDirector = false, secondPage = false } 
         const client = {auth:{onAuthStateChange:()=>({}),getSession:async()=>({data:{session}})},rpc:async()=>({data:[]}),from:()=>query};
         export async function getUclAuth(){return {client,bindIdentity:()=>({client,loadMyAccount:async()=>account})}}
       `
-        : "export async function getUclAuth(){return {client:{auth:{onAuthStateChange:()=>({}),getSession:async()=>({data:{session:null}})},rpc:async()=>({data:[]})}}}",
+        : "export async function getUclAuth(){return {client:{auth:{onAuthStateChange:()=>({}),getSession:async()=>({data:{session:null}})},rpc:async(name)=>({data:name==='public_player_directory'?[{id:'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',display_name:'Visible Entrant',state:'NC'}]:[]})}}}",
     })
   );
   await page.route("**/rest/v1/rpc/public_spectator_*", async (route) => {
@@ -82,6 +83,28 @@ async function mockPublic(page, { pendingDirector = false, secondPage = false } 
         next_offset: args.p_offset === 0 && !withdrawn ? 25 : null,
         version: version.repeat(64),
       });
+    } else if (name === "public_spectator_player_tracking" && !withdrawn) {
+      const rows = [
+        {
+          event: header,
+          tournament: { ...child, event_id: event },
+          match: {
+            ...result,
+            event_id: event,
+            tournament_id: tournament,
+            status: "live",
+            board: "Board 4",
+            result_type: null,
+            winner_entry_id: null,
+          },
+          player_side: "a",
+        },
+      ].filter((r) => !args.p_status || args.p_status === r.match.status);
+      data = envelope({
+        player: { id: trackedPlayer, name: "Visible Entrant", state: "NC" },
+        items: rows,
+        next_offset: null,
+      });
     } else if (withdrawn) {
       status = 401;
       data = { code: "42501" };
@@ -89,7 +112,43 @@ async function mockPublic(page, { pendingDirector = false, secondPage = false } 
       data = envelope({ event: header, items: [child], next_offset: null });
     else if (name === "public_spectator_tournament")
       data = envelope({ event: header, tournament: child, items: [result], next_offset: null });
-    else if (name === "public_spectator_event_scoreboard") {
+    else if (name === "public_spectator_bracket") {
+      const next = "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+        final = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+      const node = (m) => ({ ...result, event_id: event, tournament_id: tournament, ...m });
+      data = envelope({
+        event: header,
+        tournament: { ...child, event_id: event, elimination: "double" },
+        items: [
+          node({ bracket_side: "W", bracket_round: 1, bracket_slot: 0, sources: [] }),
+          node({
+            id: next,
+            match_number: 2,
+            bracket_side: "L",
+            bracket_round: 1,
+            bracket_slot: 0,
+            status: "pending",
+            result_type: null,
+            winner_entry_id: null,
+            sources: [{ slot: "a", match_id: match, outcome: "loser" }],
+          }),
+          node({
+            id: final,
+            match_number: 3,
+            bracket_side: "F",
+            bracket_round: 1,
+            bracket_slot: 0,
+            status: "pending",
+            result_type: null,
+            winner_entry_id: null,
+            sources: [
+              { slot: "a", match_id: match, outcome: "winner" },
+              { slot: "b", match_id: next, outcome: "winner" },
+            ],
+          }),
+        ],
+      });
+    } else if (name === "public_spectator_event_scoreboard") {
       const other = {
         ...child,
         id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
@@ -417,5 +476,95 @@ test("global venue date and format filters and single event-wide scoreboard", as
   await page.getByRole("button", { name: "Refresh", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText("no longer published");
   await expect(page.getByText("Match 1 · Board 7")).toHaveCount(0);
+  expect(api.requests.every((r) => r.authorization === null)).toBe(true);
+});
+
+test("public player tracking board and opponent, filtering, navigation and withdrawal", async ({
+  page,
+}) => {
+  const api = await mockPublic(page);
+  await page.goto("/#spectate/players");
+  await page.getByRole("link", { name: "Live Matches", exact: true }).click();
+  await expect(page).toHaveURL(new RegExp("#spectate/player/" + trackedPlayer + "$"));
+  await expect(page.getByRole("heading", { name: "Visible Entrant", exact: true })).toBeVisible();
+  await expect(page.getByText("Match 1 · Board 4", { exact: true })).toBeVisible();
+  await expect(page.locator(".spectator-score-side").filter({ hasText: "Opponent" })).toContainText(
+    "Private Player"
+  );
+  await expect(page.getByRole("link", { name: "All Players" })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+    true
+  );
+  await page.getByLabel("Match Status", { exact: true }).selectOption("final");
+  await expect(page.getByText("No published matches match this status.")).toBeVisible();
+  expect(api.requests.at(-1)).toMatchObject({
+    name: "public_spectator_player_tracking",
+    args: { p_player: trackedPlayer, p_status: "final", p_offset: 0 },
+  });
+  await page.getByLabel("Match Status", { exact: true }).selectOption("live");
+  await expect(page.getByText("Match 1 · Board 4", { exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Match Details" }).click();
+  await expect(page).toHaveURL(new RegExp(matchHash + "$"));
+  await page.goBack();
+  await expect(page.getByText("Match 1 · Board 4", { exact: true })).toBeVisible();
+  api.withdraw();
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("no longer publicly discoverable");
+  await expect(page.getByRole("heading", { name: "Visible Entrant", exact: true })).toHaveCount(0);
+  expect(api.requests.every((r) => r.authorization === null)).toBe(true);
+});
+
+test("initial directory response preserves a search typed while loading", async ({ page }) => {
+  const api = await mockPublic(page);
+  const release = api.hold();
+  await page.goto("/#spectate/events");
+  const field = page.getByLabel("Search Events");
+  await field.fill("Unsubmitted draft");
+  release();
+  await expect(page.getByRole("heading", { name: header.name })).toBeVisible();
+  await expect(field).toHaveValue("Unsubmitted draft");
+  await expect(field).toBeFocused();
+});
+
+test("graphical public bracket uses persisted winner/loser edges, zoom, responsive layout and withdrawal", async ({
+  page,
+}) => {
+  const api = await mockPublic(page);
+  await page.addInitScript(() => localStorage.setItem("ucl-theme", "dark"));
+  await page.goto("/" + tournamentHash);
+  await page.getByRole("link", { name: "Graphical Bracket", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Graphical Bracket", exact: true })).toBeVisible();
+  await expect(page.locator(".spectator-graph-node")).toHaveCount(3);
+  await expect(page.getByRole("heading", { name: "Winners Bracket", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Losers Bracket", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Championship", exact: true })).toBeVisible();
+  await expect(page.locator(".spectator-graph-edge")).toHaveCount(3);
+  await expect(page.locator(".spectator-graph-edge.is-loser")).toHaveCount(1);
+  await expect(page.locator(".spectator-graph-node").first()).toContainText("Forfeit");
+  await expect(page.locator(".spectator-graph-node").first().locator(".is-winner")).toContainText(
+    "Private Player"
+  );
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await page.getByRole("button", { name: "Zoom Out", exact: true }).click();
+  await expect(page.getByText("75%", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Zoom Out", exact: true })).toBeFocused();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+    true
+  );
+  await page.evaluate(() => (document.documentElement.dataset.theme = "light"));
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+    true
+  );
+  await page.locator(".spectator-graph-node").first().click();
+  await expect(page).toHaveURL(new RegExp(matchHash + "$"));
+  await page.goBack();
+  await expect(page.locator(".spectator-graph-node")).toHaveCount(3);
+  api.withdraw();
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("no longer published");
+  await expect(page.locator(".spectator-graph-node")).toHaveCount(0);
+  expect(api.requests.filter((r) => r.name === "public_spectator_bracket").length).toBeGreaterThan(
+    0
+  );
   expect(api.requests.every((r) => r.authorization === null)).toBe(true);
 });

@@ -1204,7 +1204,13 @@ export function stagingDirectoryView({
         escapeHtml(p.display_name) +
         "</strong><small>" +
         escapeHtml(p.state || "State not provided") +
-        "</small></div></article>"
+        "</small></div>" +
+        (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(p.id || "")
+          ? '<a class="entry-button secondary" href="#spectate/player/' +
+            escapeHtml(p.id) +
+            '">Live Matches</a>'
+          : "") +
+        "</article>"
     )
     .join("");
   return (
@@ -1217,20 +1223,21 @@ export function stagingDirectoryView({
     action("Events", "entrystaging:events", tab === "events" ? "primary" : "secondary") +
     "</div>" +
     '<section class="panel entry-account-panel admin-list">' +
-    (tab === "events"
-      ? eventsHtml ||
-        '<h2>Events</h2><p class="entry-empty">No published events yet. Private event drafts are not visible to spectators.</p>'
-      : '<h2>Players</h2><form class="entry-form" id="uclStagingSearch"><label>Player Name or State<input maxlength="80" name="search" value="' +
-        escapeHtml(search) +
-        '" placeholder="Name or State"></label><button class="entry-button primary" type="submit">Search</button></form>' +
-        (loading
-          ? '<p role="status">Loading players…</p>'
-          : error
-            ? '<p role="alert" class="entry-message">' + escapeHtml(error) + "</p>"
-            : rows || '<p class="entry-empty">No discoverable players found.</p>') +
-        (players.length === 25
-          ? '<p class="entry-empty">Showing 25 results. Search to narrow your results.</p>'
-          : "")) +
+    (eventsHtml !== null
+      ? eventsHtml
+      : tab === "events"
+        ? '<h2>Events</h2><p class="entry-empty">No published events yet. Private event drafts are not visible to spectators.</p>'
+        : '<h2>Players</h2><form class="entry-form" id="uclStagingSearch"><label>Player Name or State<input maxlength="80" name="search" value="' +
+          escapeHtml(search) +
+          '" placeholder="Name or State"></label><button class="entry-button primary" type="submit">Search</button></form>' +
+          (loading
+            ? '<p role="status">Loading players…</p>'
+            : error
+              ? '<p role="alert" class="entry-message">' + escapeHtml(error) + "</p>"
+              : rows || '<p class="entry-empty">No discoverable players found.</p>') +
+          (players.length === 25
+            ? '<p class="entry-empty">Showing 25 results. Search to narrow your results.</p>'
+            : "")) +
     "</section></main>"
   );
 }

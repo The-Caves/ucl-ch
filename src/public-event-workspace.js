@@ -1,5 +1,6 @@
 // Published competition only: never use account-session credentials, demo
 // fixtures, table reads, or a stale fallback after a failed authorization.
+import { bracketLayout } from "./bracket-layout.js";
 import { UCL_SUPABASE_URL, UCL_SUPABASE_PUBLISHABLE_KEY } from "./ucl-public-config.js";
 import {
   publicSpectatorFilteredEvents,
@@ -9,6 +10,8 @@ import {
   publicSpectatorTournament,
   publicSpectatorMatch,
   publicSpectatorStandings,
+  publicSpectatorPlayerTracking,
+  publicSpectatorBracket,
 } from "./public-spectator-service.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -20,6 +23,8 @@ const ALLOWED = new Set([
   "public_spectator_tournament",
   "public_spectator_match",
   "public_spectator_standings",
+  "public_spectator_player_tracking",
+  "public_spectator_bracket",
 ]);
 const STATES =
   "AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY".split(
@@ -48,6 +53,13 @@ export function parsePublicEventRoute(hash) {
   if (hash === directoryRoute) return { kind: "directory" };
   if (hash === playerDirectoryRoute) return { kind: "players" };
   const parts = String(hash).split("/");
+  if (
+    parts.length === 3 &&
+    parts[0] === "#spectate" &&
+    parts[1] === "player" &&
+    UUID.test(parts[2] || "")
+  )
+    return { kind: "player", player: parts[2] };
   if (parts[0] !== "#spectate" || parts[1] !== "event" || !UUID.test(parts[2] || "")) return null;
   const event = parts[2];
   if (parts.length === 3) return { kind: "event", event };
@@ -55,6 +67,7 @@ export function parsePublicEventRoute(hash) {
   if (parts[3] !== "tournament" || !UUID.test(parts[4] || "")) return null;
   const tournament = parts[4];
   if (parts.length === 5) return { kind: "tournament", event, tournament };
+  if (parts.length === 6 && parts[5] === "bracket") return { kind: "bracket", event, tournament };
   if (parts.length === 6 && parts[5] === "standings")
     return { kind: "standings", event, tournament };
   if (parts.length === 7 && parts[5] === "match" && UUID.test(parts[6]))
@@ -64,6 +77,8 @@ export function parsePublicEventRoute(hash) {
 export function publicEventRoute(route) {
   if (route.kind === "directory") return directoryRoute;
   if (route.kind === "players") return playerDirectoryRoute;
+  if (route.kind === "player" && UUID.test(route.player || ""))
+    return "#spectate/player/" + route.player;
   if (!UUID.test(route.event || "")) throw Error("Invalid public event route");
   const event = "#spectate/event/" + route.event;
   if (route.kind === "event") return event;
@@ -72,6 +87,7 @@ export function publicEventRoute(route) {
   const tournament = event + "/tournament/" + route.tournament;
   if (route.kind === "tournament") return tournament;
   if (route.kind === "standings") return tournament + "/standings";
+  if (route.kind === "bracket") return tournament + "/bracket";
   if (route.kind === "match" && UUID.test(route.match || ""))
     return tournament + "/match/" + route.match;
   throw Error("Invalid public competition route");
@@ -173,6 +189,7 @@ export function createPublicEventWorkspace({
     filters = defaultFilters(),
     format = "",
     matchFilter = "",
+    bracketZoom = 100,
     filterError = "",
     pending = 0,
     lastRead = -Infinity;
@@ -186,6 +203,7 @@ export function createPublicEventWorkspace({
       filters: { ...filters },
       format,
       matchFilter,
+      bracketZoom,
       filterError,
     };
   }
@@ -224,6 +242,12 @@ export function createPublicEventWorkspace({
             page,
           });
           break;
+        case "player":
+          result = await publicSpectatorPlayerTracking(client, target.player, {
+            status: matchFilter || null,
+            page,
+          });
+          break;
         case "event":
           result = await publicSpectatorEvent(client, target.event, page);
           break;
@@ -245,6 +269,9 @@ export function createPublicEventWorkspace({
             target.match
           );
           break;
+        case "bracket":
+          result = await publicSpectatorBracket(client, target.event, target.tournament);
+          break;
         case "standings":
           result = await publicSpectatorStandings(client, target.event, target.tournament, page);
           break;
@@ -253,6 +280,7 @@ export function createPublicEventWorkspace({
       }
       if (!active || request !== generation) return;
       if (
+        (target.player && result.player?.id !== target.player) ||
         (target.event && result.event?.id !== target.event) ||
         (target.tournament && result.tournament?.id !== target.tournament) ||
         (target.match && result.match?.id !== target.match)
@@ -267,11 +295,14 @@ export function createPublicEventWorkspace({
       phase = e?.code === "42501" || [401, 403, 404].includes(e?.status) ? "unavailable" : "error";
       error =
         phase === "unavailable"
-          ? "This competition is unavailable or no longer published."
+          ? target.kind === "player"
+            ? "This player is unavailable or no longer publicly discoverable."
+            : "This competition is unavailable or no longer published."
           : "Unable to confirm current public results. Check your connection and retry.";
     } finally {
       --pending;
-      if (active && request === generation) notify(unchanged, background);
+      if (active && request === generation)
+        notify(unchanged, background || target.kind === "directory");
     }
   }
   return {
@@ -284,6 +315,7 @@ export function createPublicEventWorkspace({
       offset = 0;
       format = "";
       matchFilter = "";
+      bracketZoom = 100;
       filterError = "";
       data = null;
       phase = "idle";
@@ -299,7 +331,7 @@ export function createPublicEventWorkspace({
     refresh: load,
     revalidate({ visible, online, immediate = false }) {
       if (!active || !visible || !online || pending) return;
-      const interval = route.kind === "directory" ? 30000 : 15000;
+      const interval = ["directory", "bracket"].includes(route.kind) ? 30000 : 15000;
       if (immediate || now() - lastRead >= interval) return load({ background: true });
     },
     disconnected() {
@@ -338,10 +370,18 @@ export function createPublicEventWorkspace({
     },
     setMatchFilter(value) {
       matchFilter = ["live", "upcoming", "final"].includes(value) ? value : "";
-      if (route.kind === "scoreboard") {
+      if (route.kind === "scoreboard" || route.kind === "player") {
         offset = 0;
         void load();
       } else notify();
+    },
+    setBracketZoom(action) {
+      if (route.kind !== "bracket" || !data) return;
+      bracketZoom =
+        action === "reset"
+          ? 100
+          : Math.min(125, Math.max(50, bracketZoom + (action === "in" ? 25 : -25)));
+      notify(false, true);
     },
     page(value) {
       if (!data || !["ready", "refreshing"].includes(phase)) return;
@@ -508,6 +548,7 @@ function childCards(s) {
             { kind: "tournament", event: e.id, tournament: t.id },
             "primary"
           ) +
+          link("Graphical Bracket", { kind: "bracket", event: e.id, tournament: t.id }) +
           link("Standings", { kind: "standings", event: e.id, tournament: t.id }) +
           "</div></article>"
       )
@@ -529,12 +570,17 @@ const names = (entry) =>
   entry?.players?.length
     ? entry.players.map((p) => p.name || "Private Player").join(" & ")
     : "To Be Determined";
-function matchCard(m, route, detail = false) {
+function matchCard(m, route, detail = false, playerSide = null) {
   const isWinner = (entry) => Boolean(entry?.id && entry.id === m.winner_entry_id);
-  const side = (entry, score) =>
+  const side = (entry, score, sideName) =>
     '<div class="spectator-score-side ' +
     (isWinner(entry) ? "is-winner" : "") +
     '"><span>' +
+    (playerSide
+      ? '<small class="spectator-tracking-side">' +
+        (sideName === playerSide ? "Tracked Player’s Side" : "Opponent") +
+        "</small>"
+      : "") +
     esc(names(entry)) +
     (isWinner(entry) ? "<small>Winner</small>" : "") +
     "</span><strong>" +
@@ -565,8 +611,8 @@ function matchCard(m, route, detail = false) {
         ? '<p class="spectator-muted">Round ' + esc(m.rounder_round) + "</p>"
         : "") +
     '<div class="spectator-score">' +
-    side(m.a, m.score_a) +
-    side(m.b, m.score_b) +
+    side(m.a, m.score_a, "a") +
+    side(m.b, m.score_b, "b") +
     "</div>" +
     (outcome ? '<p class="spectator-outcome">' + esc(outcome) + "</p>" : "") +
     (detail
@@ -600,6 +646,11 @@ function tournamentHeading(s) {
       "Scores & Bracket",
       { kind: "tournament", event: e.id, tournament: t.id },
       s.route.kind === "tournament" ? "primary" : ""
+    ) +
+    link(
+      "Graphical Bracket",
+      { kind: "bracket", event: e.id, tournament: t.id },
+      s.route.kind === "bracket" ? "primary" : ""
     ) +
     link(
       "Standings",
@@ -712,6 +763,257 @@ function scoreboardResults(s) {
     pageControls(s, 25)
   );
 }
+function playerTrackingHeader(s) {
+  return (
+    '<div class="spectator-breadcrumb">' +
+    link("All Players", { kind: "players" }) +
+    '</div><header class="spectator-event-hero"><h2>' +
+    esc(s.data.player.name) +
+    "</h2><p>" +
+    esc(s.data.player.state || "State not provided") +
+    '</p></header><div class="spectator-section-heading"><h2>Live & Recent Matches</h2></div>'
+  );
+}
+function playerTrackingResults(s) {
+  return (
+    '<div class="spectator-match-grid">' +
+    s.data.items
+      .map(
+        ({ event: e, tournament: t, match: m, player_side: side }) =>
+          '<section class="spectator-scoreboard-item" data-scoreboard-match="' +
+          esc(m.id) +
+          '"><div class="spectator-tracking-context">' +
+          link(e.name, { kind: "event", event: e.id }) +
+          '<div class="spectator-scoreboard-tournament">' +
+          link(t.name, { kind: "tournament", event: e.id, tournament: t.id }) +
+          '<span class="spectator-muted">' +
+          esc(FORMATS[t.format] || "Tournament") +
+          "</span></div></div>" +
+          matchCard(m, { event: e.id, tournament: t.id }, false, side) +
+          "</section>"
+      )
+      .join("") +
+    "</div>" +
+    (!s.data.items.length
+      ? empty(
+          s.offset
+            ? "No matches on this page. Return to the previous page."
+            : s.matchFilter
+              ? "No published matches match this status."
+              : "No published matches for this player yet."
+        )
+      : "") +
+    pageControls(s, 25)
+  );
+}
+function playerTrackingView(s) {
+  return (
+    "<div data-spectator-scoreboard-heading>" +
+    playerTrackingHeader(s) +
+    '</div><div class="spectator-scoreboard-filters"><label>Match Status<select data-spectator-match-filter aria-label="Match Status">' +
+    [
+      ["", "All Matches"],
+      ["live", "On Boards"],
+      ["upcoming", "Upcoming"],
+      ["final", "Results"],
+    ]
+      .map(([v, l]) => option(v, l, s.matchFilter))
+      .join("") +
+    "</select></label></div><div data-spectator-scoreboard-results>" +
+    playerTrackingResults(s) +
+    "</div>"
+  );
+}
+function bracketNode(m, position, route, cardW) {
+  const label =
+    m.resolution === "reset_not_needed"
+      ? "Reset Not Needed"
+      : m.resolution === "empty"
+        ? "Empty Slot"
+        : m.result_type === "bye"
+          ? "Bye"
+          : m.result_type === "forfeit"
+            ? "Forfeit"
+            : STATUS[m.status] || "Unavailable";
+  const entry = (x, score) =>
+    '<div class="spectator-graph-entry ' +
+    (x?.id && x.id === m.winner_entry_id ? "is-winner" : "") +
+    '"><span title="' +
+    esc(names(x)) +
+    '">' +
+    esc(names(x)) +
+    (x?.id && x.id === m.winner_entry_id ? " <small>Winner</small>" : "") +
+    "</span><strong>" +
+    esc(Number.isInteger(score) ? score : "—") +
+    "</strong></div>";
+  return (
+    '<a class="spectator-graph-node ' +
+    (m.status === "live" ? "is-live " : "") +
+    '" style="left:' +
+    position.x +
+    "px;top:" +
+    position.y +
+    "px;width:" +
+    cardW +
+    'px" href="' +
+    esc(publicEventRoute({ ...route, kind: "match", match: m.id })) +
+    '"><div class="spectator-graph-node-head"><span>Match ' +
+    esc(m.match_number) +
+    '</span><span title="' +
+    esc(label + (m.board ? " · " + m.board : "")) +
+    '">' +
+    esc(label) +
+    "</span></div>" +
+    entry(m.a, m.score_a) +
+    entry(m.b, m.score_b) +
+    (m.conditional_reset
+      ? '<span class="spectator-graph-note">If Needed</span>'
+      : m.board
+        ? '<span class="spectator-graph-note">' + esc(m.board) + "</span>"
+        : "") +
+    "</a>"
+  );
+}
+function bracketContents(s) {
+  const rows = s.data.items;
+  if (!rows.length) return empty("No elimination bracket has been generated for this tournament.");
+  const nodes = rows.map((m) => ({
+    id: m.id,
+    side: m.bracket_side,
+    round: m.bracket_round,
+    slot: m.bracket_slot,
+    sourceA: m.sources.find((x) => x.slot === "a") && {
+      id: m.sources.find((x) => x.slot === "a").match_id,
+      outcome: m.sources.find((x) => x.slot === "a").outcome,
+    },
+    sourceB: m.sources.find((x) => x.slot === "b") && {
+      id: m.sources.find((x) => x.slot === "b").match_id,
+      outcome: m.sources.find((x) => x.slot === "b").outcome,
+    },
+  }));
+  const layout = bracketLayout(nodes),
+    positions = [...layout.positions.values()];
+  const width = Math.max(...positions.map((p) => p.x)) + layout.cardW + 28;
+  const height = Math.max(...positions.map((p) => p.y)) + layout.cardH + 28;
+  const zoom = s.bracketZoom / 100;
+  const label = (title, x, y) =>
+    '<h3 class="spectator-graph-label" style="left:' +
+    x +
+    "px;top:" +
+    y +
+    'px">' +
+    esc(title) +
+    "</h3>";
+  const lines = layout.lines
+    .map(
+      (edge) =>
+        '<polyline class="spectator-graph-edge ' +
+        (edge.outcome === "loser" ? "is-loser" : "") +
+        '" points="' +
+        esc(edge.points) +
+        '" data-source-match="' +
+        esc(edge.from) +
+        '" data-target-match="' +
+        esc(edge.to) +
+        '" />'
+    )
+    .join("");
+  return (
+    '<div class="spectator-graph-controls"><div><button type="button" class="entry-button secondary" data-spectator-bracket-zoom="out" ' +
+    (s.bracketZoom <= 50 ? "disabled" : "") +
+    '>Zoom Out</button><span aria-live="polite">' +
+    s.bracketZoom +
+    '%</span><button type="button" class="entry-button secondary" data-spectator-bracket-zoom="in" ' +
+    (s.bracketZoom >= 125 ? "disabled" : "") +
+    '>Zoom In</button><button type="button" class="entry-button secondary" data-spectator-bracket-zoom="reset">Reset Zoom</button></div>' +
+    '<p class="spectator-muted">Scroll or swipe to move through the bracket. Select a match for details.</p><div class="spectator-graph-legend"><span>Winner Advances</span><span>Loser Advances</span></div></div>' +
+    '<div class="spectator-graph-viewport" tabindex="0" role="region" aria-label="Elimination bracket, scroll to explore">' +
+    '<div class="spectator-graph-scaled" style="width:' +
+    Math.ceil(width * zoom) +
+    "px;height:" +
+    Math.ceil(height * zoom) +
+    'px">' +
+    '<div class="spectator-graph-map" style="width:' +
+    width +
+    "px;height:" +
+    height +
+    "px;transform:scale(" +
+    zoom +
+    ')">' +
+    (nodes.some((m) => m.side === "W") ? label("Winners Bracket", 24, 10) : "") +
+    (nodes.some((m) => m.side === "L") ? label("Losers Bracket", 24, layout.losersTop - 60) : "") +
+    (nodes.some((m) => m.side === "F") ? label("Championship", layout.finalX, 10) : "") +
+    '<svg class="spectator-graph-lines" aria-hidden="true" width="' +
+    width +
+    '" height="' +
+    height +
+    '" viewBox="0 0 ' +
+    width +
+    " " +
+    height +
+    '">' +
+    lines +
+    "</svg>" +
+    rows.map((m) => bracketNode(m, layout.positions.get(m.id), s.route, layout.cardW)).join("") +
+    "</div></div></div>"
+  );
+}
+function bracketView(s) {
+  return (
+    "<div data-spectator-bracket-heading>" +
+    tournamentHeading(s) +
+    "</div>" +
+    '<div class="spectator-section-heading"><h2>Graphical Bracket</h2></div><div data-spectator-bracket-results>' +
+    bracketContents(s) +
+    "</div>"
+  );
+}
+export function updatePublicBracket(root, s, workspace, { unchanged = false } = {}) {
+  const results = root.querySelector("[data-spectator-bracket-results]"),
+    heading = root.querySelector("[data-spectator-bracket-heading]"),
+    confirmed = root.querySelector("[data-spectator-confirmed]");
+  if (!results || !heading || !confirmed || !s.data) return false;
+  confirmed.textContent = confirmedText(s);
+  if (unchanged) return true;
+  const old = results.querySelector(".spectator-graph-viewport");
+  const focused = root.ownerDocument.activeElement;
+  const inHeading = heading.contains(focused);
+  const href = (results.contains(focused) || inHeading) && focused.getAttribute("href");
+  const action = results.contains(focused) && focused.dataset.spectatorBracketZoom;
+  const viewportFocused = focused === old;
+  const x = old?.scrollLeft || 0,
+    y = old?.scrollTop || 0;
+  heading.innerHTML = tournamentHeading(s);
+  results.innerHTML = bracketContents(s);
+  const next = results.querySelector(".spectator-graph-viewport");
+  if (next) {
+    next.scrollLeft = x;
+    next.scrollTop = y;
+  }
+  bindBracketControls(results, workspace);
+  const replacement = href
+    ? Array.from((inHeading ? heading : results).querySelectorAll("a")).find(
+        (a) => a.getAttribute("href") === href
+      )
+    : action
+      ? Array.from(results.querySelectorAll("[data-spectator-bracket-zoom]")).find(
+          (b) => b.dataset.spectatorBracketZoom === action && !b.disabled
+        )
+      : null;
+  (replacement || (href || action || viewportFocused ? next : null))?.focus({
+    preventScroll: true,
+  });
+  return true;
+}
+function bindBracketControls(root, workspace) {
+  root
+    .querySelectorAll("[data-spectator-bracket-zoom]")
+    .forEach((button) =>
+      button.addEventListener("click", () =>
+        workspace.setBracketZoom(button.dataset.spectatorBracketZoom)
+      )
+    );
+}
 function standingsView(s) {
   return (
     tournamentHeading(s) +
@@ -799,8 +1101,8 @@ export function updatePublicScoreboard(root, s, workspace, { unchanged = false }
   const href = section && focused.getAttribute("href");
   const match = section && focused.closest("[data-scoreboard-match]")?.dataset.scoreboardMatch;
   const pager = section && focused.dataset.spectatorPage;
-  heading.innerHTML = scoreboardHeader(s);
-  results.innerHTML = scoreboardResults(s);
+  heading.innerHTML = s.route.kind === "player" ? playerTrackingHeader(s) : scoreboardHeader(s);
+  results.innerHTML = s.route.kind === "player" ? playerTrackingResults(s) : scoreboardResults(s);
   bindPager(results, workspace);
   if (section) {
     const replacement = Array.from(section.querySelectorAll("a[href],button:not([disabled])")).find(
@@ -821,17 +1123,23 @@ export function renderPublicEventWorkspace(s) {
     s.route.kind === "directory"
       ? directoryView(s)
       : s.data
-        ? s.route.kind === "event"
-          ? childCards(s)
-          : s.route.kind === "scoreboard"
-            ? scoreboardView(s)
-            : s.route.kind === "tournament"
-              ? tournamentView(s)
-              : s.route.kind === "standings"
-                ? standingsView(s)
-                : tournamentHeading(s) + matchCard(s.data.match, s.route, true)
+        ? s.route.kind === "player"
+          ? playerTrackingView(s)
+          : s.route.kind === "event"
+            ? childCards(s)
+            : s.route.kind === "scoreboard"
+              ? scoreboardView(s)
+              : s.route.kind === "tournament"
+                ? tournamentView(s)
+                : s.route.kind === "bracket"
+                  ? bracketView(s)
+                  : s.route.kind === "standings"
+                    ? standingsView(s)
+                    : tournamentHeading(s) + matchCard(s.data.match, s.route, true)
         : '<div class="spectator-breadcrumb">' +
-          link("All Events", { kind: "directory" }) +
+          (s.route.kind === "player"
+            ? link("All Players", { kind: "players" })
+            : link("All Events", { kind: "directory" })) +
           "</div>";
   return (
     '<div class="spectator-public-workspace"><div class="spectator-refresh"><span role="status" data-spectator-confirmed>' +
@@ -850,12 +1158,13 @@ export function bindPublicEventWorkspace(root, workspace) {
     e.preventDefault();
     workspace.setFilters(Object.fromEntries(new FormData(e.currentTarget)));
   });
-  root
-    .querySelector("[data-spectator-refresh]")
-    ?.addEventListener(
-      "click",
-      () => void workspace.refresh({ background: workspace.state().route.kind === "directory" })
-    );
+  root.querySelector("[data-spectator-refresh]")?.addEventListener(
+    "click",
+    () =>
+      void workspace.refresh({
+        background: ["directory", "player", "bracket"].includes(workspace.state().route.kind),
+      })
+  );
   root
     .querySelector("[data-spectator-clear]")
     ?.addEventListener("click", () => workspace.clearFilters());
@@ -866,6 +1175,7 @@ export function bindPublicEventWorkspace(root, workspace) {
     .querySelector("[data-spectator-match-filter]")
     ?.addEventListener("change", (e) => workspace.setMatchFilter(e.target.value));
   bindPager(root, workspace);
+  bindBracketControls(root, workspace);
 }
 function bindPager(root, workspace) {
   root
