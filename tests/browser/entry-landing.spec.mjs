@@ -1353,9 +1353,22 @@ test("director creates a private event, configures a tournament and restores its
   await expect(tournament.locator("[name=qualification_rounds]")).toBeHidden();
   await tournament.locator("[name=format]").selectOption("fixed_doubles");
   await expect(tournament.locator("[data-capacity-hint]")).toContainText("teams");
+  await expect(tournament.locator("[name=entry_capacity]")).toHaveAttribute("max", "128");
   await tournament.locator("[name=entry_capacity]").fill("24");
   await expect(tournament.locator("[data-setup-summary]")).toContainText("24 teams");
   await tournament.locator("[name=format]").selectOption("doubles_swap");
+  await expect(tournament.locator("[name=entry_capacity]")).toHaveAttribute("max", "256");
+  await tournament.locator("[name=rounders_elimination_team_size]").selectOption("1");
+  await expect(tournament.locator("[name=entry_capacity]")).toHaveAttribute("max", "128");
+  await tournament.locator("[name=entry_capacity]").fill("129");
+  expect(
+    await tournament
+      .locator("[name=entry_capacity]")
+      .evaluate((input) => input.validity.rangeOverflow)
+  ).toBe(true);
+  await tournament.locator("[name=rounders_elimination_team_size]").selectOption("2");
+  await expect(tournament.locator("[name=entry_capacity]")).toHaveAttribute("max", "256");
+  await tournament.locator("[name=entry_capacity]").fill("24");
   await expect(tournament.locator("[data-setup-summary]")).toContainText("24 players");
   await expect(tournament.locator("[name=qualification_rounds]")).toBeVisible();
   await expect(tournament.locator("[name=seeding_method]")).toHaveValue("qualification");

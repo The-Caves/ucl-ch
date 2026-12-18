@@ -429,3 +429,25 @@ test("event and tournament configuration layouts preserve the existing private d
   assert.equal((tForm.match(/name="description"/g) || []).length, 1);
   assert.equal((tForm.match(/type="submit"/g) || []).length, 1);
 });
+
+test("registration capacity follows elimination entries, including rounders team size", () => {
+  for (const [format, teamSize, maximum] of [
+    ["singles", "", 128],
+    ["fixed_doubles", "", 128],
+    ["blind_draw_doubles", "", 256],
+    ["singles_swap", "1", 128],
+    ["singles_swap", "2", 256],
+    ["doubles_swap", "1", 128],
+    ["doubles_swap", "2", 256],
+  ]) {
+    const values = new FormData();
+    values.set("format", format);
+    if (teamSize) values.set("rounders_elimination_team_size", teamSize);
+    values.set("entry_capacity", String(maximum));
+    assert.equal(competitionFields("create_tournament", values).entry_capacity, String(maximum));
+    values.set("entry_capacity", String(maximum + 1));
+    assert.throws(() => competitionFields("create_tournament", values), /launch limit/);
+    values.set("entry_capacity", "");
+    assert.equal(competitionFields("create_tournament", values).entry_capacity, "");
+  }
+});

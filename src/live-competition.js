@@ -403,8 +403,12 @@ export function renderRounders(eventId, tournamentId, data) {
           [
             [1, "Singles"],
             [2, "Doubles"],
-          ],
-          t.format === "doubles_swap" ? 2 : 1
+          ].filter(
+            ([size]) =>
+              t.rounders_elimination_team_size == null ||
+              size === Number(t.rounders_elimination_team_size)
+          ),
+          Number(t.rounders_elimination_team_size ?? (t.format === "doubles_swap" ? 2 : 1))
         )}</select></label><label>Pairing Method<select name="pairing">${options(
           Object.entries(names).filter(([key]) => !["ppr", "record"].includes(key)),
           t.pairing_method || "top_bottom"
