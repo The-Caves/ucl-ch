@@ -41,6 +41,16 @@ import { createAuthIdentityBoundary, changedIdentityError } from "./auth-identit
 import { loadMyPlayerRegistrations, setPlayerRegistration } from "./player-registration-service.js";
 import { setSpectatorPublication } from "./public-spectator-service.js";
 import {
+  createPublicEventWorkspace,
+  renderPublicEventWorkspace,
+  bindPublicEventWorkspace,
+  updatePublicDirectory,
+  parsePublicEventRoute,
+  publicEventRoute,
+  directoryRoute,
+  playerDirectoryRoute,
+} from "./public-event-workspace.js";
+import {
   spectatorHome,
   spectatorEvents,
   publicHeaderNav,
@@ -2392,6 +2402,43 @@ let realAccount = null,
   stagingRequestSeq = 0,
   accountLoadSeq = 0;
 const authIdentity = createAuthIdentityBoundary(reconcileAccountIdentity);
+const publicEvents = createPublicEventWorkspace({
+  onChange: (state, { unchanged, background }) => {
+    if (entryMode !== "staging" || stagingTab !== "events" || settingsOrigin) return;
+    if (
+      background &&
+      state.route.kind === "directory" &&
+      updatePublicDirectory($("#view"), state, publicEvents, { unchanged })
+    )
+      return;
+    const confirmed = document.querySelector("[data-spectator-confirmed]");
+    if (unchanged && confirmed && state.data)
+      confirmed.textContent =
+        "Last Confirmed " + new Date(state.data.observed_at).toLocaleTimeString();
+    else render();
+  },
+});
+function openPublicEventRoute(route) {
+  ++stagingRequestSeq;
+  stagingLoading = false;
+  stagingTab = "events";
+  entryMode = "staging";
+  entryMessage = "";
+  publicEvents.open(route);
+}
+function handlePublicHash() {
+  const route = parsePublicEventRoute(location.hash);
+  if (!route) return false;
+  if (route.kind === "players") {
+    if (entryMode !== "staging" || stagingTab !== "players") {
+      entryMode = "staging";
+      stagingTab = "players";
+      publicEvents.close();
+      void loadStagingPlayers("");
+    }
+  } else openPublicEventRoute(route);
+  return true;
+}
 let scopedAccount = null;
 async function accountConnection(actor, scope = authIdentity.capture(actor)) {
   if (!authIdentity.current(scope) || scope.actor !== actor) throw changedIdentityError();
@@ -2755,13 +2802,13 @@ async function openStagingDirectory(tab = "players", search = "") {
     if (tab === "players" && playerRoute() === "players") return loadStagingPlayers(search);
     return navigatePlayer(tab === "events" ? "events" : "players");
   }
-  stagingTab = tab === "events" ? "events" : "players";
+  const target = tab === "events" ? directoryRoute : playerDirectoryRoute;
+  if (location.hash !== target) history.pushState(null, "", target);
   entryMode = "staging";
   entryMessage = "";
-  if (stagingTab === "players") return loadStagingPlayers(search);
-  ++stagingRequestSeq;
-  stagingLoading = false;
-  render();
+  if (tab === "events") return openPublicEventRoute({ kind: "directory" });
+  publicEvents.close();
+  return loadStagingPlayers(search);
 }
 
 async function resendEntryConfirmation() {
@@ -2802,6 +2849,8 @@ function showEntry(mode, message = "") {
   if (directorAwaitingAccess() && !["updatepassword", "forgot"].includes(mode)) mode = "pending";
   if (isPlatformAdmin() && ["apply", "mystats"].includes(mode)) mode = "account";
   if (mode === "account" && realAccount) history.replaceState(history.state, "", accountRoute());
+  else if (mode !== "staging" && parsePublicEventRoute(location.hash))
+    history.replaceState(history.state, "", location.pathname + location.search);
   entryMode = mode;
   entryMessage = message;
   render();
@@ -2842,13 +2891,17 @@ function reconcileAccountIdentity(next, previous) {
   if (!next.actor) {
     if (hasAccountRoute()) history.replaceState(null, "", location.pathname + location.search);
     if (["account", "apply", "pending", "restoring"].includes(entryMode)) showEntry("landing");
+    else if (entryMode === "staging" && stagingTab === "players")
+      void loadStagingPlayers(stagingSearch);
     else render();
     return;
   }
   // Never await an Auth SDK API inside onAuthStateChange: it holds the session lock.
   // Invalidate and remove old UI now; obtain server-derived roles on the next task.
   if (entryMode === "updatepassword" || entryMode === "demo") return;
-  if (entryMode !== "browse" || previous.actor) showEntry("restoring");
+  if (entryMode !== "staging" && (entryMode !== "browse" || previous.actor)) showEntry("restoring");
+  else if (entryMode === "staging" && stagingTab === "players")
+    void loadStagingPlayers(stagingSearch);
   else render();
   const seq = accountLoadSeq;
   setTimeout(() => {
@@ -2962,6 +3015,13 @@ async function refreshRealAccount({ autoRestore = false, scope = null } = {}) {
     clearAccountFavorites();
   } else if (!directorAwaitingAccess()) await loadAccountFavorites(client, result.user.id);
   if (seq !== accountLoadSeq) return;
+  // Public routes are an independent anonymous workspace, even for a pending
+  // director. Only explicit account navigation enters the approval gate.
+  if (autoRestore && entryMode === "staging" && parsePublicEventRoute(location.hash)) {
+    const accountButton = $("#view [data-action='entryaccount']");
+    if (accountButton) accountButton.textContent = "My Account";
+    return;
+  }
   if (directorAwaitingAccess()) showEntry("pending");
   else if (!autoRestore || ["landing", "restoring"].includes(entryMode)) {
     if (entryDirectorIntent && nextRoles.length && !isPlatformAdmin())
@@ -4765,11 +4825,46 @@ function restoreStatsReturn() {
 function returnFromSettings() {
   const y = settingsOrigin?.scroll || 0;
   settingsOrigin = null;
-  render();
+  // The public workspace may already be active on this same hash. Render
+  // explicitly before revalidation rather than relying on open() to notify.
+  const route = parsePublicEventRoute(location.hash);
+  if (route) {
+    const same =
+      entryMode === "staging" &&
+      (route.kind === "players"
+        ? stagingTab === "players"
+        : stagingTab === "events" &&
+          publicEventRoute(publicEvents.state().route) === location.hash);
+    handlePublicHash();
+    render();
+    if (same) {
+      if (route.kind === "players") void loadStagingPlayers(stagingSearch);
+      else void publicEvents.refresh();
+    }
+  } else render();
   requestAnimationFrame(() => window.scrollTo({ top: y, behavior: "instant" }));
 }
+window.addEventListener("hashchange", () => {
+  if (settingsOrigin && history.state?.uclSettings) return;
+  if (handlePublicHash()) window.scrollTo(0, 0);
+  else if (entryMode === "staging" && !hasAccountRoute()) showEntry("landing");
+});
 window.addEventListener("popstate", () => {
-  if (settingsOrigin) returnFromSettings();
+  // Settings shares the originating hash. History state, not the hash alone,
+  // determines whether Back closes it or Forward restores it.
+  if (history.state?.uclSettings && parsePublicEventRoute(location.hash)) {
+    settingsOrigin = { scroll: history.state.scroll || 0 };
+    handlePublicHash();
+    render();
+    window.scrollTo(0, 0);
+    return;
+  }
+  if (settingsOrigin) {
+    returnFromSettings();
+    return;
+  }
+  if (handlePublicHash()) return;
+  if (realAccount && hasAccountRoute() && directorAwaitingAccess()) showEntry("pending");
   else if (realAccount && hasAccountRoute() && !directorAwaitingAccess()) {
     entryMode = "account";
     resetDirectorFilters();
@@ -4892,6 +4987,7 @@ function bindStatCharts() {
   }
 }
 function render() {
+  if (entryMode !== "staging" || stagingTab !== "events") publicEvents.close();
   registrationWorkspace.sync(
     !settingsOrigin && memberWorkspace() && playerRoute() === "events" ? realAccount.user.id : null
   );
@@ -5050,6 +5146,8 @@ function render() {
               loading: stagingLoading,
               error: stagingError,
               signedIn: Boolean(realAccount),
+              eventsHtml:
+                stagingTab === "events" ? renderPublicEventWorkspace(publicEvents.state()) : null,
             })
           : entryMode === "pending"
             ? directorPendingView({ applications: realApplications, message: entryMessage })
@@ -5164,6 +5262,8 @@ function render() {
       };
       void loadDirectorOperations();
     });
+    if (entryMode === "staging" && stagingTab === "events")
+      bindPublicEventWorkspace($("#view"), publicEvents);
     $("#uclStagingSearch")?.addEventListener("submit", (e) => {
       e.preventDefault();
       void openStagingDirectory(
@@ -6073,7 +6173,7 @@ document.addEventListener("click", (e) => {
   if (action === "settings") {
     if (!settingsOrigin) {
       settingsOrigin = { scroll: window.scrollY };
-      history.pushState({ uclSettings: true }, "", location.href);
+      history.pushState({ uclSettings: true, scroll: settingsOrigin.scroll }, "", location.href);
       render();
       window.scrollTo({ top: 0, behavior: "instant" });
     }
@@ -7161,12 +7261,32 @@ try {
       "This email link could not be used. If you already confirmed your email, try signing in. Otherwise, request a new link from the account confirmation screen."
     );
   } else {
-    if (hasAccountRoute()) entryMode = "restoring";
-    render();
+    if (handlePublicHash()) {
+      /* Direct public links are account-independent. */
+    } else {
+      if (hasAccountRoute()) entryMode = "restoring";
+      render();
+    }
   }
 } catch (error) {
   showStartupError(error);
 }
+const publicEventActive = () =>
+  entryMode === "staging" && stagingTab === "events" && !settingsOrigin;
+function revalidatePublicEvents(immediate = false) {
+  if (publicEventActive())
+    void publicEvents.revalidate({
+      visible: document.visibilityState === "visible",
+      online: navigator.onLine,
+      immediate,
+    });
+}
+window.addEventListener("online", () => revalidatePublicEvents(true));
+window.addEventListener("offline", () => {
+  if (publicEventActive()) publicEvents.disconnected();
+});
+document.addEventListener("visibilitychange", () => revalidatePublicEvents(true));
+setInterval(revalidatePublicEvents, 5000);
 // Restore a real session only on the welcome page; spectators can browse even if
 // the auth CDN is unreachable. Never treat local demo identities as secure sessions.
 getUclAuth()
