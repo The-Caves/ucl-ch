@@ -200,3 +200,13 @@ See [Phase 2 — Private competition setup](PHASE_2_COMPETITION.md) for the data
 - [ ] League-approved official CSR/PPR calibration, publication and official correction policy; candidate ratings do not determine eligibility.
 - [ ] Director UI polish and remaining automated Auth integration checks.
 - [ ] Later owner-led physical-device pilot (director laptop, Android tablet, spectator phone), not a blocker for ongoing development; complete before venue/organization demonstration.
+
+### Milestone 3 — live infrastructure and reliability (December 17, 2026)
+
+The [consolidated roadmap](DEVELOPMENT_ROADMAP.md) is authoritative for current milestones and handoffs.
+
+- [x] 3.1–3.3: private Realtime invalidation implementation with authorized snapshot recovery and fallback polling, durable submitted-round receipt recovery, independent board heartbeat/battery status and live bracket scores.
+- [x] 3.4–3.7: venue-owned eligible/held queue and explicit recommended assignment, cross-tournament rotation and shared participant availability, Rounders and double-elimination pacing, audited atomic board moves. Staging migration 20261218035354. No roster changes or result changes permitted during board moves.
+- [ ] 3.8: independently authenticated sessions, real Realtime sockets, conflicting concurrent operations and disconnect/reconnect/outage recovery. SQL role simulation and mocked browser journeys do not establish actual socket delivery or concurrency.
+- [ ] 3.9: query/index and multi-event capacity validation; 64/128-entry queue tests and venue-scale latency measurements.
+- [ ] Owner-led physical pilot (Milestone 6); official rating publication (Milestone 7) remain deferred.

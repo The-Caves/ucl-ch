@@ -3356,6 +3356,7 @@ async function submitLiveCommand(event) {
       "share",
       "share_revoke",
       "release",
+      "move_board",
       "freeze_tournament",
       "resume_tournament",
       "forfeit",
@@ -3375,6 +3376,8 @@ async function submitLiveCommand(event) {
         share: "Create a private 24-hour spectator code?",
         share_revoke: "Revoke spectator access?",
         release: "Release this board? Saved rounds remain on the match.",
+        move_board:
+          "Move this match to the selected physical board? The score, saved rounds, players and pause state stay with the match. Tablets remain paired to their physical boards.",
         freeze_tournament: "Pause all scoring and new match assignments for this tournament?",
         resume_tournament: "Resume all tournament scoring and assignments?",
         substitution_apply:
@@ -3411,6 +3414,22 @@ async function submitLiveCommand(event) {
       response = await client.rpc("competition_rounders_finish", {
         p_event: eventId,
         p_tournament: fd.get("tournament"),
+      });
+    else if (command === "assign_next")
+      response = await client.rpc("competition_assign_next", {
+        p_event: eventId,
+        p_board: board,
+        p_match: match,
+        p_version: Number(version),
+      });
+    else if (command === "move_board")
+      response = await client.rpc("competition_move_board", {
+        p_event: eventId,
+        p_source: board,
+        p_destination: fd.get("destination_board"),
+        p_match: match,
+        p_version: Number(version),
+        p_reason: fd.get("reason"),
       });
     else if (command === "share" || command === "share_revoke")
       response = await client.rpc("competition_spectator_share", {
@@ -3543,7 +3562,12 @@ async function submitLiveCommand(event) {
         code: response.data.pairing_code || response.data.share_code,
       };
     else if (command === "revoke" || command === "share_revoke") liveInvite = null;
-    entryMessage = "Saved.";
+    entryMessage =
+      command === "move_board"
+        ? "Match moved. Scores and round history preserved."
+        : command === "assign_next"
+          ? "Recommended match assigned."
+          : "Saved.";
     if (command === "rounders_finish") navigateDirector(route.replace(/\/rounders$/, "/bracket"));
     else void loadDirectorOperations(client);
   } catch (error) {
@@ -3755,8 +3779,22 @@ async function pollDirectorLive() {
       const openWaves = Array.from(document.querySelectorAll(".live-rounder-wave")).map(
         (el) => el.open
       );
+      const heldOpen = document.querySelector("[data-queue-held]")?.open;
+      const openMoves = new Set(
+        Array.from(
+          document.querySelectorAll("[data-move-board][open]"),
+          (el) => el.dataset.moveBoard
+        )
+      );
       directorOperations = { ...directorOperations, [key]: r.data };
       render();
+      if (key === "floor") {
+        const holds = document.querySelector("[data-queue-held]");
+        if (holds) holds.open = Boolean(heldOpen);
+        document.querySelectorAll("[data-move-board]").forEach((el) => {
+          el.open = openMoves.has(el.dataset.moveBoard);
+        });
+      }
       if (position) {
         const slider = document.querySelector("[data-comp-bracket-zoom]");
         const nextViewport = document.querySelector(".comp-bracket-viewport");

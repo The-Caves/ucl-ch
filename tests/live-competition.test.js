@@ -354,3 +354,76 @@ test("event closure and reopening do not present registration edits", () => {
   assert.match(forfeits, /Undo Forfeit and Resume Match/);
   assert.doesNotMatch(forfeits, /repair_winner_request/);
 });
+
+test("board scheduling exposes recommendation, exact counts, and separate escaped holds", () => {
+  const eligible = { ...match, id: "eligible", version: 9, status: "ready", resuming: true };
+  const held = {
+    ...match,
+    id: "blocked",
+    status: "ready",
+    hold_code: "player_busy",
+    busy_boards: ["<Board 1>"],
+  };
+  const html = renderBoardFloor(e, {
+    event_name: "QA",
+    queue_policy: "ucl-event-fair-wave-v1",
+    ready: [eligible],
+    ready_count: 260,
+    held: [held],
+    held_count: 140,
+    tournament_queue_count: 1,
+    tournament_queue: [
+      {
+        name: "<Tournament>",
+        active_count: 1,
+        ready_count: 260,
+        held_count: 140,
+        pending_count: 2,
+        completed_count: 3,
+      },
+    ],
+    boards: [
+      { id: "free", label: "Free", enabled: true },
+      { id: "off", label: "Disabled", enabled: false },
+    ],
+  });
+  assert.match(html, /Next Recommended Match/);
+  assert.match(
+    html,
+    /data-live-command="assign_next"[^>]*data-board="free"[^>]*data-match="eligible"[^>]*data-version="9"/
+  );
+  assert.match(html, /value="eligible\|9"/);
+  assert.doesNotMatch(html, /value="blocked\|/);
+  assert.doesNotMatch(html, /data-live-command="assign_next"[^>]*data-board="off"/);
+  assert.match(html, /Resume round 2/);
+  assert.match(html, /Player in another match · &lt;Board 1&gt;/);
+  assert.doesNotMatch(html, /<Board 1>/);
+  assert.match(html, /Showing 1 of 260 eligible matches/);
+  assert.match(html, /Showing 1 of 140 held matches/);
+});
+
+test("physical board move requires a reason and offers only empty enabled destinations", () => {
+  const html = renderBoardFloor(e, {
+    event_name: "QA",
+    queue_policy: "ucl-event-fair-wave-v1",
+    ready: [],
+    ready_count: 0,
+    held_count: 0,
+    boards: [
+      { id: "source", label: "Source", enabled: true, match: { ...match, frozen: true } },
+      { id: "busy", label: "Busy", enabled: true, match: { ...match, id: "other" } },
+      { id: "free", label: "<Free>", enabled: true, paired: false },
+      { id: "disabled", label: "Disabled", enabled: false },
+    ],
+  });
+  assert.match(html, /data-move-board="source"/);
+  const move = html.match(
+    /data-live-command="move_board"[^>]*data-board="source"[\s\S]*?<\/form>/
+  )[0];
+  assert.match(move, /data-version="2"/);
+  assert.match(move, /value="free">&lt;Free&gt; · Not paired/);
+  assert.doesNotMatch(move, /value="(source|busy|disabled)"/);
+  assert.match(move, /name="reason" required minlength="3"/);
+  assert.match(html, /Scoring paused by the director/);
+  assert.match(html, /No eligible match right now/);
+});

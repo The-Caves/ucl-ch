@@ -904,6 +904,8 @@ async function mockCompetitionAuth(page) {
         return{data:{event:getEvent(),tournament,board_count:0,entry_count:roster.filter(r=>r.status!=="withdrawn").length,roster_count:roster.length,roster,seed_plan:getPlan(args.p_tournament),bracket_generated:!!sessionStorage.getItem("competition-bracket:"+args.p_tournament)}};
       }
       if(name==="competition_board_floor"){
+        const queue=sessionStorage.getItem("qa-board-queue");
+        if(queue)return {data:JSON.parse(queue)};
         const boards=JSON.parse(sessionStorage.getItem("qa-live-boards")||"[]");
         return{data:{event_name:getEvent().name,event_status:getEvent().status,boards,ready:[],ready_count:0,recent:[]}};
       }
@@ -957,6 +959,19 @@ async function mockCompetitionAuth(page) {
           return{data:{changed:true,result:{frozen:t.frozen,revision:t.revision}}};
         }
         return{error:{message:"Invalid control"}};
+      }
+      if(name==="competition_assign_next"){
+        const floor=JSON.parse(sessionStorage.getItem("qa-board-queue")),board=floor.boards.find(b=>b.id===args.p_board),m=floor.ready[0];
+        if(args.p_event!==getEvent().id||!board?.enabled||board.match||m?.id!==args.p_match||m.version!==args.p_version)return{error:{message:"Recommendation changed"}};
+        board.match={...m,status:"live",version:m.version+1};floor.ready.shift();floor.ready_count--;
+        sessionStorage.setItem("qa-board-queue",JSON.stringify(floor));return{data:{changed:true,match:board.match}};
+      }
+      if(name==="competition_move_board"){
+        const floor=JSON.parse(sessionStorage.getItem("qa-board-queue")),src=floor.boards.find(b=>b.id===args.p_source),dst=floor.boards.find(b=>b.id===args.p_destination);
+        if(args.p_event!==getEvent().id||!src?.match||src.match.id!==args.p_match||src.match.version!==args.p_version||!dst?.enabled||dst.match||!args.p_reason)return{error:{message:"Move not allowed"}};
+        dst.match={...src.match,version:src.match.version+1};src.match=null;
+        for(const m of floor.held)m.busy_boards=m.busy_boards.map(label=>label===src.label?dst.label:label);
+        sessionStorage.setItem("qa-board-queue",JSON.stringify(floor));return{data:{changed:true,match:dst.match}};
       }
       if(name==="competition_board_command"){
         const boards=JSON.parse(sessionStorage.getItem("qa-live-boards")||"[]");
@@ -1758,4 +1773,159 @@ test("director reopens closed event and previews a winner correction on an older
   await correction.getByRole("button", { name: "Preview Winner Repair" }).click();
   await expect(page.getByRole("heading", { name: "Repair Review" })).toBeVisible();
   await expect(page.getByText("Round 1 · Proposed score:", { exact: false })).toBeVisible();
+});
+
+test("director dispatches an eligible recommendation and moves a scored match without changing its identity", async ({
+  page,
+}) => {
+  const event = {
+    id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    organization_id: "12345678-1234-1234-1234-123456789abc",
+    name: "QA Queue Event",
+    status: "live",
+    time_zone: "America/New_York",
+  };
+  const tournament = {
+    id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    event_id: event.id,
+    name: "QA Singles",
+    format: "singles",
+    status: "live",
+    revision: 3,
+  };
+  const match = {
+    id: "active-match",
+    tournament_id: tournament.id,
+    tournament_name: tournament.name,
+    match_number: 1,
+    a: "QA Alice",
+    b: "QA Bob",
+    a_members: [{ id: "alice", name: "QA Alice" }],
+    b_members: [{ id: "bob", name: "QA Bob" }],
+    status: "live",
+    score_a: 12,
+    score_b: 0,
+    version: 2,
+    next_round: 2,
+    rounds: [
+      {
+        round_number: 1,
+        a_thrower_id: "alice",
+        b_thrower_id: "bob",
+        a_in: 4,
+        a_on: 0,
+        b_in: 0,
+        b_on: 0,
+      },
+    ],
+  };
+  const recommended = {
+    ...match,
+    id: "recommended",
+    match_number: 2,
+    a: "QA Cara",
+    b: "QA Drew",
+    a_members: [{ id: "cara", name: "QA Cara" }],
+    b_members: [{ id: "drew", name: "QA Drew" }],
+    status: "ready",
+    score_a: 0,
+    version: 1,
+    next_round: 1,
+    rounds: [],
+  };
+  const held = {
+    ...recommended,
+    id: "held-match",
+    match_number: 3,
+    tournament_name: "QA Doubles",
+    a: "QA Alice / QA Eve",
+    hold_code: "player_busy",
+    busy_boards: ["QA Board 1"],
+  };
+  const floor = {
+    event_name: event.name,
+    event_status: event.status,
+    queue_policy: "ucl-event-fair-wave-v1",
+    ready: [recommended],
+    ready_count: 1,
+    held: [held],
+    held_count: 1,
+    recent: [],
+    tournament_queue: [
+      {
+        id: tournament.id,
+        name: tournament.name,
+        active_count: 1,
+        ready_count: 1,
+        held_count: 0,
+        pending_count: 0,
+        completed_count: 0,
+      },
+    ],
+    tournament_queue_count: 1,
+    boards: [
+      { id: "board1", label: "QA Board 1", enabled: true, paired: true, match },
+      { id: "board2", label: "QA Board 2", enabled: true, paired: true },
+      { id: "board3", label: "QA Board 3", enabled: true, paired: true },
+      { id: "board4", label: "QA Board 4", enabled: false },
+    ],
+  };
+  await page.addInitScript(
+    ({ event, tournament, floor }) => {
+      if (!sessionStorage.getItem("competition-event")) {
+        sessionStorage.setItem("competition-event", JSON.stringify(event));
+        sessionStorage.setItem("competition-tournaments", JSON.stringify([tournament]));
+        sessionStorage.setItem("qa-board-queue", JSON.stringify(floor));
+      }
+    },
+    { event, tournament, floor }
+  );
+  await mockCompetitionAuth(page);
+  await page.goto("/");
+  await page.locator('[data-action="entrylogin"]').click();
+  await page.locator("[name=email]").fill("qa@example.invalid");
+  await page.locator("[name=password]").fill("not-real-password");
+  await page.locator("#uclAuthSubmit").click();
+  await expect(page.locator("#view h1")).toHaveText("Director Dashboard");
+  await page.getByRole("link", { name: "Manage Events", exact: false }).click();
+  await page.getByRole("link", { name: "Manage Event", exact: true }).click();
+  await page.getByRole("link", { name: "Board Control", exact: true }).click();
+  await expect(page.getByText("Next Recommended Match", { exact: true })).toBeVisible();
+  await page.locator("[data-queue-held] summary").click();
+  await expect(
+    page.getByText("Player in another match · QA Board 1", { exact: true })
+  ).toBeVisible();
+  const board = (label) =>
+    page
+      .locator(".live-board-card")
+      .filter({ has: page.getByRole("heading", { name: label, exact: true }) });
+  const second = board("QA Board 2");
+  await expect(second.locator("[name=assignment] option")).toHaveCount(1);
+  await expect(second.locator("[name=assignment]")).toHaveValue("recommended|1");
+  await second.getByRole("button", { name: "Assign Recommended Match" }).click();
+  await expect(second.getByRole("heading", { name: "Round 1", exact: true })).toBeVisible();
+  const first = board("QA Board 1"),
+    third = board("QA Board 3");
+  await first.getByText("Move Match to Another Board", { exact: true }).click();
+  await expect(first.locator("[name=destination_board] option")).toHaveCount(2);
+  await first.getByLabel("Destination Board").selectOption("board3");
+  await first
+    .locator('[data-live-command="move_board"] [name=reason]')
+    .fill("Tablet needs charging");
+  page.once("dialog", (d) => d.accept());
+  await first.getByRole("button", { name: "Move Match", exact: true }).click();
+  await expect(third.getByRole("heading", { name: "Round 2", exact: true })).toBeVisible();
+  await expect(third.locator("[data-live-score]")).toHaveAttribute("data-match", "active-match");
+  await expect(third.locator("[data-live-score]")).toHaveAttribute("data-version", "3");
+  await expect(first.getByRole("heading", { name: "Round 2", exact: true })).toHaveCount(0);
+  if ((await page.locator("[data-queue-held]").getAttribute("open")) === null)
+    await page.locator("[data-queue-held] summary").click();
+  await expect(
+    page.getByText("Player in another match · QA Board 3", { exact: true })
+  ).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => JSON.parse(sessionStorage.getItem("qa-board-queue")).boards[2].match.score_a
+    )
+  ).toBe(12);
 });
