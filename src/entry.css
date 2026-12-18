@@ -2853,3 +2853,282 @@ body.entry-screen.entry-player > .entry-settings-trigger {
 .comp-filter.portfolio-search input::placeholder {
   font-weight: 400;
 }
+
+/* Published spectator workspace — separate from the browser-local QA preview. */
+.spectator-public-workspace {
+  --spectator-panel: #fff;
+  --spectator-soft: #edf3f9;
+  --spectator-ink: #17334e;
+  --spectator-muted: #52677d;
+  --spectator-edge: #cad7e4;
+  --spectator-green: #167850;
+  --spectator-green-bg: #e4f5eb;
+  color: var(--spectator-ink);
+}
+html[data-theme="dark"] .spectator-public-workspace {
+  --spectator-panel: #1b2b3c;
+  --spectator-soft: #253b50;
+  --spectator-ink: #e5edf6;
+  --spectator-muted: #aebfd1;
+  --spectator-edge: #40586e;
+  --spectator-green: #8de0ad;
+  --spectator-green-bg: #183d34;
+}
+.staging-directory .spectator-public-workspace {
+  background: var(--spectator-panel);
+  border: 1px solid var(--spectator-edge);
+  border-radius: 12px;
+  padding: clamp(12px, 2vw, 24px);
+}
+.spectator-public-workspace :is(h2, h3, p) {
+  color: var(--spectator-ink);
+  overflow-wrap: anywhere;
+}
+.spectator-public-workspace .spectator-muted,
+.spectator-public-workspace .spectator-date {
+  color: var(--spectator-muted);
+  font-size: 0.88rem;
+}
+.spectator-public-workspace .spectator-refresh,
+.spectator-public-workspace .spectator-card-top,
+.spectator-public-workspace .spectator-section-heading,
+.spectator-public-workspace .spectator-pager,
+.spectator-public-workspace .spectator-subnav,
+.spectator-public-workspace .spectator-card-links,
+.spectator-public-workspace .spectator-breadcrumb {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.spectator-public-workspace .spectator-refresh {
+  justify-content: flex-end;
+  min-height: 40px;
+  color: var(--spectator-muted);
+  font-size: 0.8rem;
+  margin-bottom: 12px;
+}
+.spectator-public-workspace .spectator-refresh button,
+.spectator-public-workspace .spectator-pager button {
+  margin: 0;
+}
+.spectator-public-workspace .spectator-filters {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  padding: 16px;
+  background: var(--spectator-soft);
+  border: 1px solid var(--spectator-edge);
+  border-radius: 10px;
+}
+.spectator-public-workspace .spectator-query {
+  grid-column: span 2;
+}
+.spectator-public-workspace label {
+  display: grid;
+  gap: 6px;
+  color: var(--spectator-ink);
+  font-size: 0.82rem;
+  font-weight: 700;
+  min-width: 0;
+}
+.spectator-public-workspace :is(input, select) {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--spectator-edge);
+  border-radius: 6px;
+  background: var(--spectator-panel);
+  color: var(--spectator-ink);
+  font: inherit;
+  min-height: 44px;
+  padding: 8px;
+}
+.spectator-public-workspace .spectator-filter-actions {
+  grid-column: span 2;
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.spectator-public-workspace .spectator-section-heading {
+  justify-content: space-between;
+  margin: 20px 0 12px;
+}
+.spectator-public-workspace .spectator-section-heading h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+.spectator-public-workspace .spectator-section-heading > span {
+  color: var(--spectator-muted);
+  font-size: 0.8rem;
+}
+.spectator-public-workspace .spectator-card-grid,
+.spectator-public-workspace .spectator-match-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.spectator-public-workspace :is(.spectator-event-card, .spectator-match-card) {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  border: 1px solid var(--spectator-edge);
+  border-radius: 10px;
+  padding: 15px;
+  background: var(--spectator-panel);
+}
+.spectator-public-workspace .spectator-event-card h3,
+.spectator-public-workspace .spectator-event-card p,
+.spectator-public-workspace .spectator-match-card p {
+  margin: 0;
+}
+.spectator-public-workspace .spectator-card-top {
+  justify-content: space-between;
+  color: var(--spectator-muted);
+  font-weight: 700;
+  font-size: 0.83rem;
+}
+.spectator-public-workspace .spectator-status {
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.78rem;
+  font-weight: 800;
+  border-radius: 999px;
+  padding: 5px 10px;
+  color: var(--spectator-ink);
+  background: var(--spectator-soft);
+  align-self: flex-start;
+}
+.spectator-public-workspace .spectator-status.is-live,
+.spectator-public-workspace .spectator-status.is-final {
+  color: var(--spectator-green);
+  background: var(--spectator-green-bg);
+}
+.spectator-public-workspace .spectator-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 42px;
+  border-radius: 6px;
+  padding: 8px 12px;
+  border: 1px solid var(--spectator-edge);
+  color: var(--spectator-ink);
+  background: var(--spectator-soft);
+  font-weight: 700;
+  text-align: center;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.spectator-public-workspace .spectator-link.primary {
+  background: var(--ucl-navy);
+  color: #fff;
+  border-color: var(--ucl-navy);
+}
+html[data-theme="dark"] .spectator-public-workspace .spectator-link.primary {
+  background: #32658f;
+  border-color: #32658f;
+}
+.spectator-public-workspace :is(a, button, input, select):focus-visible {
+  outline: 3px solid #2494d6;
+  outline-offset: 3px;
+}
+.spectator-public-workspace .spectator-event-card > .spectator-link {
+  margin-top: auto;
+}
+.spectator-public-workspace .spectator-event-hero {
+  display: grid;
+  gap: 8px;
+  padding: 20px;
+  margin: 14px 0;
+  border-radius: 10px;
+  background: var(--spectator-soft);
+  border-left: 4px solid var(--ucl-red);
+}
+.spectator-public-workspace .spectator-event-hero h2,
+.spectator-public-workspace .spectator-event-hero p {
+  margin: 0;
+  text-align: left;
+}
+.spectator-public-workspace .spectator-score {
+  overflow: hidden;
+  border: 1px solid var(--spectator-edge);
+  border-radius: 7px;
+}
+.spectator-public-workspace .spectator-score-side {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  padding: 12px;
+  background: var(--spectator-soft);
+  overflow-wrap: anywhere;
+}
+.spectator-public-workspace .spectator-score-side + .spectator-score-side {
+  border-top: 1px solid var(--spectator-edge);
+}
+.spectator-public-workspace .spectator-score-side.is-winner {
+  background: var(--spectator-green-bg);
+  color: var(--spectator-green);
+}
+.spectator-public-workspace .spectator-score-side small {
+  display: block;
+  font-weight: 750;
+  font-size: 0.74rem;
+}
+.spectator-public-workspace .spectator-score-side strong {
+  font-size: 1.6rem;
+  font-variant-numeric: tabular-nums;
+}
+.spectator-public-workspace .spectator-outcome {
+  font-weight: 800;
+  color: var(--spectator-ink);
+}
+.spectator-public-workspace .spectator-pager {
+  justify-content: center;
+  margin: 18px 0 0;
+}
+.spectator-public-workspace .spectator-empty {
+  color: var(--spectator-muted);
+  padding: 24px 12px;
+  text-align: center;
+  border: 1px dashed var(--spectator-edge);
+  border-radius: 8px;
+  margin: 12px 0;
+}
+.spectator-public-workspace .spectator-standings {
+  overflow-x: auto;
+}
+.spectator-public-workspace .spectator-standings table {
+  width: 100%;
+  min-width: 320px;
+  border-collapse: collapse;
+}
+.spectator-public-workspace .spectator-standings :is(th, td) {
+  text-align: left;
+  padding: 12px 8px;
+  color: var(--spectator-ink);
+  border-bottom: 1px solid var(--spectator-edge);
+}
+@media (max-width: 670px) {
+  .spectator-public-workspace .spectator-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 12px;
+  }
+  .spectator-public-workspace .spectator-filter-actions {
+    justify-content: stretch;
+  }
+  .spectator-public-workspace .spectator-filter-actions button {
+    flex: 1;
+  }
+  .spectator-public-workspace :is(.spectator-card-grid, .spectator-match-grid) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .spectator-public-workspace .spectator-section-heading > label {
+    flex-basis: 100%;
+  }
+  .spectator-public-workspace .spectator-card-links > a {
+    flex: 1;
+  }
+}

@@ -680,6 +680,24 @@ test("normal spectator directory reads staging instead of simulator", async ({ p
     .toBe("NC");
   await expect(page.getByText("Staging Player", { exact: true })).toBeVisible();
   await expect(page.getByText("Jordan Matthews", { exact: true })).toHaveCount(0);
+  await page.route("**/rest/v1/rpc/public_spectator_events", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      headers: {
+        "Access-Control-Allow-Origin": "*",
+        "Access-Control-Allow-Headers": "apikey,content-type",
+        "Access-Control-Allow-Methods": "POST,OPTIONS",
+      },
+      body: JSON.stringify({
+        schema_version: 1,
+        version: "a".repeat(64),
+        observed_at: "2026-12-18T12:00:00Z",
+        items: [],
+        next_offset: null,
+      }),
+    })
+  );
   await page.locator('[data-action="entrystaging:events"]').click();
   await expect(page.getByText("No published events yet.", { exact: false })).toBeVisible();
 });

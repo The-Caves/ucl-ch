@@ -1195,6 +1195,7 @@ export function stagingDirectoryView({
   loading = false,
   error = "",
   signedIn = false,
+  eventsHtml = null,
 } = {}) {
   const rows = players
     .map(
@@ -1217,7 +1218,8 @@ export function stagingDirectoryView({
     "</div>" +
     '<section class="panel entry-account-panel admin-list">' +
     (tab === "events"
-      ? '<h2>Events</h2><p class="entry-empty">No published events yet. Private event drafts are not visible to spectators.</p>'
+      ? eventsHtml ||
+        '<h2>Events</h2><p class="entry-empty">No published events yet. Private event drafts are not visible to spectators.</p>'
       : '<h2>Players</h2><form class="entry-form" id="uclStagingSearch"><label>Player Name or State<input maxlength="80" name="search" value="' +
         escapeHtml(search) +
         '" placeholder="Name or State"></label><button class="entry-button primary" type="submit">Search</button></form>' +
