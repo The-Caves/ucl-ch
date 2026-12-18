@@ -242,6 +242,43 @@ function backend() {
                 roster: [],
               },
             };
+      if (name === "competition_event_detail")
+        return {
+          data: {
+            event: { ...event },
+            tournaments: [{ ...tournament }],
+            tournament_count: 1,
+            participant_count: 1,
+            board_count: 0,
+          },
+        };
+      if (name === "set_spectator_publication") {
+        if (![ids.director, ids.secondDirector].includes(actor))
+          return { error: { code: "42501" } };
+        const target = args.p_tournament ? tournament : event;
+        if (
+          args.p_event_revision !== event.revision ||
+          args.p_event_publication_version !== event.spectator_publication_version ||
+          (args.p_tournament &&
+            (args.p_tournament_revision !== tournament.revision ||
+              args.p_tournament_publication_version !== tournament.spectator_publication_version))
+        )
+          return { error: { code: "40001" } };
+        target.spectator_published = args.p_published;
+        target.spectator_publication_version++;
+        if (!args.p_tournament && !args.p_published) {
+          tournament.spectator_published = false;
+          tournament.spectator_publication_version++;
+        }
+        return {
+          data: {
+            event_id: event.id,
+            tournament_id: args.p_tournament,
+            published: args.p_published,
+            changed: true,
+          },
+        };
+      }
       if (name === "set_player_registration") {
         if (directorStale) {
           directorStale = false;
@@ -773,6 +810,124 @@ test("pending director setting cannot pick up another authorized director's sess
   await enable.click();
   await expect(page.getByRole("button", { name: "Disable Player Registration" })).toBeVisible();
   expect(writes(server, "set_player_registration").map((c) => c.actor)).toEqual([
+    ids.secondDirector,
+  ]);
+  await other.close();
+});
+
+function publicationFixture(server) {
+  Object.assign(server.event, {
+    revision: 1,
+    spectator_published: false,
+    spectator_publication_version: 0,
+  });
+  Object.assign(server.tournament, {
+    status: "registration",
+    spectator_published: false,
+    spectator_publication_version: 0,
+  });
+}
+test("director publishes parent and child separately, requires explicit confirmation and withdraws", async ({
+  page,
+}) => {
+  const server = backend();
+  publicationFixture(server);
+  await install(page, server, ids.director);
+  await page.goto(path);
+  await expect(
+    page.getByText(
+      "Publish the scheduled event and move the tournament beyond draft before enabling public access."
+    )
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Publish Tournament Publicly" })).toHaveCount(0);
+  await page.goto("/#director/competition/" + ids.event);
+  const publish = page.getByRole("button", { name: "Publish Event Publicly" });
+  await expect(publish).toBeVisible();
+  page.once("dialog", (d) => d.dismiss());
+  await publish.click();
+  expect(writes(server, "set_spectator_publication")).toHaveLength(0);
+  page.once("dialog", (d) => d.accept());
+  await publish.click();
+  await expect(page.getByRole("button", { name: "Withdraw Public Event" })).toBeVisible();
+  expect(server.tournament.spectator_published).toBe(false);
+  await page.goto(path);
+  const child = page.getByRole("button", { name: "Publish Tournament Publicly" });
+  await expect(child).toBeVisible();
+  for (const width of [320, 390, 768, 1365]) await settleLayout(page, width);
+  await expectReadable(page.locator("form[data-spectator-publication] button"));
+  page.once("dialog", (d) => d.accept());
+  await child.click();
+  await expect(page.getByRole("button", { name: "Withdraw Public Tournament" })).toBeVisible();
+  expect(server.tournament.spectator_published).toBe(true);
+  await page.goto("/#director/competition/" + ids.event);
+  page.once("dialog", (d) => d.accept());
+  await page.getByRole("button", { name: "Withdraw Public Event" }).click();
+  await expect(publish).toBeVisible();
+  expect(server.tournament.spectator_published).toBe(false);
+  expect(
+    writes(server, "set_spectator_publication").map((c) => [
+      c.args.p_tournament,
+      c.args.p_published,
+    ])
+  ).toEqual([
+    [null, true],
+    [ids.singles, true],
+    [null, false],
+  ]);
+});
+
+test("stale publication version requires refresh and a fresh confirmation", async ({ page }) => {
+  const server = backend();
+  publicationFixture(server);
+  server.event.spectator_published = true;
+  await install(page, server, ids.director);
+  await page.goto(path);
+  const publish = page.getByRole("button", { name: "Publish Tournament Publicly" });
+  await expect(publish).toBeVisible();
+  server.tournament.spectator_publication_version++;
+  page.once("dialog", (d) => d.accept());
+  await publish.click();
+  await expect(
+    page.getByText("Publication settings changed. Refresh and review before trying again.")
+  ).toBeVisible();
+  await expect(publish).toBeDisabled();
+  expect(writes(server, "set_spectator_publication")).toHaveLength(1);
+  await page.getByRole("button", { name: "Refresh Publication Status" }).click();
+  await expect(publish).toBeEnabled();
+  expect(writes(server, "set_spectator_publication")).toHaveLength(1);
+  page.once("dialog", (d) => d.accept());
+  await publish.click();
+  await expect(page.getByRole("button", { name: "Withdraw Public Tournament" })).toBeVisible();
+  expect(
+    writes(server, "set_spectator_publication").map((c) => c.args.p_tournament_publication_version)
+  ).toEqual([0, 1]);
+});
+test("publication review cannot dispatch under a different account after cross-tab switch", async ({
+  page,
+}) => {
+  const server = backend();
+  publicationFixture(server);
+  server.event.spectator_published = true;
+  await install(page, server, ids.director);
+  await page.goto(path);
+  const publish = page.getByRole("button", { name: "Publish Tournament Publicly" });
+  await expect(publish).toBeVisible();
+  const other = await secondTab(page, server, path);
+  await page.evaluate(() => {
+    window.qaSuppressAuthEvents = true;
+    window.qaHoldBeforeBearer = "set_spectator_publication";
+  });
+  page.once("dialog", (d) => d.accept());
+  await publish.click();
+  await expect.poll(() => page.evaluate(() => typeof window.qaReleaseBearer)).toBe("function");
+  await other.evaluate((id) => window.qaSetIdentity(id), ids.secondDirector);
+  await page.evaluate(() => window.qaReleaseBearer());
+  await expect(publish).toBeEnabled();
+  expect(writes(server, "set_spectator_publication")).toHaveLength(0);
+  page.once("dialog", (d) => d.accept());
+  await publish.click();
+  await expect(page.getByRole("button", { name: "Withdraw Public Tournament" })).toBeVisible();
+  expect(writes(server, "set_spectator_publication").map((c) => c.actor)).toEqual([
     ids.secondDirector,
   ]);
   await other.close();

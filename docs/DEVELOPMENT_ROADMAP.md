@@ -92,6 +92,8 @@ Three approved migrations were applied immediately following their respective me
 **Next planned work:** Milestone 5 public spectator platform. See [Milestone 5 implementation plan](MILESTONE_5_PUBLIC_SPECTATOR_PLAN.md). 4.5–4.8 remain open and their dependencies must be coordinated; closing 4.4 does not declare all of Milestone 4 complete.
 
 ## 5 — Public spectator platform
+**5.1 review candidate:** [Public Spectator Foundation](PUBLIC_SPECTATOR_FOUNDATION.md). Explicit event + child tournament opt-ins (private by default), audited scope/version-checked director publication controls, bounded public parent/child/match/standings/player projections, safe labels and content version. Existing registration, private capability shares, rating/score ledger and privacy controls unchanged. One new migration on review branch only (43 total); staging remains at 42. Full CI and independent review required before merge or deployment; hosted validation follows later with explicit approval. 5.2–5.4 remain planned.
+
 - [ ] Nationwide live event directory with search/filters, public event hubs and event-wide scoreboards.
 - [ ] Live player search/tracking, board/opponent lookup, public match/bracket/standings and live PPR.
 - [ ] Player/event follows and notifications; historical results and leaderboards.

@@ -39,6 +39,7 @@ import { getUclAuth } from "./ucl-auth-client.js";
 import { createRegistrationWorkspace } from "./player-registration-workspace.js";
 import { createAuthIdentityBoundary, changedIdentityError } from "./auth-identity.js";
 import { loadMyPlayerRegistrations, setPlayerRegistration } from "./player-registration-service.js";
+import { setSpectatorPublication } from "./public-spectator-service.js";
 import {
   spectatorHome,
   spectatorEvents,
@@ -4005,6 +4006,81 @@ async function submitPlayerRegistrationSetting(e, scope) {
   }
 }
 
+// Publish/withdraw through the same identity-scoped transport as registration.
+async function submitSpectatorPublication(e, scope) {
+  e.preventDefault();
+  if (entryBusy || entryMode !== "account" || !directorMode() || !realAccount) return;
+  const form = e.currentTarget,
+    actor = realAccount.user.id,
+    route = location.hash;
+  const current = () =>
+    authIdentity.current(scope) &&
+    realAccount?.user?.id === actor &&
+    location.hash === route &&
+    entryMode === "account" &&
+    directorMode();
+  if (!form.isConnected || !current() || scope.actor !== actor) return;
+  const {
+    event: eventId,
+    eventRevision,
+    eventPublicationVersion,
+    tournament,
+    tournamentRevision,
+    tournamentPublicationVersion,
+    published,
+  } = form.dataset;
+  const enable = published === "true";
+  if (
+    !window.confirm(
+      enable
+        ? tournament
+          ? "Publish this tournament's confirmed results and public player names for anyone to view?"
+          : "Publish this event's name, venue, location and schedule for anyone to view? Tournaments remain private until separately published."
+        : tournament
+          ? "Withdraw this tournament from public spectator access?"
+          : "Withdraw this event and all of its public tournaments? Private spectator codes are unchanged."
+    )
+  )
+    return;
+  if (!current() || !form.isConnected) return;
+  const button = form.querySelector('button[type="submit"]'),
+    status = form.querySelector('[role="status"]');
+  entryBusy = true;
+  button.disabled = true;
+  status.textContent = "Saving publication settings…";
+  let requireRefresh = false;
+  try {
+    const { client } = await accountConnection(actor, scope);
+    if (!current()) return;
+    await setSpectatorPublication(client, {
+      eventId,
+      eventRevision: Number(eventRevision),
+      eventPublicationVersion: Number(eventPublicationVersion),
+      tournamentId: tournament || null,
+      tournamentRevision: tournament ? Number(tournamentRevision) : null,
+      tournamentPublicationVersion: tournament ? Number(tournamentPublicationVersion) : null,
+      published: enable,
+    });
+    if (!current()) return;
+    entryMessage = enable
+      ? "Public spectator access published."
+      : "Public spectator access withdrawn.";
+    await loadDirectorOperations();
+  } catch (error) {
+    requireRefresh = true;
+    if (current() && form.isConnected)
+      status.textContent =
+        error?.code === "40001"
+          ? "Publication settings changed. Refresh and review before trying again."
+          : "Unable to confirm publication. Refresh to verify current access.";
+  } finally {
+    if (authIdentity.current(scope)) {
+      entryBusy = false;
+      if (button.isConnected) button.disabled = requireRefresh;
+    }
+  }
+}
+
 async function submitRegistration(e, scope) {
   e.preventDefault();
   if (entryBusy || entryMode !== "account" || !directorMode() || !realAccount) return;
@@ -4984,6 +5060,13 @@ function render() {
                 : entryView(entryMode, entryMessage, entryDirectorIntent);
     bindPasswordToggles($("#view"));
     if (memberWorkspace() && playerRoute() === "events") registrationWorkspace.bind($("#view"));
+    document.querySelectorAll("form[data-spectator-publication]").forEach((form) => {
+      const scope = authIdentity.capture(realAccount?.user?.id);
+      form.addEventListener("submit", (event) => submitSpectatorPublication(event, scope));
+    });
+    document
+      .querySelectorAll("[data-spectator-publication-refresh]")
+      .forEach((button) => button.addEventListener("click", () => void loadDirectorOperations()));
     document.querySelectorAll("form[data-player-reg-setting]").forEach((form) => {
       const scope = authIdentity.capture(realAccount?.user?.id);
       form.addEventListener("submit", (event) => submitPlayerRegistrationSetting(event, scope));
