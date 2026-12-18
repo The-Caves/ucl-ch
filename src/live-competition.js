@@ -387,7 +387,7 @@ export function renderRounders(eventId, tournamentId, data) {
   if (!data.started)
     return (
       header +
-      `<section class="admin-data-panel live-rounder-setup"><h2>Rounder Configuration</h2><p>Check in every player. Start locks the roster, ranking rule and elimination team setup. Rotating sit-outs are recorded when necessary.</p>${action(
+      `<section class="admin-data-panel live-rounder-setup"><h2>Rounder Configuration</h2><p>At least 4 checked-in players are required. Check in or withdraw every active player before starting. Start locks the roster, ranking rule and elimination team setup. Rotating sit-outs are recorded when necessary.</p>${action(
         "rounders_start",
         eventId,
         null,

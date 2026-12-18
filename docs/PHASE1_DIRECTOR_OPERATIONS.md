@@ -15,3 +15,23 @@ The signed-in director routes now use a single bounded staging read model, not b
 The staging migration `20261217182649_phase1_director_operations.sql` installs private authorization-checked functions with public invoker wrappers and authenticated-only execute grants. Existing RLS and event draft command remain intact. Staging SQL verified national/state scopes, ordinary-player denial of director operations and no anonymous function access. Tests exercise dashboard navigation, directory profile routing, player-mode session restoration, read-only audit decisions, and event draft restrictions.
 
 The database does not automatically provision organization memberships. An authorized director still needs an active owner/director membership for event draft creation. Onboarding organization access and operational tournament writes are later work; an appointment alone must not grant global write access.
+
+### Stabilization S1 — application-detail privacy follow-up
+
+Review jurisdiction is distinct from a player's profile state. The pending
+player-privacy migration also masks `applicant_city` in the existing review
+detail RPC using `can_read_player_city`; application eligibility, submitted
+venue information, decisions and audit history are unchanged. Both the public
+wrapper and authenticated private function share the same scoped result.
+The regression covers same-state, cross-state, national and administrator
+review, a real review decision, out-of-jurisdiction, own-application, ordinary
+player and anonymous denial. No profile city is used by the public directory.
+
+Audit of the effective profile-reading RPCs (latest migration definition):
+registration candidate/roster, director workspace and operations use the scoped
+city helper; application detail now uses it too. The administrator-only
+overview intentionally returns cities behind the existing administrator gate.
+Substitution candidate lists expose only ID/name/username/state; the internal
+full-profile candidate helper has no browser EXECUTE grant and its callers do
+not return the full row. Participant and event history reads return display
+names, event venue cities or actor-owned records, not profile cities.
