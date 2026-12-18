@@ -159,6 +159,10 @@ returns jsonb language sql stable security invoker set search_path='' as $$
   'bracket_slot',m.bracket_slot,'conditional_reset',m.conditional_reset,'resolution',m.bracket_resolution,
   'a',app_private.spectator_entry(m,m.a_entry_id),'b',app_private.spectator_entry(m,m.b_entry_id),
   'score_a',m.a_score,'score_b',m.b_score,'score_version',m.version,
+  -- Resolution describes bracket topology; result_type explains the outcome.
+  -- Keep the recorded score even when the explicitly forfeited winner trails.
+  'result_type',case when m.status='final' and m.forfeit_winner_entry_id is not null then 'forfeit'
+   when m.bracket_resolution='bye' then 'bye' when m.status='final' then 'played' end,
   'winner_entry_id',case when m.status='final' then coalesce(m.forfeit_winner_entry_id,case when m.a_score>m.b_score then m.a_entry_id else m.b_entry_id end) when m.bracket_resolution='bye' then m.bye_winner_entry_id end,
   'board',(select b.label from public.event_boards b where b.organization_id=m.organization_id and b.event_id=m.event_id and b.id=m.board_id and b.enabled and m.status='live'),
   'sources',coalesce((select jsonb_agg(jsonb_build_object('slot',s.target_slot,'match_id',s.source_match_id,'outcome',s.source_outcome) order by s.target_slot)
@@ -257,22 +261,25 @@ end $$;
 -- placement/rating calculation is introduced.
 create function app_private.public_spectator_standings(p_event uuid,p_tournament uuid,p_offset integer)
 returns jsonb language plpgsql stable security definer set search_path='' as $$
-declare e public.events;t public.tournaments;off integer:=app_private.spectator_offset(p_offset); ranking text; rows jsonb;items jsonb;more boolean;
+declare e public.events;t public.tournaments;off integer:=app_private.spectator_offset(p_offset); cfg app_private.tournament_rounders; rows jsonb;items jsonb;more boolean;
 begin
  select * into e from public.events where id=p_event and spectator_published and status in ('scheduled','live','completed');
  if not found then raise exception 'Public competition unavailable' using errcode='42501';end if;
  select * into t from public.tournaments where id=p_tournament and organization_id=e.organization_id and event_id=e.id and spectator_published and status in ('ready','live','completed');
  if not found then raise exception 'Public competition unavailable' using errcode='42501';end if;
- select cfg.ranking into ranking from app_private.tournament_rounders cfg where cfg.organization_id=e.organization_id and cfg.event_id=e.id and cfg.tournament_id=t.id;
- if ranking is null then return app_private.spectator_envelope(jsonb_build_object('event',app_private.spectator_event_row(e),'tournament',app_private.spectator_tournament_row(e,t),'items','[]'::jsonb,'next_offset',null,'kind','elimination'));end if;
- rows:=app_private.rounder_standings(e,t,ranking);
+ select * into cfg from app_private.tournament_rounders where organization_id=e.organization_id and event_id=e.id and tournament_id=t.id;
+ if not found then return app_private.spectator_envelope(jsonb_build_object('event',app_private.spectator_event_row(e),'tournament',app_private.spectator_tournament_row(e,t),'items','[]'::jsonb,'next_offset',null,'kind','elimination'));end if;
+ -- Match the director endpoint: the approved locked ranking is authoritative.
+ -- COALESCE short-circuits the live calculation when a snapshot exists.
+ -- Never expose the stored player labels/IDs; resolve current visibility below.
+ rows:=coalesce(cfg.standings_locked,app_private.rounder_standings(e,t,cfg.ranking));
  with page as materialized (select x from jsonb_array_elements(rows) x order by (x->>'rank')::int limit 26 offset off),
  visible as (select x from page order by (x->>'rank')::int limit 25)
  select coalesce(jsonb_agg(jsonb_build_object('rank',x->'rank','games',x->'games','wins',x->'wins','losses',x->'losses',
   'player',coalesce(app_private.spectator_profile(ep.profile_id),jsonb_build_object('name','Private Player','state',null))) order by (x->>'rank')::int),'[]'::jsonb),
   (select count(*)>25 from page) into items,more from visible v
  left join public.event_participants ep on ep.organization_id=e.organization_id and ep.event_id=e.id and ep.id=(v.x->>'participant_id')::uuid;
- return app_private.spectator_envelope(jsonb_build_object('event',app_private.spectator_event_row(e),'tournament',app_private.spectator_tournament_row(e,t),'kind','rounders','items',items,'next_offset',case when more and off+25<=10000 then off+25 end));
+ return app_private.spectator_envelope(jsonb_build_object('event',app_private.spectator_event_row(e),'tournament',app_private.spectator_tournament_row(e,t),'kind','rounders','locked',cfg.locked_at is not null,'items',items,'next_offset',case when more and off+25<=10000 then off+25 end));
 end $$;
 
 -- Only the existing public-directory ID may be used as lookup input. Response

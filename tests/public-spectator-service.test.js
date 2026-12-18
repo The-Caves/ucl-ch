@@ -153,3 +153,48 @@ test("publication control is hidden on old schema and fails closed for draft or 
     /Withdraw Public Tournament/
   );
 });
+
+test("spectator reads preserve server result types and winners instead of inferring from scores", async () => {
+  const forfeit = {
+    id: m,
+    status: "final",
+    result_type: "forfeit",
+    score_a: 12,
+    score_b: 0,
+    winner_entry_id: "entry-b",
+    a: { id: "entry-a" },
+    b: { id: "entry-b" },
+  };
+  const matches = [
+    forfeit,
+    { ...forfeit, result_type: "played", winner_entry_id: "entry-a" },
+    { ...forfeit, status: "void", result_type: "bye", resolution: "bye", score_a: 0 },
+    { ...forfeit, status: "live", result_type: null, winner_entry_id: null },
+  ];
+  assert.deepEqual(
+    (await publicSpectatorMatch(client({ ...snapshot, match: forfeit }), e, t, m)).match,
+    forfeit
+  );
+  assert.deepEqual(
+    (await publicSpectatorTournament(client({ ...snapshot, items: matches }), e, t)).items,
+    matches
+  );
+  const history = [{ event: {}, tournament: {}, match: forfeit }];
+  assert.deepEqual(
+    (await publicSpectatorPlayerMatches(client({ ...snapshot, items: history }), m)).items,
+    history
+  );
+});
+
+test("spectator standings preserve the authoritative lock state and server-ordered rows", async () => {
+  const items = [
+    { rank: 1, games: 2, wins: 1, losses: 1, player: { name: "Private Player", state: null } },
+    { rank: 2, games: 2, wins: 2, losses: 0, player: { name: "Public Player", state: "NC" } },
+  ];
+  for (const locked of [false, true]) {
+    const data = { ...snapshot, kind: "rounders", locked, items };
+    const result = await publicSpectatorStandings(client(data), e, t);
+    assert.equal(result.locked, locked);
+    assert.deepEqual(result.items, items);
+  }
+});
