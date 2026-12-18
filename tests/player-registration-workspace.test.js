@@ -211,3 +211,24 @@ test("registration cards and partner data escape untrusted labels", () => {
   assert.match(html, /&lt;img/);
   assert.doesNotMatch(html, /<img src=x/);
 });
+
+test("back from known stale terms refreshes discovery instead of reopening the obsolete card", async () => {
+  let current = { ...option, format: "singles" };
+  const { workspace: w, calls } = harness((name) => {
+    if (name === "player_registration_options") return { data: [current] };
+    if (name === "player_register") {
+      current = { ...current, configuration_token: newToken };
+      return { error: { code: "40001" } };
+    }
+    return { data: [] };
+  });
+  w.sync(actor);
+  await settle();
+  w.act("review", tournamentId);
+  await w.act("confirm");
+  assert.equal(w.state().blocked, true);
+  await w.act("back");
+  assert.equal(w.state().review, null);
+  assert.equal(w.state().items[0].configuration_token, newToken);
+  assert.equal(calls.filter(([n]) => n === "player_register").length, 1);
+});

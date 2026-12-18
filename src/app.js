@@ -4493,6 +4493,12 @@ mobileNavMedia.addEventListener?.("change", () => {
   // Director/admin navigation is CSS-responsive. Re-rendering this workspace on a
   // breakpoint change would discard unsaved form values (including during screenshots).
   if (entryMode === "account" && !settingsOrigin && (directorMode() || isPlatformAdmin())) return;
+  // Player registration controls also retain unsaved search text and the
+  // current review while the navigation moves between desktop and mobile.
+  if (!settingsOrigin && memberWorkspace() && playerRoute() === "events") {
+    placeNavigation();
+    return;
+  }
   render();
 });
 $("#drawerClose").addEventListener("click", () => closeDrawer(true));

@@ -259,10 +259,17 @@ test("player searches open tournaments, reviews fees and capacity, and registers
   await page.goto("/#player/events");
   await expect(card(page, "Open Singles")).toBeVisible();
   await expect(card(page, "Fixed Doubles")).toBeVisible();
-  for (const width of [320, 390, 768, 1365]) await settleLayout(page, width);
-  await page.getByRole("searchbox", { name: "Search Tournaments" }).fill("Singles");
+  const searchBox = page.getByRole("searchbox", { name: "Search Tournaments" });
+  await searchBox.fill("Singles");
+  for (const width of [320, 390, 768, 1365]) {
+    await settleLayout(page, width);
+    await expect(searchBox).toHaveValue("Singles");
+  }
   await page.getByRole("button", { name: "Search", exact: true }).click();
   await expect(card(page, "Fixed Doubles")).toHaveCount(0);
+  expect(
+    server.calls.filter((c) => c.name === "player_registration_options").at(-1).args.p_search
+  ).toBe("Singles");
   await card(page, "Open Singles").getByRole("button", { name: "Review & Register" }).click();
   await expect(page.getByRole("heading", { name: "Review Registration" })).toBeVisible();
   await expect(page.locator(".player-reg-review")).toContainText("$15.00");

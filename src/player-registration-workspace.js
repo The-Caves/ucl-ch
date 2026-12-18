@@ -114,7 +114,7 @@ function review(s) {
     partner = s.partner,
     isDoubles = r.format === "fixed_doubles";
   const change =
-    s.blocked || freeSlots(r) === 0
+    !s.uncertain && (s.blocked || freeSlots(r) === 0)
       ? btn("Refresh Tournament Details", "refresh", "", "primary", s.busy)
       : "";
   const partnerUI = isDoubles
@@ -161,7 +161,7 @@ function review(s) {
     ${partnerUI}
     ${panel(
       "Confirm Registration",
-      `${message(s.error, "error")}${change}<p>${s.blocked ? "Review the refreshed details and explicitly confirm again. Nothing will be submitted automatically." : freeSlots(r) === 0 ? "This tournament is full. Refresh to check availability." : "Confirm only after reviewing the tournament details above."}</p>
+      `${message(s.error, "error")}${change}<p>${s.uncertain ? "Check My Tournaments to verify the outcome before starting a new registration." : s.blocked ? "Review the refreshed details and explicitly confirm again. Nothing will be submitted automatically." : freeSlots(r) === 0 ? "This tournament is full. Refresh to check availability." : "Confirm only after reviewing the tournament details above."}</p>
     ${btn(s.busy ? "Submitting…" : isDoubles ? "Confirm Team Registration" : "Confirm Registration", "confirm", "", "primary", s.busy || s.blocked || freeSlots(r) === 0 || (isDoubles && !partner))}
     ${s.uncertain ? btn("Check My Tournaments", "tab", "mine", "secondary", s.busy) : ""}`
     )}
@@ -434,6 +434,20 @@ export function createRegistrationWorkspace({ getClient, onChange, onRegistered 
         feedback: s.review ? "Review the updated tournament details before confirming again." : "",
       });
     if (action === "back") {
+      // Never reopen a known stale card from the prior discovery snapshot.
+      // A possibly committed network request is resolved through own history.
+      if (s.uncertain)
+        return load({
+          tab: "mine",
+          offset: 0,
+          feedback: "Check your registrations before trying again.",
+        });
+      if (s.blocked)
+        return load({
+          tab: "find",
+          offset: 0,
+          feedback: "Review the refreshed tournament details before confirming again.",
+        });
       ++request;
       s.review = null;
       s.error = "";
