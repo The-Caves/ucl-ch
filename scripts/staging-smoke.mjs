@@ -203,28 +203,27 @@ async function checkAccount(kind, email, password) {
 }
 async function checkAnonymous() {
   const publicData = success(
-    await jsonRequest("/rest/v1/profiles?select=id,discoverable&limit=20"),
+    await jsonRequest("/rest/v1/rpc/public_player_directory", {
+      method: "POST",
+      body: { p_search: "" },
+    }),
     "Anonymous public profile query"
   );
   assert(Array.isArray(publicData), "Profile directory did not return a list");
   assert(
-    publicData.every((row) => row.discoverable === true),
-    "Anonymous user could view a hidden profile"
+    publicData.every((row) => Object.keys(row).sort().join(",") === "display_name,id,state"),
+    "Public player projection returned unexpected fields"
   );
-  log("Anonymous profile directory excludes non-discoverable users");
-
+  log("Anonymous directory exposes only player identity, name and state");
+  const privateProfiles = await jsonRequest("/rest/v1/profiles?select=id,city&limit=1");
+  assert([401, 403].includes(privateProfiles.status), "Anonymous base profile access not denied");
   const hiddenProfileId = process.env.UCL_STAGING_PRIVATE_PROFILE_ID;
   if (hiddenProfileId) {
     assert(/^[0-9a-fA-F-]{36}$/.test(hiddenProfileId), "Invalid private profile fixture ID");
-    const hidden = success(
-      await jsonRequest("/rest/v1/profiles?select=id&id=eq." + hiddenProfileId),
-      "Anonymous hidden-profile lookup"
-    );
-    assert(
-      Array.isArray(hidden) && hidden.length === 0,
-      "Anonymous users can read a private profile"
-    );
-    log("Anonymous request cannot discover private profile fixture");
+    assert(!publicData.some((row) => row.id === hiddenProfileId), "Private profile listed");
+    const hidden = await jsonRequest("/rest/v1/profiles?select=id&id=eq." + hiddenProfileId);
+    assert([401, 403].includes(hidden.status), "Anonymous private profile access not denied");
+    log("Anonymous request cannot discover private profile fixture through the base table");
   }
   const privateOrgs = await jsonRequest("/rest/v1/organizations?select=id&limit=1");
   assert(
