@@ -6,6 +6,8 @@ import {
   renderRoundForm,
   renderSpectator,
   renderRepairWorkspace,
+  renderMatchHistory,
+  renderEventLifecycle,
 } from "../src/live-competition.js";
 import { parseCompetitionRoute } from "../src/competition-management.js";
 import { pairTeams } from "../src/tournament-formats.js";
@@ -300,4 +302,55 @@ test("reviewed player substitution displays eligible search, seed, and correct i
     renderRepairWorkspace(e, t, { ...data, substitution_supported: false }),
     /Locked Rounders qualification/
   );
+});
+
+test("complete history is paginated, supports earlier-round winner previews, and protects archived ledgers", () => {
+  const matchId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+  const route = "#director/competition/" + e + "/tournaments/" + t + "/history/" + matchId;
+  assert.deepEqual(parseCompetitionRoute(route), {
+    view: "history",
+    eventId: e,
+    tournamentId: t,
+    matchId,
+  });
+  assert.equal(parseCompetitionRoute(route + "/extra"), null);
+  const data = {
+    event_status: "live",
+    tournament_name: "QA",
+    offset: 25,
+    count: 30,
+    can_correct: true,
+    match: { ...match, id: matchId, side: "W", status: "final", next_round: 31 },
+  };
+  const page = renderMatchHistory(e, t, data);
+  assert.match(page, /26–30 of 30 rounds/);
+  assert.match(page, /Newer Rounds/);
+  assert.doesNotMatch(page, /Older Rounds/);
+  assert.match(page, /Correct Round \(1\)/);
+  assert.match(page, /data-tournament="bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"/);
+  assert.match(page, /Preview Winner Repair/);
+  const archived = renderMatchHistory(e, t, { ...data, archived: true, can_correct: false });
+  assert.match(archived, /Archived match/);
+  assert.doesNotMatch(archived, /data-live-correction|Preview Winner Repair/);
+});
+test("event closure and reopening do not present registration edits", () => {
+  const event = { id: e, status: "live", revision: 4 };
+  assert.equal(renderEventLifecycle(event, [{ status: "live" }]), "");
+  assert.match(
+    renderEventLifecycle(event, [{ status: "completed" }]),
+    /data-live-command="event_close"/
+  );
+  assert.match(
+    renderEventLifecycle({ ...event, status: "completed" }, []),
+    /data-live-command="event_reopen"/
+  );
+  const forfeits = renderRepairWorkspace(e, t, {
+    event_name: "QA",
+    tournament_name: "QA",
+    tournament_status: "completed",
+    matches: [{ ...match, status: "final", forfeit_winner: "a" }],
+  });
+  assert.match(forfeits, /data-live-command="forfeit_repair_request"/);
+  assert.match(forfeits, /Undo Forfeit and Resume Match/);
+  assert.doesNotMatch(forfeits, /repair_winner_request/);
 });

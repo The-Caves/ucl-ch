@@ -50,11 +50,11 @@ export function renderRoundForm(m, { eventId = "", tablet = false } = {}) {
     )}</select></label></div></fieldset>`;
   return `<form class="live-round-form" data-live-score="${tablet ? "tablet" : "director"}" data-event="${h(eventId)}" data-match="${h(m.id)}" data-version="${h(m.version)}" data-round="${h(m.next_round)}"><h3>Round ${h(m.next_round)}</h3><div class="live-bags-grid">${bags("a", m.a, m.a_members)}${bags("b", m.b, m.b_members)}</div><button type="submit" class="entry-button primary">Save Round</button><p class="registration-message" role="status"></p></form>`;
 }
-function renderCorrectionForm(m, eventId) {
+function renderCorrectionForm(m, eventId, repairTournamentId = "") {
   if (!m.rounds?.length || m.forfeit_winner) return "";
   const forms = [...m.rounds]
     .reverse()
-    .map((r, index) => {
+    .map((r) => {
       const side = (id, team, members) =>
         `<fieldset class="live-bag-side"><legend>${h(team)}</legend><label>Thrower<select name="${id}_thrower">${options(
           members.map((x) => [x.id, x.name]),
@@ -66,7 +66,7 @@ function renderCorrectionForm(m, eventId) {
           [0, 1, 2, 3, 4].map((x) => [x, x]),
           r[id + "_on"]
         )}</select></label></div></fieldset>`;
-      return `<details class="live-rounder-wave"><summary>${index === 0 ? "Correct Last Round" : "Correct Round"} (${h(r.round_number)})</summary><form class="live-round-form" data-live-correction data-event="${h(eventId)}" data-match="${h(m.id)}" data-version="${h(m.version)}" data-round="${h(r.round_number)}"><p class="competition-hint">Original scores remain in the audit history. Changing a finalized winner requires a frozen active elimination tournament and no started dependent matches.</p><div class="live-bags-grid">${side("a", m.a, m.a_members || [])}${side("b", m.b, m.b_members || [])}</div><label>Correction Reason<input name="reason" required minlength="3" maxlength="1000"></label><button class="entry-button secondary" type="submit">Save Correction</button><p class="registration-message" role="status"></p></form></details>`;
+      return `<details class="live-rounder-wave"><summary>${Number(r.round_number) === Number(m.next_round || Number(m.rounds.at(-1)?.round_number) + 1) - 1 ? "Correct Last Round" : "Correct Round"} (${h(r.round_number)})</summary><form class="live-round-form" data-live-correction data-event="${h(eventId)}" data-tournament="${h(repairTournamentId)}" data-match="${h(m.id)}" data-version="${h(m.version)}" data-round="${h(r.round_number)}"><p class="competition-hint">Original scores remain in the audit history. Changing a finalized winner requires a frozen active elimination tournament and no started dependent matches.</p><div class="live-bags-grid">${side("a", m.a, m.a_members || [])}${side("b", m.b, m.b_members || [])}</div><label>Correction Reason<input name="reason" required minlength="3" maxlength="1000"></label><button class="entry-button secondary" type="submit">Save Correction</button>${repairTournamentId && m.status === "final" && m.side ? '<button class="entry-button secondary" type="submit" data-winner-repair="true">Preview Winner Repair</button>' : ""}<p class="registration-message" role="status"></p></form></details>`;
     })
     .join("");
   const sides = ["a", "b"].filter((side) => m[side + "_members"]?.length === 2);
@@ -74,6 +74,139 @@ function renderCorrectionForm(m, eventId) {
     ? `<details class="live-rounder-wave"><summary>Correct Throwing Ends</summary>${action("correct_throwing_ends", eventId, null, m, "Save Throwing-End Correction", '<p class="competition-hint">Use only when the two registered partners on a side were recorded at the wrong ends throughout the match. Bag counts and team scores stay unchanged. No roster changes.</p>' + sides.map((side) => '<label><input type="checkbox" name="swap_' + side + '"> Correct ' + h(m[side]) + " throwing ends</label>").join("") + '<label>Correction Reason<input name="reason" required minlength="3" maxlength="1000"></label>')}</details>`
     : "";
   return ends + forms;
+}
+function historyLink(eventId, tournamentId, match) {
+  return tournamentId && match?.id
+    ? link(
+        "Full Match History",
+        "#director/competition/" + eventId + "/tournaments/" + tournamentId + "/history/" + match.id
+      )
+    : "";
+}
+export function renderEventLifecycle(e, tournaments = []) {
+  const completed = e.status === "completed";
+  if (
+    !completed &&
+    (!["scheduled", "live"].includes(e.status) ||
+      !tournaments.some((t) => t.status === "completed") ||
+      tournaments.some((t) => !["completed", "cancelled"].includes(t.status)))
+  )
+    return "";
+  return action(
+    completed ? "event_reopen" : "event_close",
+    e.id,
+    null,
+    { version: e.revision },
+    completed ? "Reopen for Corrections" : "Close Event",
+    '<p class="competition-hint">' +
+      (completed
+        ? "Reopening does not reopen registration or change any roster. Correct results, then close the event again."
+        : "Close completed event, retain results and revoke old board sessions. All tournaments and pending repairs are verified on the server.") +
+      '</p><label>Reason<input name="reason" required minlength="3" maxlength="1000"></label>'
+  );
+}
+function forfeitRepairForm(eventId, tournamentId, m, rounders = false) {
+  if (m.status !== "final" || !m.forfeit_winner) return "";
+  return action(
+    rounders ? "rounder_forfeit_correct" : "forfeit_repair_request",
+    eventId,
+    null,
+    m,
+    rounders ? "Correct Rounders Forfeit" : "Preview Forfeit Correction",
+    '<input type="hidden" name="tournament" value="' +
+      h(tournamentId) +
+      '"><label>Correction<select name="mode"><option value="reverse_winner">Reverse Forfeit Winner</option><option value="resume">Undo Forfeit and Resume Match</option></select></label><p class="competition-hint">' +
+      (rounders
+        ? "A locked qualification may only reverse the forfeited winner before elimination begins. Undo is limited to unplayed later Rounders."
+        : "The preview includes affected dependent matches. Actual bag counts and registered players remain unchanged.") +
+      '</p><label>Reason<input name="reason" required minlength="3" maxlength="1000"></label>'
+  );
+}
+export function renderMatchHistory(eventId, tournamentId, data) {
+  const path = "#director/competition/" + eventId + "/tournaments/" + tournamentId;
+  if (!data?.match) return link("Back to Tournament", path) + "<p>Match history unavailable.</p>";
+  const m = data.match;
+  const locked = data.rounders_locked && !data.rounders_reseed_allowed;
+  const rows = [...(m.rounds || [])]
+    .reverse()
+    .map(
+      (r) =>
+        "<tr><td>" +
+        h(r.round_number) +
+        "</td><td>" +
+        h(r.a_in) +
+        " in / " +
+        h(r.a_on) +
+        " on · " +
+        h(m.a_members?.find((x) => x.id === r.a_thrower_id)?.name || "") +
+        "</td><td>" +
+        h(r.b_in) +
+        " in / " +
+        h(r.b_on) +
+        " on · " +
+        h(m.b_members?.find((x) => x.id === r.b_thrower_id)?.name || "") +
+        "</td><td>" +
+        h(r.a_points) +
+        " – " +
+        h(r.b_points) +
+        "</td><td>" +
+        (r.correction_id ? "Corrected" : "Original") +
+        "</td></tr>"
+    )
+    .join("");
+  const page =
+    '<div class="competition-actions">' +
+    (data.offset > 0
+      ? '<button class="entry-button secondary" data-action="entrydirectoroffset:prev">Newer Rounds</button>'
+      : "") +
+    "<span>" +
+    h(data.count ? data.offset + 1 : 0) +
+    "–" +
+    h(Math.min(data.offset + 25, data.count)) +
+    " of " +
+    h(data.count) +
+    " rounds (newest first)</span>" +
+    (data.offset + 25 < data.count
+      ? '<button class="entry-button secondary" data-action="entrydirectoroffset:next">Older Rounds</button>'
+      : "") +
+    "</div>";
+  return (
+    link(
+      "Back to " + (m.rounder_round ? "Rounders" : "Repair Review"),
+      path + (m.rounder_round ? "/rounders" : "/repairs")
+    ) +
+    link("Event", "#director/competition/" + eventId) +
+    '<header class="comp-hero"><h1>Match History</h1><p>' +
+    h(data.tournament_name) +
+    " · Match " +
+    h(m.match_number) +
+    "</p></header>" +
+    liveMatchDisplay(m) +
+    (data.archived
+      ? '<p class="competition-hint">Archived match — original ledger retained for audit; read-only.</p>'
+      : data.event_status === "completed"
+        ? '<p class="competition-hint">Reopen the completed event for corrections.</p>'
+        : locked
+          ? '<p class="competition-hint">Pause the unplayed elimination bracket to correct locked Rounders. Once elimination begins, automatic re-pairing is prohibited.</p>'
+          : "") +
+    '<section class="admin-data-panel live-rounder-setup"><h2>Recorded Rounds</h2>' +
+    page +
+    '<div class="live-table-scroll"><table><thead><tr><th>Round</th><th>' +
+    h(m.a) +
+    "</th><th>" +
+    h(m.b) +
+    "</th><th>Points</th><th>Record</th></tr></thead><tbody>" +
+    rows +
+    "</tbody></table></div>" +
+    (data.can_correct
+      ? m.forfeit_winner
+        ? m.rounder_round
+          ? forfeitRepairForm(eventId, tournamentId, m, true)
+          : link("Review Forfeit Correction", path + "/repairs")
+        : renderCorrectionForm(m, eventId, tournamentId)
+      : "") +
+    "</section>"
+  );
 }
 export function buildRoundRequest(form, requestId) {
   const fd = new FormData(form),
@@ -153,13 +286,13 @@ export function renderBoardFloor(eventId, data, invite) {
         x.id + "|" + x.version,
         `#${x.match_number} · ${x.tournament_name} · ${x.a} / ${x.b}`,
       ]);
-      return `<article class="admin-data-panel live-board-card"><header><h3>${h(b.label)}</h3><span class="live-battery">${h(battery(b))}</span></header>${m ? liveMatchDisplay(m) + renderRoundForm(m, { eventId }) + renderCorrectionForm(m, eventId) + renderForfeit(eventId, m) + `<div class="competition-actions">${action(m.frozen ? "unfreeze" : "freeze", eventId, b.id, m, m.frozen ? "Resume" : "Pause")}${action("release", eventId, b.id, m, "Release Board")}</div>` : queue.length ? action("assign", eventId, b.id, null, "Assign Match", `<label>Ready Match<select name="assignment" required>${options(queue)}</select></label>`) : '<p class="competition-hint">No ready matches.</p>'}<div class="competition-actions">${action("pair", eventId, b.id, null, b.paired ? "Replace Tablet" : "Pair Tablet")}${b.paired || b.pairing_pending ? action("revoke", eventId, b.id, null, "Revoke Tablet") : ""}</div></article>`;
+      return `<article class="admin-data-panel live-board-card"><header><h3>${h(b.label)}</h3><span class="live-battery">${h(battery(b))}</span></header>${m ? liveMatchDisplay(m) + renderRoundForm(m, { eventId }) + historyLink(eventId, m.tournament_id, m) + renderCorrectionForm(m, eventId) + renderForfeit(eventId, m) + `<div class="competition-actions">${action(m.frozen ? "unfreeze" : "freeze", eventId, b.id, m, m.frozen ? "Resume" : "Pause")}${action("release", eventId, b.id, m, "Release Board")}</div>` : queue.length ? action("assign", eventId, b.id, null, "Assign Match", `<label>Ready Match<select name="assignment" required>${options(queue)}</select></label>`) : '<p class="competition-hint">No ready matches.</p>'}<div class="competition-actions">${action("pair", eventId, b.id, null, b.paired ? "Replace Tablet" : "Pair Tablet")}${b.paired || b.pairing_pending ? action("revoke", eventId, b.id, null, "Revoke Tablet") : ""}</div></article>`;
     })
     .join("");
   const recent = (data.recent || [])
     .map(
       (m) =>
-        `<article class="admin-data-panel live-board-card">${liveMatchDisplay(m)}${renderCorrectionForm(m, eventId)}</article>`
+        `<article class="admin-data-panel live-board-card">${liveMatchDisplay(m)}${historyLink(eventId, m.tournament_id, m)}${renderCorrectionForm(m, eventId)}</article>`
     )
     .join("");
   return `${link("← Event", path)}<header class="comp-hero"><h1>Board Control</h1><p>${h(data.event_name)}</p></header><div class="competition-actions">${action("add", eventId, null, null, "Add Board", '<label>Board Name (Optional)<input name="label" maxlength="80" placeholder="Board"></label>')}${action("share", eventId, null, null, "Create Spectator Code")}${action("share_revoke", eventId, null, null, "Revoke Spectator Code")}<button class="entry-button secondary" data-live-refresh>Refresh</button></div>${invite ? `<section class="admin-data-panel live-invite"><h2>${invite.kind === "pair" ? "Tablet Pairing Code" : "Spectator Access Code"}</h2><p>Open <a href="live.html?mode=${invite.kind === "pair" ? "tablet" : "spectator"}" target="_blank" rel="noopener">the ${invite.kind === "pair" ? "scoring tablet" : "spectator"} page</a> on the other device and enter this code. Valid for ${invite.kind === "pair" ? "10 minutes and one use" : "24 hours"}.</p><input aria-label="Access code" readonly value="${h(invite.code)}"><button class="entry-button secondary" type="button" data-live-copy>Copy Code</button></section>` : ""}<p class="competition-hint">${ready.length} of ${h(data.ready_count)} ready matches shown. Scores are server-confirmed; this private staging view refreshes periodically.</p><div class="live-board-grid">${boardCards || '<p class="admin-empty">Add a board to begin.</p>'}</div>${ready.length ? `<details class="admin-data-panel live-rounder-setup"><summary>Ready Match Forfeits</summary>${ready.map((m) => renderForfeit(eventId, m)).join("")}</details>` : ""}${recent ? `<section class="admin-data-panel live-rounder-setup"><h2>Recent Completed Matches</h2><div class="live-board-grid">${recent}</div></section>` : ""}`;
@@ -210,7 +343,7 @@ export function renderRounders(eventId, tournamentId, data) {
           data.matches || []
         )
           .filter((m) => m.round === r.round)
-          .map((m) => liveMatchDisplay(m))
+          .map((m) => liveMatchDisplay(m) + historyLink(eventId, tournamentId, m))
           .join("")}</details>`
     )
     .join("");
@@ -348,7 +481,9 @@ export function renderRepairWorkspace(
         h(m.status) +
         "</summary>" +
         liveMatchDisplay(m) +
+        historyLink(eventId, tournamentId, m) +
         renderCorrectionForm(m, eventId) +
+        forfeitRepairForm(eventId, tournamentId, m) +
         (m.status === "final" && r && !m.forfeit_winner
           ? action(
               "repair_winner_request",
@@ -357,7 +492,7 @@ export function renderRepairWorkspace(
               m,
               "Request Winner Correction",
               tournament +
-                '<p class="competition-hint">Correct the last round only. A finalized winner must reverse. ' +
+                '<p class="competition-hint">Correct this recorded round. A finalized winner must reverse. Use Full Match History for earlier rounds. ' +
                 (data.local_direct
                   ? "Review the replay plan before applying."
                   : "An independent reviewer must approve the replay plan.") +
@@ -410,7 +545,9 @@ export function renderRepairWorkspace(
               " · " +
               h(
                 c.kind === "winner"
-                  ? "Winner Correction"
+                  ? c.proposal?.operation === "forfeit"
+                    ? "Forfeit Correction"
+                    : "Winner Correction"
                   : c.substitution
                     ? "Player Replacement"
                     : "Roster Dispute"
@@ -429,17 +566,27 @@ export function renderRepairWorkspace(
                   h(c.substitution.seed) +
                   "</p><p>Only the affected branch is rebuilt. Past bags are not transferred.</p>"
                 : "") +
-              (proposal
-                ? "<p>Proposed score: " +
-                  h(proposal.old_score_a) +
-                  " – " +
-                  h(proposal.old_score_b) +
-                  " → " +
-                  h(proposal.score_a) +
-                  " – " +
-                  h(proposal.score_b) +
-                  "</p>"
-                : "") +
+              (proposal?.operation === "forfeit"
+                ? "<p>" +
+                  h(
+                    proposal.mode === "resume"
+                      ? "Resume actual original match"
+                      : "Reverse forfeited winner"
+                  ) +
+                  " — raw bag counts unchanged.</p>"
+                : proposal
+                  ? "<p>" +
+                    (proposal.round_number ? "Round " + h(proposal.round_number) + " · " : "") +
+                    "Proposed score: " +
+                    h(proposal.old_score_a) +
+                    " – " +
+                    h(proposal.old_score_b) +
+                    " → " +
+                    h(proposal.score_a) +
+                    " – " +
+                    h(proposal.score_b) +
+                    "</p>"
+                  : "") +
               "<p>" +
               h(c.impact?.length || 0) +
               (c.substitution
@@ -464,7 +611,9 @@ export function renderRepairWorkspace(
                         h(m.b || "TBD") +
                         " · " +
                         h(m.recorded_rounds) +
-                        " recorded rounds</li>"
+                        " recorded rounds " +
+                        historyLink(eventId, tournamentId, m) +
+                        "</li>"
                     )
                     .join("") +
                   "</ul>"

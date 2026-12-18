@@ -907,6 +907,18 @@ async function mockCompetitionAuth(page) {
         const boards=JSON.parse(sessionStorage.getItem("qa-live-boards")||"[]");
         return{data:{event_name:getEvent().name,event_status:getEvent().status,boards,ready:[],ready_count:0,recent:[]}};
       }
+      if(name==="competition_event_lifecycle"){
+        const e=getEvent();
+        if(e.id!==args.p_event||e.revision!==args.p_revision||!args.p_reason)return{error:{message:"Invalid lifecycle"}};
+        if(args.p_command==="reopen"&&e.status==="completed")e.status="live";else if(args.p_command==="close"&&e.status==="live"&&getTournaments().every(t=>t.status==="completed"))e.status="completed";else return{error:{message:"Invalid event state"}};
+        e.revision++;sessionStorage.setItem("competition-event",JSON.stringify(e));return{data:{status:e.status,revision:e.revision,changed:true}};
+      }
+      if(name==="competition_match_history"){
+        const w=JSON.parse(sessionStorage.getItem("qa-repair-workspace")||"{}"),m=w.matches?.find(m=>m.id===args.p_match);
+        const rounds=JSON.parse(sessionStorage.getItem("qa-history-rounds")||"[]");
+        if(!m||args.p_offset<0)return{error:{message:"Invalid history"}};
+        return{data:{event_name:getEvent().name,event_status:getEvent().status,tournament_name:w.tournament_name,tournament_status:w.tournament_status,offset:args.p_offset,count:rounds.length,can_correct:getEvent().status==="live",match:{...m,rounds:rounds.slice().reverse().slice(args.p_offset,args.p_offset+25).reverse()}}};
+      }
       if(name==="competition_repair_workspace"){
         return {data:JSON.parse(sessionStorage.getItem("qa-repair-workspace")||"null")};
       }
@@ -1641,4 +1653,109 @@ test("local director corrects an unplayed roster with no second approval", async
   await apply.getByRole("button", { name: "Apply Player Correction" }).click();
   await expect(page.getByText("Decision: QA direct local correction")).toBeVisible();
   await expect(page.locator('form[data-live-command="repair_cancel"]')).toHaveCount(0);
+});
+
+test("director reopens closed event and previews a winner correction on an older recorded round", async ({
+  page,
+}) => {
+  const event = {
+    id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    organization_id: "12345678-1234-1234-1234-123456789abc",
+    name: "QA Historical Event",
+    status: "completed",
+    revision: 4,
+    time_zone: "America/New_York",
+  };
+  const tournament = {
+    id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    event_id: event.id,
+    name: "QA Historical Singles",
+    format: "singles",
+    status: "completed",
+    seeding_method: "manual",
+    revision: 3,
+    frozen: false,
+  };
+  await page.addInitScript(
+    ({ event, tournament }) => {
+      if (sessionStorage.getItem("competition-event")) return;
+      sessionStorage.setItem("competition-event", JSON.stringify(event));
+      sessionStorage.setItem("competition-tournaments", JSON.stringify([tournament]));
+      sessionStorage.setItem(
+        "competition-bracket:" + tournament.id,
+        JSON.stringify({ generated: true })
+      );
+      const rounds = Array.from({ length: 30 }, (_, i) => ({
+        round_number: i + 1,
+        a_thrower_id: "player",
+        b_thrower_id: "partner",
+        a_in: 0,
+        a_on: 0,
+        b_in: 0,
+        b_on: 0,
+        a_points: 0,
+        b_points: 0,
+      }));
+      sessionStorage.setItem("qa-history-rounds", JSON.stringify(rounds));
+      sessionStorage.setItem(
+        "qa-repair-workspace",
+        JSON.stringify({
+          event_name: event.name,
+          tournament_name: tournament.name,
+          tournament_status: "completed",
+          frozen: false,
+          cases: [],
+          matches: [
+            {
+              id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+              match_number: 1,
+              side: "W",
+              tournament_id: tournament.id,
+              a: "QA Player",
+              b: "QA Partner",
+              status: "final",
+              version: 3,
+              next_round: 31,
+              score_a: 12,
+              score_b: 0,
+              a_members: [{ id: "player", name: "QA Player" }],
+              b_members: [{ id: "partner", name: "QA Partner" }],
+              rounds: rounds.slice(-12),
+            },
+          ],
+        })
+      );
+    },
+    { event, tournament }
+  );
+  await mockCompetitionAuth(page);
+  await page.goto("/");
+  await page.locator('[data-action="entrylogin"]').click();
+  await page.locator("[name=email]").fill("qa@example.invalid");
+  await page.locator("[name=password]").fill("not-real-password");
+  await page.locator("#uclAuthSubmit").click();
+  await expect(page.locator("#view h1")).toHaveText("Director Dashboard");
+  await page.getByRole("link", { name: "Manage Events", exact: false }).click();
+  await page.getByRole("link", { name: "Manage Event", exact: true }).click();
+  const reopen = page.locator('form[data-live-command="event_reopen"]');
+  await reopen.getByLabel("Reason").fill("QA audited history correction");
+  page.once("dialog", (d) => d.accept());
+  await reopen.getByRole("button", { name: "Reopen for Corrections" }).click();
+  await expect(page.locator('form[data-live-command="event_close"]')).toBeVisible();
+  await page.getByRole("link", { name: "Manage Tournament", exact: true }).click();
+  await page.getByRole("link", { name: "Repair Review" }).click();
+  await page.locator("summary").filter({ hasText: "Match 1 · QA Player" }).click();
+  await page.getByRole("link", { name: "Full Match History" }).click();
+  await expect(page.getByRole("heading", { name: "Match History" })).toBeVisible();
+  await expect(page.getByText("1–25 of 30 rounds (newest first)")).toBeVisible();
+  await page.getByRole("button", { name: "Older Rounds" }).click();
+  await expect(page.getByText("26–30 of 30 rounds (newest first)")).toBeVisible();
+  await page.getByText("Correct Round (1)", { exact: true }).click();
+  const correction = page.locator('form[data-live-correction][data-round="1"]');
+  await correction.locator("[name=b_in]").selectOption("4");
+  await correction.getByLabel("Correction Reason").fill("QA longstanding wrong score");
+  page.once("dialog", (d) => d.accept());
+  await correction.getByRole("button", { name: "Preview Winner Repair" }).click();
+  await expect(page.getByRole("heading", { name: "Repair Review" })).toBeVisible();
+  await expect(page.getByText("Round 1 · Proposed score:", { exact: false })).toBeVisible();
 });

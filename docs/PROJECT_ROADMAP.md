@@ -2,6 +2,8 @@
 
 Updated 2026-11-17. Keep this file aligned with each feature PR and its tests.
 
+**Current owner-approved milestone checklist:** [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md). Use this consolidated file for future-chat handoffs; chronological history below may describe older states.
+
 ## Completed in browser-local prototype
 - [x] Multi-tournament parent events, standings, results, bracket tabs and combined venue scoreboard
 - [x] Player profiles, CSR leaderboard, singles/doubles statistics and local player follows
@@ -188,7 +190,7 @@ See [Phase 2 — Private competition setup](PHASE_2_COMPETITION.md) for the data
 - [x] Whole-tournament pause/resume, audited ready/live forfeits without fabricated scores, frozen active elimination winner reversal with atomic unplayed-descendant repair.
 - [x] Direct audited local correction and independent higher-tier review of scored winner reversals with already-started dependencies, including completed tournaments; audited retirement, replay, stale-rating invalidation.
 - [x] Pre-start registration corrections for generated singles, fixed doubles and blind-draw elimination brackets; direct local authorization, original seed/teammate retained, only unplayed bracket slots rebuilt. Roster locked once play begins, including for directors.
-- [ ] Finalized forfeits, completed parent-event reopen, locked Rounders replay, and full historical round navigation; manual matchup issue reporting available. Post-start player substitution is prohibited, not a future feature.
+- [x] Finalized forfeit correction, audited completed parent-event reopen, locked Rounders standings recalculation before any elimination play, and paginated historical round navigation including reviewed earlier-round winner reversal. Locked Rounders forfeit undo and automatic reseeding after elimination play are prohibited. Post-start player substitution is prohibited, not a future feature.
 - [x] Event board assignment, single-use tablet pairing, revoked/expired session enforcement, passive battery heartbeat, shared score snapshots and expiring private spectator access.
 - [ ] Realtime push/fan-out; private staging uses bounded four-second polling.
 - [x] Per-match staging player facts and owner-only PPR, games, recorded rounds and win/loss summaries.

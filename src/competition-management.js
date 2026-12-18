@@ -3,6 +3,8 @@ import {
   renderRounders,
   renderTournamentControl,
   renderRepairWorkspace,
+  renderMatchHistory,
+  renderEventLifecycle,
 } from "./live-competition.js";
 import { bracketLayout } from "./bracket-layout.js";
 // Private, server-authorized staging setup. Never read or mutate the demo simulator.
@@ -161,6 +163,8 @@ export function parseCompetitionRoute(hash) {
   if (tournamentId === "new" && !sub) return { view: "new_tournament", eventId };
   if (!uuid.test(tournamentId || "")) return null;
   if (!sub) return { view: "tournament", eventId, tournamentId };
+  if (sub === "history" && uuid.test(participantId || ""))
+    return { view: "history", eventId, tournamentId, matchId: participantId };
   if (["bracket", "rounders", "repairs"].includes(sub) && !participantId)
     return { view: sub, eventId, tournamentId };
   if (["edit", "cancel"].includes(sub) && !participantId)
@@ -356,7 +360,8 @@ export function competitionDetailView(detail, roles, offset = 0) {
       ["Door Fee", money(e.door_fee_cents)],
     ]) +
       (e.description ? `<p class="comp-description">${html(e.description)}</p>` : "") +
-      `<div class="competition-actions">${routeLink("View Participants", path + "/participants")}${["scheduled", "live"].includes(e.status) ? routeLink("Board Control", path + "/boards", "primary") : ""}${editable && e.status === "draft" ? routeLink("Schedule Event", path + "/schedule") : ""}${editable ? routeLink("Cancel Event", path + "/cancel", "danger") : ""}</div>`
+      `<div class="competition-actions">${routeLink("View Participants", path + "/participants")}${["scheduled", "live"].includes(e.status) ? routeLink("Board Control", path + "/boards", "primary") : ""}${editable && e.status === "draft" ? routeLink("Schedule Event", path + "/schedule") : ""}${editable ? routeLink("Cancel Event", path + "/cancel", "danger") : ""}</div>` +
+      renderEventLifecycle(e, tournaments)
   )}
   ${panel(
     "Tournaments",
@@ -400,6 +405,7 @@ export function competitionPage(route, operations, workspace, states, roles, fil
           )
         : empty("Event creation requires an active organization membership.")
     }`;
+  if (view === "history") return renderMatchHistory(eventId, tournamentId, operations.history);
   if (view === "bracket") return competitionBracketPage(tp, operations.bracket);
   if (view === "boards") return renderBoardFloor(eventId, operations.floor, operations.invite);
   if (view === "rounders") return renderRounders(eventId, tournamentId, operations.rounders);

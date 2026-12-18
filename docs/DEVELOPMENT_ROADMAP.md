@@ -1,0 +1,68 @@
+# UCL Cornhole Hub — Consolidated development roadmap
+Updated December 17, 2026. Owner-approved development order and handoff reference. This checklist consolidates the older chronological plans in PROJECT_ROADMAP.md; a checked item means staging implementation, not commercial readiness. Keep this file and PROJECT_ROADMAP.md updated in every feature PR. Deferred items are not blockers for other development.
+
+## 1 — Database and authentication
+- [x] Isolated UCL staging database, persistent relational schema, account registration/authentication and profile privacy.
+- [x] Separate platform administrator; local/state/national director roles, applications, approvals and jurisdiction restrictions.
+- [x] Server-side authorization, immutable audit records, fictional QA accounts and tournament fixtures.
+- [ ] Complete real email confirmation/recovery and independent Auth-issued multi-role session checks (synthetic SQL claims and mock browser CI are not that proof).
+
+## 2 — Tournament management and competition logic
+- [x] Event, venue, schedule and multiple child-tournament configuration.
+- [x] All five formats, director-controlled registration/check-in, withdrawals, private account fields excluded.
+- [x] Official CSR/PPR eligibility gates; official facts not generated from demo or candidate ratings.
+- [x] Manual/random/official-rating seeds; single/double elimination up to 128 entries, byes, loser crossover and reset.
+- [x] Rounders/swap waves, record/PPR rankings, top/bottom, top/middle, top/bottom random, random, top/top formation, solo seats.
+- [x] Transactional scoring, progression, board assignment/release, secure pairing and private spectator snapshots.
+- [x] Pause/resume, forfeits, audited round and throwing-end corrections, dependent bracket repair and pre-start registration correction.
+- [x] Mandatory roster lock after first play activity. No substitute player after start, even for directors. No bag transfer to a substitute. Authorized local directors apply local corrections without higher-level approval; higher-tier independent result review stays in place.
+- [x] Verified player facts, private singles/doubles candidate CSR, direct-end individual performance with team component, completion jobs, versioned replay and 64-player candidate research.
+- [x] 2.34 Correct erroneous forfeits, preserve actual raw rounds and safely repair affected bracket.
+- [x] 2.35 Audited closed-event correction access without reopening registration.
+- [x] 2.36 Locked Rounders correction and standings/bracket recalculation with roster protection; rebuild only when elimination is entirely unplayed. Locked forfeit undo and reseeding after elimination begins remain prohibited.
+- [x] 2.37 Full recorded-round navigation and correction beyond recent 12-round snapshots.
+- **Deferred:** league-approved official rating calibration/publication and physical hardware pilot. Candidate CSR never determines official eligibility.
+
+**Milestone 2 status:** core implementation complete in staging code. The new correction closure regression passed 38 rollback-only checks on the isolated staging database; 253 local unit tests passed. Real-device pilot and official rating policy are still deferred.
+
+## 3 — Live infrastructure and reliability
+- [x] Shared director, tablet and spectator score snapshots; private four-second polling.
+- [ ] Immediate scoped real-time score, bracket and standings updates; graceful polling/reconnect fallback.
+- [ ] Network interruption recovery, concurrency/race testing and exactly-once round confirmation.
+- [ ] Intelligent board queues, multi-tournament player scheduling and bracket pacing, physical board reassignment.
+- [x] Android-capable best-effort battery/charging telemetry and stale/unsupported status; actual hardware not validated.
+- [ ] Device connectivity/heartbeat UX; query/index performance and multi-event reliability benchmarks.
+
+## 4 — Director and player experience
+- [ ] Audit full director workflows and common tournament requirements; establish consistent UCL theme.
+- [ ] Redesign Director Hub and Events & Tournaments dashboards, event/tournament creation, registration/check-in.
+- [ ] Player self-registration, doubles partner selection and notifications (business policy: one player registers the team; do not require extra opt-in unless subsequently requested).
+- [ ] Seeding/team formation, board management dashboard, device status, full-width pan/zoom brackets and audit/dispute management.
+- [ ] Entry/door fee, refund and payout management; paid markers are not payment processing.
+- [ ] Player dashboard/profile, advanced stats and understandable rating history; final public stat depth/city visibility policy not decided. Account email, phone, passwords/auth never exposed.
+- [ ] Operations Center and admin dashboard polish; responsive desktop/tablet/mobile review.
+
+## 5 — Public spectator platform
+- [ ] Nationwide live event directory with search/filters, public event hubs and event-wide scoreboards.
+- [ ] Live player search/tracking, board/opponent lookup, public match/bracket/standings and live PPR.
+- [ ] Player/event follows and notifications; historical results and leaderboards.
+- [ ] Selective public delivery with sanitized bounded read models, CDN caching and explicit public privacy/security checks.
+
+## 6 — Organization demo and venue pilot (owner-led scheduling)
+- [ ] Repeatable fictional demo organization, director laptop, Android tablet, independent spectator phone and true staging cross-device tests.
+- [ ] Real-time latency, battery/unsupported devices, reconnection, multi-tournament venue and 6–12 tablets.
+- [ ] Rehearsed organization presentation. Physical test timing is deferred until the owner has equipment; do not claim venue proof before this passes.
+
+## 7 — Production launch and nationwide scale
+- [ ] League approves official ratings and production policies, separate production database and secrets.
+- [ ] Production CDN host/domain, TLS, WAF and rollbacks; optimized public spectator read path.
+- [ ] Multi-event load tests, 500 / 2,000 / 5,000 distributed concurrent spectators and 5,000 concentrated on one event.
+- [ ] Security and privacy audit, backup/restore and recovery drills, operational health alerts.
+- [ ] Director documentation/onboarding, limited monitored release, then nationwide rollout.
+
+## Handoff rules
+- Work exclusively in The-Caves/ucl-ch and the verified isolated ucl-cornhole staging project. Do not modify unrelated vnu or create production prematurely.
+- Keep local director authority scoped by organization and state; protect private account data and original round ledgers; all corrections need actor/reason/time and before/after audit.
+- Test both database authorization/transactions and browser workflows. Never conflate mocked tests with real independent Auth/device sessions.
+- Existing design decisions and migrations are documented in PHASE_1_STAGING.md, PHASE_2_COMPETITION.md, PROJECT_ROADMAP.md, DIRECTOR_CORRECTIONS_AND_SCHEDULING.md, and PILOT_DEMO_READINESS.md.
+- Start the next chat from this file, the latest main commit, current PRs, and staging migration history rather than reconstructing prior chat messages.
