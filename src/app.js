@@ -2462,63 +2462,75 @@ async function loadDirectorOperations(client) {
     const eventId = competition?.eventId;
     if (liveInvite && (liveInvite.actor !== actor || liveInvite.route !== route)) liveInvite = null;
     const liveView =
-      competition?.view === "boards"
-        ? "floor"
-        : competition?.view === "rounders"
-          ? "rounders"
-          : competition?.view === "bracket"
-            ? "bracket"
-            : competition?.view === "repairs"
-              ? "repairs"
-              : null;
+      competition?.view === "history"
+        ? "history"
+        : competition?.view === "boards"
+          ? "floor"
+          : competition?.view === "rounders"
+            ? "rounders"
+            : competition?.view === "bracket"
+              ? "bracket"
+              : competition?.view === "repairs"
+                ? "repairs"
+                : null;
     const record =
       competition &&
       (competition.tournamentId || ["roster", "participant"].includes(competition.view));
     const response =
       competition?.view === "new_event"
         ? { data: { counts: {} } }
-        : liveView === "floor"
-          ? await connection.rpc("competition_board_floor", { p_event: eventId })
-          : liveView === "rounders"
-            ? await connection.rpc("competition_rounders_read", {
-                p_event: eventId,
-                p_tournament: competition.tournamentId,
-              })
-            : liveView === "bracket"
-              ? await connection.rpc("competition_bracket", {
+        : liveView === "history"
+          ? await connection.rpc("competition_match_history", {
+              p_event: eventId,
+              p_tournament: competition.tournamentId,
+              p_match: competition.matchId,
+              p_offset: directorFilters.offset,
+            })
+          : liveView === "floor"
+            ? await connection.rpc("competition_board_floor", { p_event: eventId })
+            : liveView === "rounders"
+              ? await connection.rpc("competition_rounders_read", {
                   p_event: eventId,
                   p_tournament: competition.tournamentId,
                 })
-              : liveView === "repairs"
-                ? await connection.rpc("competition_repair_workspace", {
+              : liveView === "bracket"
+                ? await connection.rpc("competition_bracket", {
                     p_event: eventId,
                     p_tournament: competition.tournamentId,
                   })
-                : record
-                  ? await connection.rpc("competition_record", {
+                : liveView === "repairs"
+                  ? await connection.rpc("competition_repair_workspace", {
                       p_event: eventId,
-                      p_tournament: competition.tournamentId || null,
-                      p_roster: ["roster", "participant"].includes(competition.view),
-                      p_participant: competition.participantId || null,
-                      p_offset: directorFilters.offset,
-                      p_search: directorFilters.search,
+                      p_tournament: competition.tournamentId,
                     })
-                  : eventId
-                    ? await connection.rpc("competition_event_detail", {
+                  : record
+                    ? await connection.rpc("competition_record", {
                         p_event: eventId,
+                        p_tournament: competition.tournamentId || null,
+                        p_roster: ["roster", "participant"].includes(competition.view),
+                        p_participant: competition.participantId || null,
                         p_offset: directorFilters.offset,
-                      })
-                    : await connection.rpc("director_operations", {
-                        p_section: currentDirectorPage(),
-                        p_status: directorFilters.status,
                         p_search: directorFilters.search,
-                        p_sort: directorFilters.sort,
-                        p_offset: directorFilters.offset,
-                        p_director: directorProfileId(),
-                      });
+                      })
+                    : eventId
+                      ? await connection.rpc("competition_event_detail", {
+                          p_event: eventId,
+                          p_offset: directorFilters.offset,
+                        })
+                      : await connection.rpc("director_operations", {
+                          p_section: currentDirectorPage(),
+                          p_status: directorFilters.status,
+                          p_search: directorFilters.search,
+                          p_sort: directorFilters.sort,
+                          p_offset: directorFilters.offset,
+                          p_director: directorProfileId(),
+                        });
     if (
       response.error ||
-      !(liveView === "floor" || liveView === "rounders" || liveView === "repairs"
+      !(liveView === "floor" ||
+      liveView === "rounders" ||
+      liveView === "repairs" ||
+      liveView === "history"
         ? response.data?.event_name
         : liveView === "bracket"
           ? response.data?.tournament_name
@@ -3273,6 +3285,9 @@ async function submitLiveCommand(event) {
       "repair_apply",
       "substitution_apply",
       "correct_throwing_ends",
+      "event_close",
+      "event_reopen",
+      "rounder_forfeit_correct",
     ].includes(command) &&
     !window.confirm(
       {
@@ -3287,6 +3302,10 @@ async function submitLiveCommand(event) {
         resume_tournament: "Resume all tournament scoring and assignments?",
         substitution_apply:
           "Apply this pre-start registration correction and rebuild the listed unplayed bracket slots? No roster changes are allowed once play starts.",
+        event_close: "Close the event and revoke all paired board sessions?",
+        event_reopen: "Reopen for audited corrections only? Registration remains closed.",
+        rounder_forfeit_correct:
+          "Correct the Rounders forfeit and recalculate the affected standings? No bags are fabricated.",
         correct_throwing_ends:
           "Correct the recorded throwing ends for the selected registered partners? Team scores and bag counts will not change.",
         repair_apply:
@@ -3332,6 +3351,30 @@ async function submitLiveCommand(event) {
         p_entry: entry,
         p_old_participant: participant,
         p_replacement_profile: fd.get("replacement_profile"),
+        p_reason: fd.get("reason"),
+      });
+    } else if (command === "event_close" || command === "event_reopen") {
+      response = await client.rpc("competition_event_lifecycle", {
+        p_event: eventId,
+        p_revision: Number(version),
+        p_command: command.slice(6),
+        p_reason: fd.get("reason"),
+      });
+    } else if (command === "forfeit_repair_request") {
+      response = await client.rpc("competition_request_forfeit_repair", {
+        p_event: eventId,
+        p_tournament: fd.get("tournament"),
+        p_match: match,
+        p_version: Number(version),
+        p_mode: fd.get("mode"),
+        p_reason: fd.get("reason"),
+      });
+    } else if (command === "rounder_forfeit_correct") {
+      response = await client.rpc("competition_correct_rounder_forfeit", {
+        p_event: eventId,
+        p_match: match,
+        p_version: Number(version),
+        p_mode: fd.get("mode"),
         p_reason: fd.get("reason"),
       });
     } else if (command === "correct_throwing_ends") {
@@ -3477,9 +3520,17 @@ async function submitDirectorCorrection(event) {
   const form = event.currentTarget,
     actor = realAccount.user.id,
     route = location.hash,
-    button = form.querySelector("button"),
+    button = event.submitter || form.querySelector("button"),
+    winnerRepair = Boolean(event.submitter?.dataset.winnerRepair),
     status = form.querySelector(".registration-message");
-  if (!confirm("Record this audited round correction?")) return;
+  if (
+    !confirm(
+      winnerRepair
+        ? "Preview a winner reversal and affected dependent matches?"
+        : "Record this audited round correction?"
+    )
+  )
+    return;
   entryBusy = true;
   button.disabled = true;
   try {
@@ -3487,15 +3538,44 @@ async function submitDirectorCorrection(event) {
       fd = new FormData(form);
     const { p_request, ...scores } = request;
     const { client } = await getUclAuth();
-    const r = await client.rpc("competition_correct_recorded_round", {
-      ...scores,
-      p_event: form.dataset.event,
-      p_reason: String(fd.get("reason") || ""),
-    });
-    if (r.error || !r.data?.match) throw Error(r.error?.message || "Correction was not confirmed.");
+    const r = winnerRepair
+      ? await client.rpc("competition_request_repair", {
+          p_event: form.dataset.event,
+          p_tournament: form.dataset.tournament,
+          p_match: scores.p_match,
+          p_version: scores.p_version,
+          p_kind: "winner",
+          p_reason: String(fd.get("reason") || ""),
+          p_proposal: {
+            round_number: scores.p_round,
+            a_thrower: scores.p_a_thrower,
+            b_thrower: scores.p_b_thrower,
+            a_in: scores.p_a_in,
+            a_on: scores.p_a_on,
+            b_in: scores.p_b_in,
+            b_on: scores.p_b_on,
+          },
+        })
+      : await client.rpc("competition_correct_recorded_round", {
+          ...scores,
+          p_event: form.dataset.event,
+          p_reason: String(fd.get("reason") || ""),
+        });
+    if (r.error || !(winnerRepair ? r.data?.id : r.data?.match))
+      throw Error(r.error?.message || "Correction was not confirmed.");
     if (actor === realAccount?.user.id && route === location.hash) {
-      entryMessage = "Correction saved to audit history.";
-      void loadDirectorOperations(client);
+      entryMessage = winnerRepair
+        ? "Preview saved. Review the affected matches before applying."
+        : "Correction saved to audit history.";
+      if (winnerRepair)
+        navigateDirector(
+          "#director/competition/" +
+            form.dataset.event +
+            "/tournaments/" +
+            form.dataset.tournament +
+            "/repairs"
+        );
+      else void loadDirectorOperations(client);
     }
   } catch (error) {
     if (form.isConnected && actor === realAccount?.user.id && route === location.hash)
