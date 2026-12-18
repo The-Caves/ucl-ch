@@ -1,6 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { validateFixture, validateAnonKey, BASE } from "../scripts/staging-live-reliability.mjs";
+import {
+  validateFixture,
+  validateAnonKey,
+  assertFixtureIdentity,
+  BASE,
+} from "../scripts/staging-live-reliability.mjs";
 const id = (i) => "f0000000-0000-4000-8000-" + String(i).padStart(12, "0");
 const fixture = () => ({
   org: id(1),
@@ -38,4 +43,51 @@ test("network probe rejects non-anonymous or absent keys", () => {
     undefined,
   ])
     assert.throws(() => validateAnonKey(k));
+});
+
+test("fixture verifies server identity, local scope and independent session claim for all five accounts", () => {
+  const f = fixture();
+  const seen = new Set();
+  for (const [i, user] of f.users.entries()) {
+    const session = id(i + 20);
+    const token =
+      "header." +
+      Buffer.from(
+        JSON.stringify({ sub: user.id, role: "authenticated", session_id: session })
+      ).toString("base64url") +
+      ".signature";
+    const remote = {
+      id: user.id,
+      email: user.email,
+      email_confirmed_at: "2026-12-18",
+      app_metadata: { ucl_qa_fixture: "m3-network" },
+    };
+    const access = {
+      user_id: user.id,
+      platform_admin: false,
+      organizations: i < 2 ? [{ organization_id: f.org, role: "director", status: "active" }] : [],
+    };
+    const roles = i < 2 ? [{ role: "local", state_code: "NC" }] : [];
+    seen.add(assertFixtureIdentity(user, token, remote, access, roles, f.org, "NC"));
+    assert.throws(() =>
+      assertFixtureIdentity(user, token, { ...remote, id: id(99) }, access, roles, f.org, "NC")
+    );
+    assert.throws(() =>
+      assertFixtureIdentity(
+        user,
+        token,
+        remote,
+        { ...access, platform_admin: true },
+        roles,
+        f.org,
+        "NC"
+      )
+    );
+    assert.throws(() =>
+      assertFixtureIdentity(user, token, remote, access, [{ role: "national" }], f.org, "NC")
+    );
+    if (i < 2)
+      assert.throws(() => assertFixtureIdentity(user, token, remote, access, roles, id(99), "SC"));
+  }
+  assert.equal(seen.size, 5);
 });
