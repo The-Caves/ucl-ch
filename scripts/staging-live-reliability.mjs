@@ -50,9 +50,9 @@ export function validateAnonKey(key) {
   assert(role === "anon", "Use a legacy staging anon JWT, never a server/admin key");
 }
 function client(key, token = key) {
-  const request = async (path, body) => {
+  const request = async (path, body, method = "POST") => {
     const response = await fetch(BASE + path, {
-      method: "POST",
+      method,
       headers: {
         apikey: key,
         Authorization: "Bearer " + token,
@@ -87,6 +87,69 @@ async function signIn(key, user) {
     "Dedicated QA Auth sign-in failed"
   );
   return client(key, data.access_token);
+}
+export function assertFixtureIdentity(user, token, remoteUser, access, roles, org, state) {
+  // A server-verified Auth user must agree with both the JWT and the RLS access RPC.
+  const claims = JSON.parse(Buffer.from(token.split(".")[1], "base64url"));
+  assert(
+    remoteUser?.id === user.id &&
+      remoteUser.email === user.email &&
+      remoteUser.email_confirmed_at &&
+      remoteUser.app_metadata?.ucl_qa_fixture === "m3-network" &&
+      claims.sub === user.id &&
+      claims.role === "authenticated" &&
+      typeof claims.session_id === "string" &&
+      /^[0-9a-f-]{36}$/i.test(claims.session_id) &&
+      access?.user_id === user.id &&
+      access.platform_admin === false &&
+      Array.isArray(access.organizations) &&
+      Array.isArray(roles),
+    "Fixture Auth identity and server access must agree"
+  );
+  const director = user.label.startsWith("director-");
+  if (director) {
+    assert(
+      access.organizations.length === 1 &&
+        access.organizations[0].organization_id === org &&
+        ["owner", "director"].includes(access.organizations[0].role) &&
+        access.organizations[0].status === "active" &&
+        roles.length === 1 &&
+        roles[0].role === "local" &&
+        roles[0].state_code === state,
+      "Fixture director must have only the designated local jurisdiction and membership"
+    );
+  } else {
+    assert(
+      access.organizations.length === 0 && roles.length === 0,
+      "Fixture player or outsider unexpectedly has manager privileges"
+    );
+  }
+  return claims.session_id;
+}
+async function verifyIdentity(actor, user, org, state) {
+  const response = await actor.request("/auth/v1/user", undefined, "GET");
+  assert(response.ok, "Auth user lookup failed");
+  const profile = await actor.request(
+    "/rest/v1/profiles?select=id,discoverable&id=eq." + user.id,
+    undefined,
+    "GET"
+  );
+  assert(
+    profile.ok &&
+      profile.data?.length === 1 &&
+      profile.data[0].id === user.id &&
+      profile.data[0].discoverable === false,
+    "Fictional account own private profile inaccessible or discoverable"
+  );
+  return assertFixtureIdentity(
+    user,
+    actor.token,
+    response.data,
+    await actor.call("get_my_access", {}),
+    await actor.call("get_my_director_roles", {}),
+    org,
+    state
+  );
 }
 // Phoenix JSON protocol v1, using a separate real socket for every persona.
 // No message bodies or topic strings are logged.
@@ -218,11 +281,15 @@ export async function runLiveReliability(key, fixture, resumeUnscored = false) {
   const logins = [];
   const event = fixture.event;
   const anon = client(key);
+  let completed = false;
   try {
     // Sign-in before mutation. Each token originates from a separate Auth request.
-    for (const user of fixture.users.slice(0, 3)) logins.push(await signIn(key, user));
-    const [a, b, outsider] = logins;
-    check(new Set(logins.map((s) => s.token)).size === 3, "Three independent Auth-issued sessions");
+    for (const user of fixture.users) logins.push(await signIn(key, user));
+    const [a, b, outsider, playerA, playerB] = logins;
+    check(
+      new Set(logins.map((s) => s.token)).size === 5,
+      "Five independent Auth-issued access tokens"
+    );
     const detail = () => a.call("competition_event_detail", { p_event: event, p_offset: 0 });
     const meta = await detail();
     check(
@@ -244,15 +311,36 @@ export async function runLiveReliability(key, fixture, resumeUnscored = false) {
         ? "Verified dedicated QA checkpoint before resuming"
         : "Verified isolated, empty QA event before writes"
     );
+    const sessionIds = [];
+    for (let i = 0; i < logins.length; i++) {
+      sessionIds.push(
+        await verifyIdentity(logins[i], fixture.users[i], fixture.org, meta.event.state)
+      );
+      check(
+        true,
+        "Verified Auth identity, private profile and server role: " + fixture.users[i].label
+      );
+    }
+    check(new Set(sessionIds).size === 5, "Five distinct Auth session IDs");
     const floor = (actor = a) => actor.call("competition_board_floor", { p_event: event });
     check(
       (await floor(b)).boards.length === (resumeUnscored ? 2 : 0),
       "Second authorized director sees same event"
     );
-    check(
-      !(await outsider.rpc("competition_board_floor", { p_event: event })).ok,
-      "Unrelated Auth account cannot read director floor"
-    );
+    for (const actor of [outsider, playerA, playerB]) {
+      const denied = await actor.rpc("competition_board_floor", { p_event: event });
+      check(!denied.ok && denied.code === "42501", "Non-director cannot read private floor");
+      const refused = await actor.rpc("competition_registration_write", {
+        p_event: event,
+        p_tournament: fixture.tournaments[0],
+        p_command: "register",
+        p_player: fixture.users[3].id,
+      });
+      check(
+        !refused.ok && refused.code === "42501",
+        "Non-director cannot use director registration"
+      );
+    }
     if (!resumeUnscored)
       for (const tournament of fixture.tournaments) {
         for (const user of fixture.users.slice(3)) {
@@ -347,10 +435,11 @@ export async function runLiveReliability(key, fixture, resumeUnscored = false) {
     ])
       connections.push(await openPrivateChannel(key, token, topic));
     check(connections.length === 5, "Five authorized private WebSocket connections");
-    await openPrivateChannel(key, outsider.token, mgrTopic, false);
+    for (const actor of [outsider, playerA, playerB])
+      await openPrivateChannel(key, actor.token, mgrTopic, false);
     await openPrivateChannel(key, key, mgrTopic, false);
     await openPrivateChannel(key, key, "ucl-cap:" + "0".repeat(64), false);
-    check(true, "Unrelated, anonymous manager and invalid capability joins denied");
+    check(true, "Outsider, both players, anonymous manager and invalid capability joins denied");
     const q = await floor();
     check(
       q.ready_count === 2 && q.held_count === 0,
@@ -494,11 +583,18 @@ export async function runLiveReliability(key, fixture, resumeUnscored = false) {
       p_reason: "Archived fictional network QA",
     });
     check(closed.status === "completed", "Fictional QA event closed through audited lifecycle");
+    completed = true;
   } finally {
     for (const c of connections) c.close();
     // Local Auth sign-out. Operator additionally suspends all fixture grants
     // and expires the test accounts, whether the test succeeded or failed.
-    await Promise.allSettled(logins.map((actor) => actor.request("/auth/v1/logout?scope=local")));
+    const logout = await Promise.allSettled(
+      logins.map((actor) => actor.request("/auth/v1/logout?scope=local"))
+    );
+    const allLoggedOut =
+      logout.length === 5 && logout.every((r) => r.status === "fulfilled" && r.value.ok);
+    if (completed) check(allLoggedOut, "All five independent Auth sessions signed out");
+    else if (!allLoggedOut) console.warn("Operator cleanup required after incomplete test");
   }
 }
 async function main() {
