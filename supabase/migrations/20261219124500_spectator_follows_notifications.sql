@@ -19,20 +19,26 @@ alter table app_private.spectator_follows enable row level security;
 alter table app_private.spectator_notice_reads enable row level security;
 revoke all on app_private.spectator_follows,app_private.spectator_notice_reads from public,anon,authenticated;
 
--- Same-row transition timestamp, not spectator_updated_at (which changes
--- with each score). No additional hot rows, no new scoring fanout, no
--- backfill of pre-migration competition history.
-alter table public.events add column spectator_activity_at timestamptz;
-alter table public.matches add column spectator_activity_at timestamptz;
+-- Same-row transition identity and time, not spectator_updated_at (which
+-- changes with each score). A fresh UUID distinguishes repeated visits to
+-- the same status, even at identical clock times. No additional hot rows,
+-- no scoring fanout, no backfill of pre-migration competition history.
+alter table public.events add column spectator_activity_at timestamptz,
+ add column spectator_activity_id uuid;
+alter table public.matches add column spectator_activity_at timestamptz,
+ add column spectator_activity_id uuid;
 create function app_private.stamp_spectator_activity()
 returns trigger language plpgsql security invoker set search_path='' as $$
 begin
  if tg_op='INSERT' then
   new.spectator_activity_at:=clock_timestamp();
+  new.spectator_activity_id:=gen_random_uuid();
  elsif new.status is distinct from old.status then
   new.spectator_activity_at:=clock_timestamp();
+  new.spectator_activity_id:=gen_random_uuid();
  else
   new.spectator_activity_at:=old.spectator_activity_at;
+  new.spectator_activity_id:=old.spectator_activity_id;
  end if;
  return new;
 end $$;
@@ -121,7 +127,7 @@ end $$;
 
 -- Current-state activity only. The two indexed qualification paths are
 -- unioned before projection, so following both player and event yields
--- one notice per match/state, even in doubles. No historic catch-up,
+-- one notice per current match transition, even in doubles. No historic catch-up,
 -- no private/withdrawn scope, no per-round notification.
 create function app_private.spectator_activity_candidates(p_actor uuid,p_object uuid default null)
 returns table(kind text,object_id uuid,event_id uuid,tournament_id uuid,activity_at timestamptz,activity_status text,notice_key text)
@@ -145,7 +151,7 @@ language sql stable security invoker set search_path='' as $$
    and m.status in ('ready','live','final') and m.retired_by_repair is null
    and (p_object is null or m.id=p_object)
  ), candidates as (
-  select 'match'::text kind,m.id object_id,e.id event_id,t.id tournament_id,m.spectator_activity_at activity_at,m.status activity_status
+  select 'match'::text kind,m.id object_id,e.id event_id,t.id tournament_id,m.spectator_activity_at activity_at,m.status activity_status,m.spectator_activity_id transition_id
   from match_ids x join public.matches m on m.id=x.id
    join public.events e on e.organization_id=m.organization_id and e.id=m.event_id
    join public.tournaments t on t.organization_id=m.organization_id and t.event_id=m.event_id and t.id=m.tournament_id
@@ -154,14 +160,15 @@ language sql stable security invoker set search_path='' as $$
    and m.spectator_activity_at>=greatest(e.spectator_published_at,t.spectator_published_at)
    and m.a_entry_id is not null and m.b_entry_id is not null
   union all
-  select 'event',e.id,e.id,null::uuid,e.spectator_activity_at,e.status
+  select 'event',e.id,e.id,null::uuid,e.spectator_activity_at,e.status,e.spectator_activity_id
   from follows f join public.events e on e.id=f.target_id and f.target_kind='event'
   where e.spectator_published and e.status in ('live','completed')
    and e.spectator_activity_at>=greatest(f.notifications_since,e.spectator_published_at,now()-interval '30 days')
    and (p_object is null or e.id=p_object)
  )
- select c.*,encode(sha256(convert_to(c.kind||':'||c.object_id::text||':'||c.activity_status,'UTF8')),'hex')
- from candidates c
+ select c.kind,c.object_id,c.event_id,c.tournament_id,c.activity_at,c.activity_status,
+  encode(sha256(convert_to(c.kind||':'||c.object_id::text||':'||c.activity_status||':'||c.transition_id::text,'UTF8')),'hex')
+ from candidates c where c.transition_id is not null
 $$;
 
 create function app_private.my_spectator_activity(p_before timestamptz,p_before_key text)
@@ -196,6 +203,8 @@ begin
  if p_object is null or p_key is null or p_key !~ '^[0-9a-f]{64}$' then
   raise exception 'Invalid notice' using errcode='22023';end if;
  perform pg_advisory_xact_lock(hashtextextended('ucl_spectator_follow:'||actor::text,0));
+ -- Validate only the current eligible transition. A superseded key cannot
+ -- mark a later visit to the same status as read.
  if not exists(select 1 from app_private.spectator_activity_candidates(actor,p_object) c where c.notice_key=p_key) then
   raise exception 'Notice unavailable' using errcode='42501';end if;
  insert into app_private.spectator_notice_reads(owner_id,notice_key) values(actor,p_key)

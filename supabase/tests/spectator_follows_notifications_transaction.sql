@@ -1,6 +1,8 @@
 begin;
 create temporary table qa_53b(name text primary key,passed boolean not null);
 grant select,insert on qa_53b to anon,authenticated;
+create temporary table qa_53b_notice_key(k text not null);
+grant select,insert on qa_53b_notice_key to authenticated;
 create function pg_temp.s53b(n int) returns uuid language sql immutable as $$
  select ('f0c53b00-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid
 $$;
@@ -77,7 +79,8 @@ do $$declare r jsonb;k text;begin
  ('Authoritative trailing forfeit winner',exists(select 1 from jsonb_array_elements(r->'items') x where x->>'object_id'=pg_temp.s53b(701)::text and x->'match'->>'winner_entry_id'=pg_temp.s53b(502)::text and x->'match'->>'result_type'='forfeit' and x->'match'->>'score_a'='12')),
  ('Live board only and profile privacy',exists(select 1 from jsonb_array_elements(r->'items') x where x->>'object_id'=pg_temp.s53b(700)::text and x->'match'->>'board'='Board 7')
   and r::text like '%Private Player%' and r::text not like '%Hidden QA%' and r::text not like '%Private Raw%' and r::text not like '%Confidential City%' and r::text not like '%'||pg_temp.s53b(2)::text||'%');
- select x->>'key' into k from jsonb_array_elements(r->'items') x where x->>'object_id'=pg_temp.s53b(700)::text;
+ select x->>'key' into strict k from jsonb_array_elements(r->'items') x where x->>'object_id'=pg_temp.s53b(700)::text;
+ insert into qa_53b_notice_key values(k);
  perform public.read_spectator_notice(pg_temp.s53b(700),k);
  perform public.read_spectator_notice(pg_temp.s53b(700),k);
  insert into qa_53b values('Read receipt idempotent',exists(select 1 from jsonb_array_elements(public.my_spectator_activity()->'items') x where x->>'key'=k and x->>'read'='true'));
@@ -87,7 +90,7 @@ end$$;
 set local request.jwt.claim.sub='f0c53b00-0000-4000-8000-000000000002';
 do $$declare f uuid:=(select id from qa_53b_scope where target_kind='event');begin
  insert into qa_53b values('Other account list and feed empty',jsonb_array_length(public.my_spectator_follows())=0 and jsonb_array_length(public.my_spectator_activity()->'items')=0);
- begin perform public.read_spectator_notice(pg_temp.s53b(700),encode(sha256(convert_to('match:'||pg_temp.s53b(700)::text||':live','UTF8')),'hex'));insert into qa_53b values('Another recipient cannot mark known notice key',false);exception when insufficient_privilege then insert into qa_53b values('Another recipient cannot mark known notice key',true);end;
+ begin perform public.read_spectator_notice(pg_temp.s53b(700),(select k from qa_53b_notice_key));insert into qa_53b values('Another recipient cannot mark known notice key',false);exception when insufficient_privilege then insert into qa_53b values('Another recipient cannot mark known notice key',true);end;
  begin perform public.write_spectator_follow('mute',p_follow=>f);insert into qa_53b values('Cannot mute another follow',false);exception when insufficient_privilege then insert into qa_53b values('Cannot mute another follow',true);end;
  perform public.write_spectator_follow('remove',p_follow=>f);
  insert into qa_53b values('Other account removal idempotent without disclosure',jsonb_array_length(public.my_spectator_follows())=0);
