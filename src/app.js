@@ -46,6 +46,7 @@ import {
   bindPublicEventWorkspace,
   updatePublicDirectory,
   updatePublicScoreboard,
+  updatePublicBracket,
   parsePublicEventRoute,
   publicEventRoute,
   directoryRoute,
@@ -2414,8 +2415,14 @@ const publicEvents = createPublicEventWorkspace({
       return;
     if (
       background &&
-      state.route.kind === "scoreboard" &&
+      ["scoreboard", "player"].includes(state.route.kind) &&
       updatePublicScoreboard($("#view"), state, publicEvents, { unchanged })
+    )
+      return;
+    if (
+      background &&
+      state.route.kind === "bracket" &&
+      updatePublicBracket($("#view"), state, publicEvents, { unchanged })
     )
       return;
     const confirmed = document.querySelector("[data-spectator-confirmed]");
@@ -5147,7 +5154,10 @@ function render() {
           })
         : entryMode === "staging"
           ? stagingDirectoryView({
-              tab: stagingTab,
+              tab:
+                stagingTab === "events" && publicEvents.state().route.kind === "player"
+                  ? "players"
+                  : stagingTab,
               players: stagingPlayers,
               search: stagingSearch,
               loading: stagingLoading,

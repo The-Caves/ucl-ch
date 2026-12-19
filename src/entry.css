@@ -3157,3 +3157,133 @@ html[data-theme="dark"] .spectator-public-workspace .spectator-link.primary {
   flex-wrap: wrap;
   gap: 6px;
 }
+
+.spectator-public-workspace .spectator-tracking-context {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.spectator-public-workspace .spectator-tracking-side {
+  color: var(--spectator-muted);
+  margin-bottom: 3px;
+}
+.spectator-public-workspace .spectator-score-side.is-winner .spectator-tracking-side {
+  color: inherit;
+}
+
+.spectator-public-workspace .spectator-graph-controls {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+.spectator-public-workspace .spectator-graph-controls > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.spectator-public-workspace .spectator-graph-controls p {
+  margin: 0;
+}
+.spectator-public-workspace .spectator-graph-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8rem;
+  color: var(--spectator-muted);
+}
+.spectator-public-workspace .spectator-graph-legend span::before {
+  content: "";
+  width: 25px;
+  border-top: 2px solid var(--spectator-muted);
+}
+.spectator-public-workspace .spectator-graph-legend span + span::before {
+  border-top-style: dashed;
+}
+.spectator-public-workspace .spectator-graph-viewport {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  max-height: min(70vh, 720px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--spectator-edge);
+  border-radius: 8px;
+  background-color: var(--spectator-soft);
+}
+.spectator-public-workspace .spectator-graph-scaled {
+  position: relative;
+  overflow: hidden;
+}
+.spectator-public-workspace .spectator-graph-map {
+  position: absolute;
+  transform-origin: top left;
+}
+.spectator-public-workspace .spectator-graph-label {
+  position: absolute;
+  margin: 0;
+  font-size: 1rem;
+}
+.spectator-public-workspace .spectator-graph-lines {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.spectator-public-workspace .spectator-graph-edge {
+  fill: none;
+  stroke: var(--spectator-muted);
+  stroke-width: 1.6;
+}
+.spectator-public-workspace .spectator-graph-edge.is-loser {
+  stroke-dasharray: 6 4;
+}
+.spectator-public-workspace .spectator-graph-node {
+  position: absolute;
+  display: grid;
+  grid-template-rows: 20px 24px 24px 16px;
+  height: 94px;
+  padding: 4px 6px;
+  border: 1px solid var(--spectator-edge);
+  border-radius: 6px;
+  background: var(--spectator-panel);
+  color: var(--spectator-ink);
+  text-decoration: none;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+.spectator-public-workspace .spectator-graph-node.is-live {
+  border-color: var(--spectator-green);
+}
+.spectator-public-workspace .spectator-graph-entry,
+.spectator-public-workspace .spectator-graph-node-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.78rem;
+  min-width: 0;
+}
+.spectator-public-workspace .spectator-graph-entry span,
+.spectator-public-workspace .spectator-graph-node-head span,
+.spectator-public-workspace .spectator-graph-note {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.spectator-public-workspace .spectator-graph-entry.is-winner {
+  color: var(--spectator-green);
+  background: var(--spectator-green-bg);
+  font-weight: 700;
+}
+.spectator-public-workspace .spectator-graph-entry strong {
+  font-variant-numeric: tabular-nums;
+}
+.spectator-public-workspace .spectator-graph-entry small,
+.spectator-public-workspace .spectator-graph-note {
+  color: inherit;
+  font-size: 0.68rem;
+}
+.spectator-public-workspace .spectator-graph-node-head,
+.spectator-public-workspace .spectator-graph-note {
+  color: var(--spectator-muted);
+}

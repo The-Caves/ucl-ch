@@ -182,6 +182,98 @@ export function publicSpectatorPlayerMatches(client, playerId, page = 0) {
   );
 }
 
+// The server determines which side the requested public player is on. A null
+// side is possible for inconsistent historical membership; do not infer it
+// from names, which are neither unique nor immutable.
+export async function publicSpectatorPlayerTracking(
+  client,
+  playerId,
+  { status = null, page = 0 } = {}
+) {
+  const player = id(playerId);
+  if (status !== null && !["live", "upcoming", "final"].includes(status))
+    throw Error("Invalid public player match status");
+  const data = await snapshot(
+    client,
+    "public_spectator_player_tracking",
+    { p_player: player, p_status: status, p_offset: offset(page) },
+    ["player", "items"],
+    25
+  );
+  if (
+    data.player.id !== player ||
+    typeof data.player.name !== "string" ||
+    data.items.some(
+      (row) =>
+        !UUID.test(row.event?.id || "") ||
+        !UUID.test(row.tournament?.id || "") ||
+        row.tournament.event_id !== row.event.id ||
+        !UUID.test(row.match?.id || "") ||
+        row.match.event_id !== row.event.id ||
+        row.match.tournament_id !== row.tournament.id ||
+        !["a", "b", null].includes(row.player_side)
+    )
+  )
+    throw Error("Public player tracking scope mismatch");
+  return data;
+}
+
+// The full graph is a single bounded snapshot. Never reconstruct destinations
+// from bracket position or scores; only the authoritative persisted edges.
+export async function publicSpectatorBracket(client, eventId, tournamentId) {
+  const event = id(eventId),
+    tournament = id(tournamentId);
+  const data = await snapshot(
+    client,
+    "public_spectator_bracket",
+    { p_event: event, p_tournament: tournament },
+    ["event", "tournament", "items"]
+  );
+  if (
+    data.event.id !== event ||
+    data.tournament.id !== tournament ||
+    data.tournament.event_id !== event ||
+    !Array.isArray(data.items) ||
+    data.items.length > 255
+  )
+    throw Error("Public bracket scope mismatch");
+  const ids = new Set(data.items.map((m) => m?.id));
+  const positions = new Set(
+    data.items.map((m) => [m?.bracket_side, m?.bracket_round, m?.bracket_slot].join(":"))
+  );
+  if (
+    ids.size !== data.items.length ||
+    positions.size !== data.items.length ||
+    data.items.some(
+      (m) =>
+        !m ||
+        !UUID.test(m.id || "") ||
+        m.event_id !== event ||
+        m.tournament_id !== tournament ||
+        !["W", "L", "F"].includes(m.bracket_side) ||
+        !Number.isInteger(m.bracket_round) ||
+        m.bracket_round < 1 ||
+        m.bracket_round > 14 ||
+        !Number.isInteger(m.bracket_slot) ||
+        m.bracket_slot < 0 ||
+        m.bracket_slot > 127 ||
+        !Array.isArray(m.sources) ||
+        m.sources.length > 2 ||
+        new Set(m.sources.map((x) => x?.slot)).size !== m.sources.length ||
+        m.sources.some(
+          (x) =>
+            !x ||
+            !["a", "b"].includes(x.slot) ||
+            !["winner", "loser"].includes(x.outcome) ||
+            !ids.has(x.match_id) ||
+            x.match_id === m.id
+        )
+    )
+  )
+    throw Error("Public bracket topology unavailable");
+  return data;
+}
+
 // Mutations must use the caller's captured identity-bound client. Two
 // independently reviewed versions prevent overwriting changed publication or
 // competition settings; a stale result is never automatically retried.

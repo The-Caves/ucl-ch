@@ -310,3 +310,229 @@ test("event scoreboard is one scoped request, server filters reset page and with
   assert.doesNotMatch(renderPublicEventWorkspace(workspace.state()), /Private Player/);
   assert.equal(workspace.state().phase, "unavailable");
 });
+
+test("player tracking route, server-derived side, bounded status and board, delayed response isolation", async () => {
+  const player = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+  const second = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+  const scope = { kind: "player", player };
+  assert.deepEqual(parsePublicEventRoute(publicEventRoute(scope)), scope);
+  assert.equal(parsePublicEventRoute("#spectate/player/bad"), null);
+  const scopedChild = { ...child, event_id: event };
+  const scopedRow = {
+    ...row,
+    event_id: event,
+    tournament_id: tournament,
+    board: "Board 4",
+    status: "live",
+    result_type: null,
+    winner_entry_id: null,
+  };
+  let release;
+  const requests = [];
+  const workspace = createPublicEventWorkspace({
+    client: {
+      rpc: async (name, args) => {
+        requests.push({ name, args });
+        assert.equal(name, "public_spectator_player_tracking");
+        const result = wrap({
+          player: { id: args.p_player, name: "Tracked <Player>", state: "NC" },
+          items: [{ event: header, tournament: scopedChild, match: scopedRow, player_side: "b" }],
+          next_offset: null,
+        });
+        if (args.p_status === "final")
+          return new Promise((resolve) => {
+            release = () => resolve(result);
+          });
+        return result;
+      },
+    },
+  });
+  workspace.open(scope);
+  await flush();
+  const html = renderPublicEventWorkspace(workspace.state());
+  assert.match(html, /Tracked &lt;Player&gt;/);
+  assert.match(html, /Match 1 · Board 4/);
+  assert.match(html, /Opponent<\/small>Public A/);
+  assert.match(html, /Tracked Player’s Side<\/small>Private Player/);
+  assert.match(html, /All Players/);
+  workspace.setMatchFilter("final");
+  assert.deepEqual(requests.at(-1).args, { p_player: player, p_status: "final", p_offset: 0 });
+  workspace.open({ kind: "player", player: second });
+  await flush();
+  release();
+  await flush();
+  assert.equal(workspace.state().data.player.id, second);
+  assert.equal(workspace.state().matchFilter, "");
+});
+
+test("player tracking fails closed on withdrawn player or cross-scope match response", async () => {
+  const player = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+  const valid = {
+    event: header,
+    tournament: { ...child, event_id: event },
+    match: { ...row, event_id: event, tournament_id: tournament },
+    player_side: null,
+  };
+  let response = wrap({
+    player: { id: player, name: "Public Name", state: "NC" },
+    items: [valid],
+    next_offset: null,
+  });
+  const workspace = createPublicEventWorkspace({ client: { rpc: async () => response } });
+  workspace.open({ kind: "player", player });
+  await flush();
+  assert.match(renderPublicEventWorkspace(workspace.state()), /Public Name/);
+  assert.doesNotMatch(
+    renderPublicEventWorkspace(workspace.state()),
+    /Tracked Player’s Side|Opponent<\/small>/
+  );
+  response = wrap({
+    player: { id: player, name: "Public Name", state: "NC" },
+    items: [{ ...valid, match: { ...valid.match, event_id: "wrong" } }],
+    next_offset: null,
+  });
+  await workspace.refresh({ background: true });
+  assert.equal(workspace.state().data, null);
+  assert.equal(workspace.state().phase, "error");
+  response = { error: { code: "42501", status: 401 } };
+  await workspace.refresh();
+  assert.equal(workspace.state().phase, "unavailable");
+  assert.doesNotMatch(renderPublicEventWorkspace(workspace.state()), /Public Name/);
+});
+
+test("complete graphical bracket renders only authoritative winner/loser edges and bounds zoom", async () => {
+  const a = match,
+    b = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+  const route = { kind: "bracket", event, tournament };
+  assert.deepEqual(parsePublicEventRoute(publicEventRoute(route)), route);
+  const nodes = [
+    {
+      ...row,
+      event_id: event,
+      tournament_id: tournament,
+      bracket_side: "W",
+      bracket_round: 1,
+      bracket_slot: 0,
+      sources: [],
+    },
+    {
+      ...row,
+      id: b,
+      event_id: event,
+      tournament_id: tournament,
+      bracket_side: "L",
+      bracket_round: 1,
+      bracket_slot: 0,
+      sources: [{ slot: "a", match_id: a, outcome: "loser" }],
+    },
+  ];
+  let response = wrap({
+    event: header,
+    tournament: { ...child, event_id: event, elimination: "double" },
+    items: nodes,
+  });
+  const requests = [];
+  const w = createPublicEventWorkspace({
+    client: {
+      rpc: async (n, args) => {
+        requests.push({ n, args });
+        return response;
+      },
+    },
+  });
+  w.open(route);
+  await flush();
+  assert.deepEqual(requests, [
+    { n: "public_spectator_bracket", args: { p_event: event, p_tournament: tournament } },
+  ]);
+  let html = renderPublicEventWorkspace(w.state());
+  assert.match(html, /Winners Bracket/);
+  assert.match(html, /Losers Bracket/);
+  assert.match(html, /spectator-graph-edge is-loser/);
+  assert.equal((html.match(/<polyline /g) || []).length, 1);
+  assert.match(html, /Forfeit/);
+  assert.match(html, /Private Player <small>Winner/);
+  w.setBracketZoom("out");
+  w.setBracketZoom("out");
+  w.setBracketZoom("out");
+  assert.equal(w.state().bracketZoom, 50);
+  assert.match(renderPublicEventWorkspace(w.state()), /transform:scale\(0.5\)/);
+  w.setBracketZoom("reset");
+  assert.equal(w.state().bracketZoom, 100);
+  response = wrap({
+    event: header,
+    tournament: { ...child, event_id: event },
+    items: [{ ...nodes[1], sources: [{ slot: "a", match_id: "not-in-graph", outcome: "loser" }] }],
+  });
+  await w.refresh({ background: true });
+  assert.equal(w.state().data, null);
+  assert.doesNotMatch(renderPublicEventWorkspace(w.state()), /spectator-graph-node/);
+});
+
+test("conditional reset note follows the persisted state and a live reset displays its board", async () => {
+  const first = {
+    ...row,
+    event_id: event,
+    tournament_id: tournament,
+    bracket_side: "F",
+    bracket_round: 1,
+    bracket_slot: 0,
+    sources: [],
+  };
+  const reset = {
+    ...first,
+    id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+    match_number: 2,
+    bracket_round: 2,
+    conditional_reset: true,
+    status: "pending",
+    result_type: null,
+    winner_entry_id: null,
+    a: null,
+    b: null,
+    resolution: null,
+    board: null,
+    sources: [
+      { slot: "a", match_id: first.id, outcome: "loser" },
+      { slot: "b", match_id: first.id, outcome: "winner" },
+    ],
+  };
+  let response;
+  const w = createPublicEventWorkspace({ client: { rpc: async () => response } });
+  for (const [i, state, label, note] of [
+    [1, { status: "pending" }, "Upcoming", "If Needed"],
+    [2, { status: "ready", a: row.a, b: row.b }, "Ready", "Reset Activated"],
+    [3, { status: "live", a: row.a, b: row.b, board: "Board 12" }, "Live", "Board 12"],
+    [
+      4,
+      { status: "final", result_type: "played", a: row.a, b: row.b, winner_entry_id: "a" },
+      "Final",
+      null,
+    ],
+    [5, { status: "void", resolution: "reset_not_needed" }, "Reset Not Needed", null],
+  ]) {
+    response = wrap({
+      version: String(i).repeat(64),
+      event: header,
+      tournament: { ...child, event_id: event, elimination: "double" },
+      items: [first, { ...reset, ...state }],
+    });
+    if (i === 1) {
+      w.open({ kind: "bracket", event, tournament });
+      await flush();
+    } else await w.refresh({ background: true });
+    const html = renderPublicEventWorkspace(w.state());
+    const resetCard = html.match(
+      /<a class="spectator-graph-node [^>]+><div class="spectator-graph-node-head"><span>Match 2<\/span>.*?<\/a>/
+    )?.[0];
+    assert.ok(resetCard);
+    assert.ok(resetCard.includes(">" + label + "</span>"));
+    if (note)
+      assert.ok(
+        resetCard.includes('class="spectator-graph-note" title="' + note + '">' + note + "</span>")
+      );
+    else assert.doesNotMatch(resetCard, /spectator-graph-note/);
+    if (state.status !== "pending") assert.doesNotMatch(resetCard, /If Needed/);
+    if (state.status === "live") assert.match(resetCard, /spectator-graph-node is-live/);
+  }
+});
