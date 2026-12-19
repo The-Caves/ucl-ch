@@ -87,6 +87,7 @@ end$$;
 set local request.jwt.claim.sub='f0c53b00-0000-4000-8000-000000000002';
 do $$declare f uuid:=(select id from qa_53b_scope where target_kind='event');begin
  insert into qa_53b values('Other account list and feed empty',jsonb_array_length(public.my_spectator_follows())=0 and jsonb_array_length(public.my_spectator_activity()->'items')=0);
+ begin perform public.read_spectator_notice(pg_temp.s53b(700),encode(sha256(convert_to('match:'||pg_temp.s53b(700)::text||':live','UTF8')),'hex'));insert into qa_53b values('Another recipient cannot mark known notice key',false);exception when insufficient_privilege then insert into qa_53b values('Another recipient cannot mark known notice key',true);end;
  begin perform public.write_spectator_follow('mute',p_follow=>f);insert into qa_53b values('Cannot mute another follow',false);exception when insufficient_privilege then insert into qa_53b values('Cannot mute another follow',true);end;
  perform public.write_spectator_follow('remove',p_follow=>f);
  insert into qa_53b values('Other account removal idempotent without disclosure',jsonb_array_length(public.my_spectator_follows())=0);
@@ -100,6 +101,12 @@ insert into qa_53b values('Ordinary score does not change activity timestamp',(s
 set local role authenticated;
 set local request.jwt.claim.sub='f0c53b00-0000-4000-8000-000000000001';
 insert into qa_53b values('Current score board masking and same receipt',exists(select 1 from jsonb_array_elements(public.my_spectator_activity()->'items') x where x->>'object_id'=pg_temp.s53b(700)::text and x->'match'->>'score_a'='2' and x->'match'->>'board' is null and x->>'read'='true'));
+reset role;
+update public.matches set status='final',board_id=null,a_score=21,version=version+1 where id=pg_temp.s53b(700);
+set local role authenticated;
+insert into qa_53b values('New status replaces prior notice and starts unread',
+ exists(select 1 from jsonb_array_elements(public.my_spectator_activity()->'items') x where x->>'object_id'=pg_temp.s53b(700)::text and x->>'status'='final' and x->>'read'='false')
+ and not exists(select 1 from jsonb_array_elements(public.my_spectator_activity()->'items') x where x->>'object_id'=pg_temp.s53b(700)::text and x->>'status'='live'));
 -- Mute event: player-match activity remains; mute player: no activity.
 select public.write_spectator_follow('mute',p_follow=>(select id from qa_53b_scope where target_kind='event'));
 insert into qa_53b values('Mute event preserves independently followed player matches',jsonb_array_length(public.my_spectator_activity()->'items')=2);
@@ -116,6 +123,34 @@ do $$declare p jsonb;n jsonb;begin
  p:=public.my_spectator_activity();n:=public.my_spectator_activity((p->'next_cursor'->>'at')::timestamptz,p->'next_cursor'->>'key');
  insert into qa_53b values('25+2 disjoint cursor pages',jsonb_array_length(p->'items')=25 and jsonb_array_length(n->'items')=2 and n->>'next_cursor' is null and not exists(select 1 from jsonb_array_elements(p->'items') x join jsonb_array_elements(n->'items') y on x->>'key'=y->>'key'));
 end$$;
+reset role;
+-- Exact duplicate-name membership: two other participants have a ready
+-- match after A's follow, but A is not a member of either entry.
+update public.profiles set discoverable=true,display_name='Visible QA' where id=pg_temp.s53b(2);
+insert into public.event_participants(id,organization_id,event_id,profile_id,display_name) values
+ (pg_temp.s53b(403),pg_temp.s53b(10),pg_temp.s53b(201),pg_temp.s53b(3),'Other Guest');
+insert into public.tournament_entries(id,organization_id,event_id,tournament_id,display_name,status)
+ values(pg_temp.s53b(505),pg_temp.s53b(10),pg_temp.s53b(201),pg_temp.s53b(301),'Other Entry','checked_in');
+insert into public.entry_members(organization_id,event_id,tournament_id,entry_id,participant_id,slot)
+ values(pg_temp.s53b(10),pg_temp.s53b(201),pg_temp.s53b(301),pg_temp.s53b(505),pg_temp.s53b(403),1);
+insert into public.matches(id,organization_id,event_id,tournament_id,match_number,a_entry_id,b_entry_id,status)
+ values(pg_temp.s53b(799),pg_temp.s53b(10),pg_temp.s53b(201),pg_temp.s53b(301),90,pg_temp.s53b(502),pg_temp.s53b(505),'ready');
+set local role authenticated;
+insert into qa_53b values('Duplicate display name is not membership',not exists(select 1 from jsonb_array_elements(public.my_spectator_activity()->'items') x where x->>'object_id'=pg_temp.s53b(799)::text));
+reset role;
+update public.profiles set discoverable=false where id=pg_temp.s53b(2);
+update public.tournaments set spectator_published=false,spectator_published_at=null where id=pg_temp.s53b(301);
+set local role authenticated;
+insert into qa_53b values('Child withdrawal immediately hides activity',jsonb_array_length(public.my_spectator_activity()->'items')=0);
+reset role;
+update public.tournaments set spectator_published=true,spectator_published_at=clock_timestamp() where id=pg_temp.s53b(301);
+set local role authenticated;
+insert into qa_53b values('Republishing does not resurrect previous activity',jsonb_array_length(public.my_spectator_activity()->'items')=0);
+reset role;
+insert into public.matches(id,organization_id,event_id,tournament_id,match_number,a_entry_id,b_entry_id,status)
+ values(pg_temp.s53b(798),pg_temp.s53b(10),pg_temp.s53b(201),pg_temp.s53b(301),91,pg_temp.s53b(501),pg_temp.s53b(502),'ready');
+set local role authenticated;
+insert into qa_53b values('New public activity after republish',jsonb_array_length(public.my_spectator_activity()->'items')=1);
 reset role;
 update public.profiles set discoverable=false where id=pg_temp.s53b(1);
 set local role authenticated;

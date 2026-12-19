@@ -2410,7 +2410,8 @@ let realAccount = null,
   stagingRequestSeq = 0,
   accountLoadSeq = 0;
 const authIdentity = createAuthIdentityBoundary(reconcileAccountIdentity);
-let spectatorReturnRoute = null;
+let spectatorReturnRoute = null,
+  spectatorAuthRestoring = true;
 const followingSignedIn = () =>
   realAccount?.user?.emailConfirmed === true &&
   authIdentity.current(authIdentity.capture(realAccount.user.id));
@@ -2426,14 +2427,14 @@ function updateFollowingUI() {
   if (!root) return;
   const state = spectatorFollowing.state();
   const signedIn = followingSignedIn();
-  hydrateFollowButtons(root, state, signedIn);
+  hydrateFollowButtons(root, state, signedIn, spectatorAuthRestoring);
   const section = root.querySelector("[data-following-workspace]");
   if (!section) return;
   const focused = document.activeElement;
   const action = section.contains(focused) ? focused.dataset.followAction : null;
   const id = section.contains(focused) ? focused.dataset.followId : null;
   const href = section.contains(focused) ? focused.getAttribute("href") : null;
-  const next = renderFollowing(state, signedIn);
+  const next = renderFollowing(state, signedIn, spectatorAuthRestoring);
   if (section.innerHTML === next) return;
   section.innerHTML = next;
   if (action || href) {
@@ -2450,7 +2451,11 @@ function updateFollowingUI() {
 }
 function syncFollowing() {
   spectatorFollowing.sync(
-    followingActive() && followingSignedIn() ? authIdentity.capture(realAccount.user.id) : null,
+    followingActive() &&
+      followingSignedIn() &&
+      (stagingTab === "following" || $("#view [data-follow-target]"))
+      ? authIdentity.capture(realAccount.user.id)
+      : null,
     stagingTab === "following"
   );
   updateFollowingUI();
@@ -2463,7 +2468,14 @@ function signInForFollowing() {
 }
 document.addEventListener("click", (event) => {
   const button = event.target.closest("[data-follow-target],[data-follow-action]");
-  if (!button || button.disabled || !button.isConnected || !followingActive()) return;
+  if (
+    !button ||
+    button.disabled ||
+    !button.isConnected ||
+    !followingActive() ||
+    spectatorAuthRestoring
+  )
+    return;
   event.preventDefault();
   if (!followingSignedIn() || button.dataset.followAction === "signin") {
     signInForFollowing();
@@ -2499,7 +2511,7 @@ const publicEvents = createPublicEventWorkspace({
       state.route.kind === "directory" &&
       updatePublicDirectory($("#view"), state, publicEvents, { unchanged })
     ) {
-      updateFollowingUI();
+      syncFollowing();
       return;
     }
     if (
@@ -2507,7 +2519,7 @@ const publicEvents = createPublicEventWorkspace({
       ["scoreboard", "player"].includes(state.route.kind) &&
       updatePublicScoreboard($("#view"), state, publicEvents, { unchanged })
     ) {
-      updateFollowingUI();
+      syncFollowing();
       return;
     }
     if (
@@ -2973,6 +2985,7 @@ function reconcileAccountIdentity(next, previous) {
   scopedAccount = null;
   registrationWorkspace.sync(null);
   realAccount = null;
+  spectatorAuthRestoring = Boolean(next.actor);
   spectatorFollowing.clear();
   qaProvision = null;
   clearAccountFavorites();
@@ -3021,8 +3034,12 @@ function reconcileAccountIdentity(next, previous) {
     if (seq !== accountLoadSeq || !authIdentity.current(next) || entryMode === "updatepassword")
       return;
     void refreshRealAccount({ autoRestore: true, scope: next }).catch(() => {
-      if (authIdentity.current(next) && entryMode === "restoring")
-        showEntry("login", "Unable to restore your session. Please sign in again.");
+      if (authIdentity.current(next)) {
+        spectatorAuthRestoring = false;
+        updateFollowingUI();
+        if (entryMode === "restoring")
+          showEntry("login", "Unable to restore your session. Please sign in again.");
+      }
     });
   }, 0);
 }
@@ -3128,6 +3145,7 @@ async function refreshRealAccount({ autoRestore = false, scope = null } = {}) {
     clearAccountFavorites();
   } else if (!directorAwaitingAccess()) await loadAccountFavorites(client, result.user.id);
   if (seq !== accountLoadSeq) return;
+  spectatorAuthRestoring = false;
   // Explicit follow sign-in returns to discovery. Never replay a follow mutation.
   if (
     spectatorReturnRoute &&
@@ -5280,7 +5298,11 @@ function render() {
               signedIn: Boolean(realAccount),
               followingHtml:
                 stagingTab === "following"
-                  ? renderFollowing(spectatorFollowing.state(), followingSignedIn())
+                  ? renderFollowing(
+                      spectatorFollowing.state(),
+                      followingSignedIn(),
+                      spectatorAuthRestoring
+                    )
                   : null,
               eventsHtml:
                 stagingTab === "events" ? renderPublicEventWorkspace(publicEvents.state()) : null,
@@ -7459,16 +7481,26 @@ getUclAuth()
         return;
       }
       authIdentity.observe(session);
+      if (!session) {
+        spectatorAuthRestoring = false;
+        updateFollowingUI();
+      }
     });
     const { data, error } = await client.auth.getSession();
     // A newer Auth callback must win over a delayed initial snapshot.
     if (before !== authIdentity.snapshot()) return;
     if (error) throw error;
     authIdentity.observe(data?.session);
+    if (!data?.session) {
+      spectatorAuthRestoring = false;
+      updateFollowingUI();
+    }
     if (!data?.session && entryMode === "restoring")
       showEntry("login", "Please sign in to continue.");
   })
   .catch(() => {
+    spectatorAuthRestoring = false;
+    updateFollowingUI();
     if (entryMode === "restoring")
       showEntry("login", "Unable to restore your session. Please try signing in again.");
   });

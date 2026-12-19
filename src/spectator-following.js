@@ -21,7 +21,10 @@ const validKind = (kind) => ["player", "event"].includes(kind);
 export const followingRoute = "#spectate/following";
 
 async function rpc(client, name, args = {}) {
-  const result = await client.rpc(name, args);
+  const request = client.rpc(name, args);
+  const result = await (typeof request?.abortSignal === "function"
+    ? request.abortSignal(AbortSignal.timeout(12000))
+    : request);
   if (result?.error) throw result.error;
   return result?.data;
 }
@@ -287,14 +290,14 @@ export function followButton(kind, id) {
     '">Follow</button>'
   );
 }
-export function hydrateFollowButtons(root, s, signedIn) {
+export function hydrateFollowButtons(root, s, signedIn, restoring = false) {
   for (const button of root.querySelectorAll("[data-follow-target]")) {
     const follow = s.follows.find(
       (f) => f.target_id === button.dataset.followTarget && f.kind === button.dataset.followKind
     );
     button.textContent = follow && s.loaded ? "Following" : "Follow";
     button.setAttribute("aria-pressed", String(Boolean(follow && s.loaded)));
-    button.disabled = signedIn && (!s.loaded || s.loading || s.busy);
+    button.disabled = restoring || (signedIn && (!s.loaded || s.loading || s.busy));
   }
   const message = root.querySelector("[data-follow-feedback]");
   if (message) {
@@ -390,7 +393,8 @@ function noticeCard(item, disabled) {
     "</div></article>"
   );
 }
-export function renderFollowing(s, signedIn) {
+export function renderFollowing(s, signedIn, restoring = false) {
+  if (restoring) return '<h2>Following</h2><p role="status">Restoring your account…</p>';
   if (!signedIn)
     return '<h2>Following</h2><p>Sign in to follow players and events and receive in-app match and result notifications.</p><button type="button" class="entry-button primary" data-follow-action="signin">Sign In to Follow</button>';
   const disabled = s.busy || s.loading || !s.loaded;

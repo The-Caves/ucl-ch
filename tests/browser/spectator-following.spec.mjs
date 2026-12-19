@@ -171,7 +171,7 @@ async function install(page, server, actor = ids.a, { signed = true } = {}) {
       const query=table=>{let expected;const q={select:()=>q,eq:(_k,v)=>{expected=v;return q},order:()=>q,limit:async()=>({data:[]}),single:async()=>{const a=claims(await token()).sub;return a===expected&&table==="profiles"?{data:profile(a)}:{error:{code:"42501"}}}};return q};
       return{auth,from:query,rpc:async(name,args={})=>{
         if(window.qaHoldBeforeBearer===name){window.qaHoldBeforeBearer=null;await new Promise(resolve=>{window.qaReleaseBearer=resolve})}
-        const c=claims(await token());
+        let c;try{c=claims(await token())}catch(error){window.qaRejectedBearer=(window.qaRejectedBearer||0)+1;throw error}
         try{return await (await (options.global?.fetch||fetch)("/qa-following-rpc",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name,args,actor:c.sub||null,version:c.version||null})})).json()}finally{(window.qaCompletedRpc||=[]).push({name,actor:c.sub||null})}
       }};
     }
@@ -270,14 +270,17 @@ test("follow player and event, view authoritative notice, mute and remove with r
   await expect
     .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
     .toBe(true);
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page
+    .locator(".staging-directory .admin-actions")
+    .getByRole("button", { name: "Settings", exact: true })
+    .click();
   await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
   await page.goBack();
   await expect(workspace(page).getByRole("heading", { name: "Unavailable Event" })).toBeVisible();
   await page.goForward();
   await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
-  await page.evaluate(() => localStorage.setItem("ucl-theme", "dark"));
-  await page.reload();
+  await page.getByRole("radio", { name: /Dark/ }).check();
+  await page.goBack();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await expect(workspace(page).getByRole("heading", { name: "Unavailable Event" })).toBeVisible();
   await expect
@@ -304,7 +307,14 @@ test("cross-tab changes discard delayed notification reads and block old-account
   await expect.poll(() => server.held()).toBe(true);
   await other.evaluate((b) => window.qaSetIdentity(b), ids.b);
   await expect(workspace(page).getByText("No follows yet.", { exact: false })).toBeVisible();
+  const late = page.waitForResponse(
+    (r) =>
+      r.url().endsWith("/qa-following-rpc") &&
+      r.request().postDataJSON()?.name === "my_spectator_activity" &&
+      r.request().postDataJSON()?.actor === ids.a
+  );
   server.release();
+  await late;
   await expect(workspace(page).getByText("Published Winter Open")).toHaveCount(0);
   await other.evaluate((a) => window.qaSetIdentity(a), ids.a);
   await expect(workspace(page).getByText("1 / 100")).toBeVisible();
@@ -314,7 +324,11 @@ test("cross-tab changes discard delayed notification reads and block old-account
   const number = server.calls.filter((c) => c.name === "write_spectator_follow").length;
   await other.evaluate((b) => window.qaSetIdentity(b), ids.b);
   await expect(workspace(page).getByText("No follows yet.", { exact: false })).toBeVisible();
+  const rejected = await page.evaluate(() => window.qaRejectedBearer || 0);
   await page.evaluate(() => window.qaReleaseBearer());
+  await expect
+    .poll(() => page.evaluate(() => window.qaRejectedBearer || 0))
+    .toBeGreaterThan(rejected);
   await expect
     .poll(() => server.calls.filter((c) => c.name === "write_spectator_follow").length)
     .toBe(number);

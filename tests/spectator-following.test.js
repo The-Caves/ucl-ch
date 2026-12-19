@@ -218,3 +218,33 @@ test("render masks hidden target and escapes public strings", () => {
   assert.match(html, /&lt;img/);
   assert.doesNotMatch(html, /<img src/);
 });
+test("a dispatched prior-account receipt never populates the new account", async () => {
+  const boundary = createAuthIdentityBoundary(),
+    held = deferred();
+  boundary.observe({ user: { id: id(1) } });
+  const a = boundary.capture(id(1));
+  const ws = createFollowingWorkspace({
+    current: (s) => boundary.current(s),
+    getClient: async (scope) => ({
+      rpc: async (name) => {
+        if (name === "write_spectator_follow") return held.promise;
+        return reply(
+          name === "my_spectator_follows"
+            ? [follow(scope.actor === id(1) ? "A" : "B")]
+            : { items: [], next_cursor: null }
+        );
+      },
+    }),
+  });
+  ws.sync(a, true);
+  await tick();
+  const pending = ws.mutate(a, "remove", { follow: id(3) });
+  await tick();
+  boundary.observe({ user: { id: id(2) } });
+  ws.sync(boundary.capture(id(2)), true);
+  await tick();
+  held.resolve(reply({ ok: true }));
+  await pending;
+  assert.equal(ws.state().follows[0].label.name, "B");
+  assert.equal(ws.state().message, "");
+});
