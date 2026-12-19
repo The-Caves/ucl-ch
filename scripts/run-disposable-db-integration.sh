@@ -174,3 +174,58 @@ race 'Two players share final slot' 8 2 4 5
 race 'Two players compete for the same doubles partner' 9 1 4 5 6 6
 race 'Director fee edit overlaps player confirmation' 10 0 4 5
 echo 'PASS: all eight independent-connection registration races'
+
+# Independent same-account follow cap/dedup races. Reuse the disposable
+# confirmed race account, but create a separate published event namespace.
+follow_actor="$(player_id 3)"
+psql_ci -v actor="$follow_actor" <<'SQL'
+insert into public.events(id,organization_id,name,state,starts_at,status,spectator_published,spectator_published_at)
+ select ('f0c53bff-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid,e.organization_id,
+ 'Follow Race '||n,'NC',now(),'scheduled',true,now()
+ from public.events e cross join generate_series(1,102)n where e.id='f0c46000-0000-4001-8000-000000000002';
+set role authenticated;
+select set_config('request.jwt.claim.sub',:'actor',false);
+select public.write_spectator_follow('add','event',('f0c53bff-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid) from generate_series(1,99)n;
+SQL
+follow_race() {
+  local label="$1" target_a="$2" target_b="$3" reject="$4" gate pid_a pid_b rc_a=0 rc_b=0 app_a="ucl_follow_a" app_b="ucl_follow_b"
+  : >"$scratch/a.log"; : >"$scratch/b.log"
+  mkfifo "$scratch/follow-$target_b"
+  exec {gate}<>"$scratch/follow-$target_b"
+  PGAPPNAME="$app_a" timeout 60s psql -X -v ON_ERROR_STOP=1 -v VERBOSITY=verbose "$db" <"$scratch/follow-$target_b" >"$scratch/a.log" 2>&1 &
+  pid_a=$!
+  printf '%s\n' "begin;" "set local role authenticated;" "set local request.jwt.claim.sub='$follow_actor';" \
+    "select public.write_spectator_follow('add','event','$target_a');" "select 'ucl_follow_a_ready';" >&"$gate"
+  if ! wait_for_database 'Follow A holds transaction' "select exists(select 1 from pg_stat_activity where application_name='$app_a' and state='idle in transaction' and query like '%ucl_follow_a_ready%')"; then
+    printf '%s\n' 'rollback;' '\q' >&"$gate" || true; exec {gate}>&-; kill "$pid_a" 2>/dev/null || true; wait "$pid_a" || true; exit 1
+  fi
+  PGAPPNAME="$app_b" timeout 60s psql -X -v ON_ERROR_STOP=1 -v VERBOSITY=verbose "$db" >"$scratch/b.log" 2>&1 <<SQL &
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub='$follow_actor';
+select public.write_spectator_follow('add','event','$target_b');
+commit;
+SQL
+  pid_b=$!
+  if ! wait_for_database 'Follow B waits on lock held by A' "select exists(select 1 from pg_stat_activity a cross join pg_stat_activity b where a.application_name='$app_a' and b.application_name='$app_b' and a.pid<>b.pid and a.state='idle in transaction' and b.state='active' and b.wait_event_type='Lock' and b.query like '%write_spectator_follow%' and a.pid=any(pg_blocking_pids(b.pid)))"; then
+    printf '%s\n' 'rollback;' '\q' >&"$gate" || true; exec {gate}>&-; kill "$pid_a" "$pid_b" 2>/dev/null || true; wait "$pid_a" || true; wait "$pid_b" || true; exit 1
+  fi
+  printf '%s\n' 'commit;' '\q' >&"$gate"; exec {gate}>&-
+  wait "$pid_a" || rc_a=$?; wait "$pid_b" || rc_b=$?
+  if [[ "$rc_a" != 0 ]] || ! grep -qx COMMIT "$scratch/a.log"; then
+    cat "$scratch/a.log" "$scratch/b.log" >&2; exit 1
+  fi
+  if [[ "$reject" == true ]]; then
+    if [[ "$rc_b" != 3 ]] || ! grep -F '22023:' "$scratch/b.log" | grep -F 'Follow limit reached' || grep -qx COMMIT "$scratch/b.log"; then
+      cat "$scratch/a.log" "$scratch/b.log" >&2; exit 1
+    fi
+  elif [[ "$rc_b" != 0 ]] || ! grep -qx COMMIT "$scratch/b.log"; then
+    cat "$scratch/a.log" "$scratch/b.log" >&2; exit 1
+  fi
+  [[ "$(psql_ci -Atc "select count(*) from app_private.spectator_follows where owner_id='$follow_actor'")" == 100 ]]
+  [[ "$(psql_ci -Atc "select count(*) from app_private.spectator_follows where owner_id='$follow_actor' and target_id='$target_a'")" == 1 ]]
+  echo "PASS: $label — verified contention and exactly 100 distinct follows"
+}
+follow_race 'Follow cap overlap' f0c53bff-0000-4000-8000-000000000100 f0c53bff-0000-4000-8000-000000000101 true
+# At cap, simultaneous idempotent adds of an existing follow still commit.
+follow_race 'Duplicate follow overlap' f0c53bff-0000-4000-8000-000000000100 f0c53bff-0000-4000-8000-000000000100 false

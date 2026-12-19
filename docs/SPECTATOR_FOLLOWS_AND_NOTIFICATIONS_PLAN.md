@@ -1,6 +1,6 @@
 # Milestone 5.3B — Spectator follows and recipient-only notifications
 
-Status: implementation plan (not implemented, not a reviewed migration). Base: merged PR #72, `40e3a9003f4804e51957c9738b2c9c9a7df5904f`. This plan makes no authorization to change hosted schema or billing. Exact release results and the pending test-fixture cleanup are in [PR #72](https://github.com/The-Caves/ucl-ch/pull/72#issuecomment-7866852858). Restore execution access and close that cleanup before another hosted test/deployment.
+Status: implementation candidate (not independently reviewed). Base: merged PR #72, `40e3a9003f4804e51957c9738b2c9c9a7df5904f`. This plan makes no authorization to change hosted schema or billing. Exact release results and final successful fixture cleanup are in [PR #72](https://github.com/The-Caves/ucl-ch/pull/72#issuecomment-7870216714).
 
 ## Experience
 
@@ -39,4 +39,4 @@ Keep 4.4 partner-registration notifications intact and recipient-only. Design th
 - Proposed follow cap, feed length and retention are initial design defaults, not adopted league policy. Document and measure during implementation.
 - Activity semantics: confirm whether event lifecycle and ready/live/final notices should share the default toggle; in-app only, explicit opt-out, no external paid integration.
 
-No application code or hosted schema changes are included in this planning document. Do not mark 5.3B complete until all acceptance gates pass.
+Implementation is described in [Spectator Following API](SPECTATOR_FOLLOWING_API.md). Do not mark 5.3B complete until all acceptance gates pass.
