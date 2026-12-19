@@ -1,3 +1,4 @@
+import { followButton } from "./spectator-following.js";
 import {
   eventCreateForm,
   competitionPage,
@@ -438,18 +439,20 @@ export function accountView({
 
 export const PLAYER_PAGES = ["home", "events", "players", "stats", "favorites", "profile"];
 export function playerHeaderNav(current) {
-  return [
-    ["home", "Dashboard"],
-    ["events", "Tournaments"],
-    ["players", "Players"],
-    ["stats", "Statistics"],
-    ["favorites", "Favorites"],
-  ]
-    .map(
-      ([id, label]) =>
-        `<button type="button" data-action="entryplayer:${id}"${current === id ? ' class="active" aria-current="page"' : ""}>${label}</button>`
-    )
-    .join("");
+  return (
+    [
+      ["home", "Dashboard"],
+      ["events", "Tournaments"],
+      ["players", "Players"],
+      ["stats", "Statistics"],
+      ["favorites", "Favorites"],
+    ]
+      .map(
+        ([id, label]) =>
+          `<button type="button" data-action="entryplayer:${id}"${current === id ? ' class="active" aria-current="page"' : ""}>${label}</button>`
+      )
+      .join("") + '<button type="button" data-action="entryfollowing">Following</button>'
+  );
 }
 
 // Candidate history is owner-only and never used for official eligibility.
@@ -1196,6 +1199,7 @@ export function stagingDirectoryView({
   error = "",
   signedIn = false,
   eventsHtml = null,
+  followingHtml = null,
 } = {}) {
   const rows = players
     .map(
@@ -1208,7 +1212,8 @@ export function stagingDirectoryView({
         (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(p.id || "")
           ? '<a class="entry-button secondary" href="#spectate/player/' +
             escapeHtml(p.id) +
-            '">Live Matches</a>'
+            '">Live Matches</a>' +
+            followButton("player", p.id)
           : "") +
         "</article>"
     )
@@ -1221,23 +1226,28 @@ export function stagingDirectoryView({
     '</div></header><div class="staging-tabs">' +
     action("Players", "entrystaging:players", tab === "players" ? "primary" : "secondary") +
     action("Events", "entrystaging:events", tab === "events" ? "primary" : "secondary") +
-    "</div>" +
+    '<a class="entry-button ' +
+    (tab === "following" ? "primary" : "secondary") +
+    '" href="#spectate/following">Following</a>' +
+    '</div><p data-follow-feedback role="status"></p>' +
     '<section class="panel entry-account-panel admin-list">' +
-    (eventsHtml !== null
-      ? eventsHtml
-      : tab === "events"
-        ? '<h2>Events</h2><p class="entry-empty">No published events yet. Private event drafts are not visible to spectators.</p>'
-        : '<h2>Players</h2><form class="entry-form" id="uclStagingSearch"><label>Player Name or State<input maxlength="80" name="search" value="' +
-          escapeHtml(search) +
-          '" placeholder="Name or State"></label><button class="entry-button primary" type="submit">Search</button></form>' +
-          (loading
-            ? '<p role="status">Loading players…</p>'
-            : error
-              ? '<p role="alert" class="entry-message">' + escapeHtml(error) + "</p>"
-              : rows || '<p class="entry-empty">No discoverable players found.</p>') +
-          (players.length === 25
-            ? '<p class="entry-empty">Showing 25 results. Search to narrow your results.</p>'
-            : "")) +
+    (followingHtml !== null
+      ? "<div data-following-workspace>" + followingHtml + "</div>"
+      : eventsHtml !== null
+        ? eventsHtml
+        : tab === "events"
+          ? '<h2>Events</h2><p class="entry-empty">No published events yet. Private event drafts are not visible to spectators.</p>'
+          : '<h2>Players</h2><form class="entry-form" id="uclStagingSearch"><label>Player Name or State<input maxlength="80" name="search" value="' +
+            escapeHtml(search) +
+            '" placeholder="Name or State"></label><button class="entry-button primary" type="submit">Search</button></form>' +
+            (loading
+              ? '<p role="status">Loading players…</p>'
+              : error
+                ? '<p role="alert" class="entry-message">' + escapeHtml(error) + "</p>"
+                : rows || '<p class="entry-empty">No discoverable players found.</p>') +
+            (players.length === 25
+              ? '<p class="entry-empty">Showing 25 results. Search to narrow your results.</p>'
+              : "")) +
     "</section></main>"
   );
 }
