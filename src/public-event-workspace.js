@@ -846,6 +846,10 @@ function bracketNode(m, position, route, cardW) {
     "</span><strong>" +
     esc(Number.isInteger(score) ? score : "—") +
     "</strong></div>";
+  const note =
+    m.conditional_reset && m.status === "pending" && !m.resolution
+      ? "If Needed"
+      : m.board || (m.conditional_reset && m.status === "ready" ? "Reset Activated" : "");
   return (
     '<a class="spectator-graph-node ' +
     (m.status === "live" ? "is-live " : "") +
@@ -866,11 +870,9 @@ function bracketNode(m, position, route, cardW) {
     "</span></div>" +
     entry(m.a, m.score_a) +
     entry(m.b, m.score_b) +
-    (m.conditional_reset
-      ? '<span class="spectator-graph-note">If Needed</span>'
-      : m.board
-        ? '<span class="spectator-graph-note">' + esc(m.board) + "</span>"
-        : "") +
+    (note
+      ? '<span class="spectator-graph-note" title="' + esc(note) + '">' + esc(note) + "</span>"
+      : "") +
     "</a>"
   );
 }
@@ -915,6 +917,10 @@ function bracketContents(s) {
         esc(edge.from) +
         '" data-target-match="' +
         esc(edge.to) +
+        '" data-target-slot="' +
+        esc(edge.targetSlot) +
+        '" data-outcome="' +
+        esc(edge.outcome) +
         '" />'
     )
     .join("");

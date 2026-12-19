@@ -39,18 +39,33 @@ export function bracketLayout(matches) {
   for (const m of matches) {
     const dest = positions.get(m.id);
     if (!dest) continue;
-    for (const src of [m.sourceA, m.sourceB]) {
+    // Terminate at the destination's actual A/B slots, not a common center.
+    // In a two-entry championship or reset, both slots may reference the
+    // very same source match. Give that pair separate exit ports and elbows.
+    // These are routing lanes, not claims about which source entrant won.
+    const sharedSource = m.sourceA && m.sourceA.id === m.sourceB?.id;
+    for (const [slot, src] of [
+      ["a", m.sourceA],
+      ["b", m.sourceB],
+    ]) {
       const origin = positions.get(src?.id);
       if (!origin) continue;
+      const port = slot === "a" ? 36 : 60;
       const x1 = origin.x + cardW,
-        y1 = origin.y + cardH / 2,
+        y1 = origin.y + (sharedSource ? port : cardH / 2),
         x2 = dest.x,
-        y2 = dest.y + cardH / 2;
-      const mid = x1 + (x2 - x1) / 2;
+        y2 = dest.y + port;
+      // Stagger the elbows in the direction of travel so the paired
+      // polylines stay separate even over a long vertical span.
+      const lane = sharedSource
+        ? (slot === "a" ? 1 : -1) * (y2 >= y1 ? 1 : -1) * Math.min(12, (x2 - x1) / 4)
+        : 0;
+      const mid = x1 + (x2 - x1) / 2 + lane;
       lines.push({
         from: src.id,
         to: m.id,
         outcome: src.outcome,
+        targetSlot: slot,
         points:
           x2 > x1
             ? `${x1},${y1} ${mid},${y1} ${mid},${y2} ${x2},${y2}`

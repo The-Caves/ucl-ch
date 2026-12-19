@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { makeDoubleElimination } from "../../src/engine.js";
 const event = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const tournament = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const match = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
@@ -41,11 +42,15 @@ const envelope = (data) => ({
   observed_at: "2026-12-18T12:00:00Z",
   ...data,
 });
-async function mockPublic(page, { pendingDirector = false, secondPage = false } = {}) {
+async function mockPublic(
+  page,
+  { pendingDirector = false, secondPage = false, bracketRows = null } = {}
+) {
   let withdrawn = false,
     eventStatus = "live",
     version = "a",
-    holdNext = null;
+    holdNext = null,
+    bracketVersion = 0;
   const requests = [];
   await page.route("**/src/ucl-auth-client.js", (route) =>
     route.fulfill({
@@ -119,7 +124,8 @@ async function mockPublic(page, { pendingDirector = false, secondPage = false } 
       data = envelope({
         event: header,
         tournament: { ...child, event_id: event, elimination: "double" },
-        items: [
+        version: bracketVersion.toString(16).padStart(64, "0"),
+        items: bracketRows ?? [
           node({ bracket_side: "W", bracket_round: 1, bracket_slot: 0, sources: [] }),
           node({
             id: next,
@@ -211,6 +217,10 @@ async function mockPublic(page, { pendingDirector = false, secondPage = false } 
   });
   return {
     requests,
+    setBracket: (rows) => {
+      bracketRows = rows;
+      bracketVersion++;
+    },
     withdraw: () => {
       withdrawn = true;
       version = "c";
@@ -567,4 +577,283 @@ test("graphical public bracket uses persisted winner/loser edges, zoom, responsi
     0
   );
   expect(api.requests.every((r) => r.authorization === null)).toBe(true);
+});
+
+// Use the established double-elimination generator's actual topology, projected
+// into the same shape as the public RPC. UUIDs stand in for persisted match IDs;
+// result/availability transitions below are explicit server snapshots.
+function generatedBracket(size) {
+  const entries = Array.from({ length: size }, (_, i) => i + 1);
+  const matches = makeDoubleElimination(entries, "fixture");
+  const ids = new Map(
+    matches.map((m, i) => [
+      m.id,
+      "eeeeeeee-eeee-4eee-8eee-" + (i + 1).toString(16).padStart(12, "0"),
+    ])
+  );
+  const entry = (n) =>
+    n == null ? null : { id: "entry-" + n, players: [{ name: "Entrant " + n }] };
+  return matches.map((m, i) => ({
+    id: ids.get(m.id),
+    event_id: event,
+    tournament_id: tournament,
+    match_number: i + 1,
+    bracket_side: m.side,
+    bracket_round: m.round,
+    bracket_slot: m.slot,
+    conditional_reset: m.side === "F" && m.round === 2,
+    status: m.a != null && m.b != null ? "ready" : "pending",
+    resolution: null,
+    a: entry(m.a),
+    b: entry(m.b),
+    score_a: 0,
+    score_b: 0,
+    winner_entry_id: null,
+    result_type: null,
+    board: null,
+    sources: [
+      ["a", m.sourceA],
+      ["b", m.sourceB],
+    ]
+      .filter(([, src]) => src)
+      .map(([slot, src]) => ({ slot, match_id: ids.get(src.id), outcome: src.outcome })),
+  }));
+}
+
+test("two-entry championship and reset show distinct winner/loser slots and live reset board", async ({
+  page,
+}) => {
+  const [opening, championship, reset] = generatedBracket(2);
+  expect(championship.sources).toEqual([
+    { slot: "a", match_id: opening.id, outcome: "winner" },
+    { slot: "b", match_id: opening.id, outcome: "loser" },
+  ]);
+  expect(reset.sources).toEqual([
+    { slot: "a", match_id: championship.id, outcome: "loser" },
+    { slot: "b", match_id: championship.id, outcome: "winner" },
+  ]);
+  const api = await mockPublic(page, { bracketRows: [opening, championship, reset] });
+  await page.goto("/" + tournamentHash + "/bracket");
+  const nodes = page.locator(".spectator-graph-node");
+  await expect(nodes).toHaveCount(3);
+  const resetNode = nodes.filter({ hasText: "Match 3" });
+  const resetNote = resetNode.locator(".spectator-graph-note");
+  await expect(resetNote).toHaveText("If Needed");
+  await expect(page.getByRole("heading", { name: "Losers Bracket", exact: true })).toHaveCount(0);
+  await expect(page.locator(".spectator-graph-edge")).toHaveCount(4);
+  // Match both outcomes and slots from the actual source records. Inspect
+  // the coordinates and computed strokes, not only the two DOM elements.
+  for (const [source, dest] of [
+    [opening, championship],
+    [championship, reset],
+  ]) {
+    const pair = page.locator(
+      '.spectator-graph-edge[data-source-match="' +
+        source.id +
+        '"][data-target-match="' +
+        dest.id +
+        '"]'
+    );
+    await expect(pair).toHaveCount(2);
+    // Select sibling SVGs by their persisted destination slot.
+    const slotA = page.locator(
+      '.spectator-graph-edge[data-source-match="' +
+        source.id +
+        '"][data-target-match="' +
+        dest.id +
+        '"][data-target-slot="a"]'
+    );
+    const slotB = page.locator(
+      '.spectator-graph-edge[data-source-match="' +
+        source.id +
+        '"][data-target-match="' +
+        dest.id +
+        '"][data-target-slot="b"]'
+    );
+    await expect(slotA).toHaveAttribute("data-outcome", dest.sources[0].outcome);
+    await expect(slotB).toHaveAttribute("data-outcome", dest.sources[1].outcome);
+    const geometry = await pair.evaluateAll((lines) =>
+      lines.map((l) => ({
+        slot: l.dataset.targetSlot,
+        points: l
+          .getAttribute("points")
+          .split(" ")
+          .map((p) => p.split(",").map(Number)),
+        dash: getComputedStyle(l).strokeDasharray,
+      }))
+    );
+    const top = geometry.find((l) => l.slot === "a"),
+      bottom = geometry.find((l) => l.slot === "b");
+    expect(top.points[0][1]).toBeLessThan(bottom.points[0][1]);
+    expect(top.points.at(-1)[1]).toBeLessThan(bottom.points.at(-1)[1]);
+    expect(top.points[1][0]).toBeGreaterThan(bottom.points[1][0]);
+    expect(top.dash).not.toEqual(bottom.dash);
+  }
+  const openingFinal = {
+    ...opening,
+    status: "final",
+    score_a: 21,
+    score_b: 12,
+    result_type: "played",
+    winner_entry_id: opening.a.id,
+  };
+  const championshipFinal = {
+    ...championship,
+    a: opening.a,
+    b: opening.b,
+    status: "final",
+    score_a: 10,
+    score_b: 21,
+    result_type: "played",
+    winner_entry_id: opening.b.id,
+  };
+  const resetReady = { ...reset, a: opening.a, b: opening.b, status: "ready" };
+  const refresh = page.getByRole("button", { name: "Refresh", exact: true });
+  api.setBracket([openingFinal, championshipFinal, resetReady]);
+  await refresh.click();
+  await expect(resetNode.locator(".spectator-graph-node-head")).toContainText("Ready");
+  await expect(resetNote).toHaveText("Reset Activated");
+  await expect(resetNode).not.toContainText("If Needed");
+  api.setBracket([
+    openingFinal,
+    championshipFinal,
+    { ...resetReady, status: "live", score_a: 7, score_b: 5, board: "Board 12" },
+  ]);
+  await refresh.click();
+  await expect(resetNode.locator(".spectator-graph-node-head")).toContainText("Live");
+  await expect(resetNode).toHaveClass(/is-live/);
+  await expect(resetNote).toHaveText("Board 12");
+  await resetNode.scrollIntoViewIfNeeded();
+  await expect(resetNote).toBeInViewport();
+  expect(
+    await resetNote.evaluate((note) => {
+      const r = note.getBoundingClientRect(),
+        card = note.closest(".spectator-graph-node").getBoundingClientRect();
+      return (
+        r.width > 0 &&
+        r.height > 0 &&
+        r.bottom <= card.bottom &&
+        r.left >= card.left &&
+        note.scrollWidth <= note.clientWidth
+      );
+    })
+  ).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+    true
+  );
+  api.setBracket([
+    openingFinal,
+    championshipFinal,
+    {
+      ...resetReady,
+      status: "final",
+      score_a: 21,
+      score_b: 15,
+      winner_entry_id: opening.a.id,
+      result_type: "played",
+    },
+  ]);
+  await refresh.click();
+  await expect(resetNode.locator(".spectator-graph-node-head")).toContainText("Final");
+  await expect(resetNode.locator(".is-winner")).toContainText("Entrant 1");
+  await expect(resetNote).toHaveCount(0);
+  await expect(resetNode).not.toContainText("If Needed");
+  await expect(page.locator(".spectator-graph-edge")).toHaveCount(4);
+});
+
+test("two-entry championship decides reset not needed without retaining conditional or board text", async ({
+  page,
+}) => {
+  const [opening, championship, reset] = generatedBracket(2);
+  const api = await mockPublic(page, { bracketRows: [opening, championship, reset] });
+  await page.goto("/" + tournamentHash + "/bracket");
+  const resetNode = page.locator(".spectator-graph-node").filter({ hasText: "Match 3" });
+  await expect(resetNode).toContainText("If Needed");
+  api.setBracket([
+    {
+      ...opening,
+      status: "final",
+      score_a: 21,
+      score_b: 12,
+      winner_entry_id: opening.a.id,
+      result_type: "played",
+    },
+    {
+      ...championship,
+      a: opening.a,
+      b: opening.b,
+      status: "final",
+      score_a: 21,
+      score_b: 10,
+      winner_entry_id: opening.a.id,
+      result_type: "played",
+    },
+    { ...reset, status: "void", resolution: "reset_not_needed" },
+  ]);
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await expect(resetNode).toContainText("Reset Not Needed");
+  await expect(resetNode).not.toContainText("If Needed");
+  await expect(resetNode.locator(".spectator-graph-note")).toHaveCount(0);
+  await expect(page.locator(".spectator-graph-edge")).toHaveCount(4);
+});
+
+test("maximum 128-entry double elimination renders all 255 nodes and 382 persisted edges", async ({
+  page,
+}) => {
+  const rows = generatedBracket(128);
+  const api = await mockPublic(page, { bracketRows: rows });
+  await page.goto("/" + tournamentHash + "/bracket");
+  const nodes = page.locator(".spectator-graph-node"),
+    edges = page.locator(".spectator-graph-edge");
+  await expect(nodes).toHaveCount(255);
+  await expect(edges).toHaveCount(382);
+  const expected = rows
+    .flatMap((m) => m.sources.map((s) => [s.match_id, m.id, s.slot, s.outcome].join(":")))
+    .sort();
+  expect(
+    await edges.evaluateAll((es) =>
+      es
+        .map((e) =>
+          [
+            e.dataset.sourceMatch,
+            e.dataset.targetMatch,
+            e.dataset.targetSlot,
+            e.dataset.outcome,
+          ].join(":")
+        )
+        .sort()
+    )
+  ).toEqual(expected);
+  const viewport = page.getByRole("region", { name: "Elimination bracket, scroll to explore" });
+  expect(
+    await viewport.evaluate((v) => v.scrollWidth > v.clientWidth && v.scrollHeight > v.clientHeight)
+  ).toBe(true);
+  const reset = rows.at(-1);
+  const resetNode = nodes.filter({ hasText: "Match 255" });
+  expect(reset.conditional_reset).toBe(true);
+  await expect(resetNode).toHaveAttribute("href", tournamentHash + "/match/" + reset.id);
+  await expect(resetNode).toContainText("If Needed");
+  const map = page.locator(".spectator-graph-map");
+  expect(
+    await map.evaluate((el) =>
+      Array.from(el.querySelectorAll(".spectator-graph-node")).every(
+        (node) =>
+          node.offsetLeft >= 0 &&
+          node.offsetTop >= 0 &&
+          node.offsetLeft + node.offsetWidth <= el.offsetWidth &&
+          node.offsetTop + node.offsetHeight <= el.offsetHeight
+      )
+    )
+  ).toBe(true);
+  await page.getByRole("button", { name: "Zoom In", exact: true }).click();
+  await expect(page.getByText("125%", { exact: true })).toBeVisible();
+  await resetNode.scrollIntoViewIfNeeded();
+  await expect(resetNode).toBeInViewport();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+    true
+  );
+  await page.getByRole("button", { name: "Reset Zoom", exact: true }).click();
+  await expect(page.getByText("100%", { exact: true })).toBeVisible();
+  await expect(nodes).toHaveCount(255);
+  expect(api.requests.filter((r) => r.name === "public_spectator_bracket")).toHaveLength(1);
 });

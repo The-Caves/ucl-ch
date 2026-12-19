@@ -468,3 +468,71 @@ test("complete graphical bracket renders only authoritative winner/loser edges a
   assert.equal(w.state().data, null);
   assert.doesNotMatch(renderPublicEventWorkspace(w.state()), /spectator-graph-node/);
 });
+
+test("conditional reset note follows the persisted state and a live reset displays its board", async () => {
+  const first = {
+    ...row,
+    event_id: event,
+    tournament_id: tournament,
+    bracket_side: "F",
+    bracket_round: 1,
+    bracket_slot: 0,
+    sources: [],
+  };
+  const reset = {
+    ...first,
+    id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+    match_number: 2,
+    bracket_round: 2,
+    conditional_reset: true,
+    status: "pending",
+    result_type: null,
+    winner_entry_id: null,
+    a: null,
+    b: null,
+    resolution: null,
+    board: null,
+    sources: [
+      { slot: "a", match_id: first.id, outcome: "loser" },
+      { slot: "b", match_id: first.id, outcome: "winner" },
+    ],
+  };
+  let response;
+  const w = createPublicEventWorkspace({ client: { rpc: async () => response } });
+  for (const [i, state, label, note] of [
+    [1, { status: "pending" }, "Upcoming", "If Needed"],
+    [2, { status: "ready", a: row.a, b: row.b }, "Ready", "Reset Activated"],
+    [3, { status: "live", a: row.a, b: row.b, board: "Board 12" }, "Live", "Board 12"],
+    [
+      4,
+      { status: "final", result_type: "played", a: row.a, b: row.b, winner_entry_id: "a" },
+      "Final",
+      null,
+    ],
+    [5, { status: "void", resolution: "reset_not_needed" }, "Reset Not Needed", null],
+  ]) {
+    response = wrap({
+      version: String(i).repeat(64),
+      event: header,
+      tournament: { ...child, event_id: event, elimination: "double" },
+      items: [first, { ...reset, ...state }],
+    });
+    if (i === 1) {
+      w.open({ kind: "bracket", event, tournament });
+      await flush();
+    } else await w.refresh({ background: true });
+    const html = renderPublicEventWorkspace(w.state());
+    const resetCard = html.match(
+      /<a class="spectator-graph-node [^>]+><div class="spectator-graph-node-head"><span>Match 2<\/span>.*?<\/a>/
+    )?.[0];
+    assert.ok(resetCard);
+    assert.ok(resetCard.includes(">" + label + "</span>"));
+    if (note)
+      assert.ok(
+        resetCard.includes('class="spectator-graph-note" title="' + note + '">' + note + "</span>")
+      );
+    else assert.doesNotMatch(resetCard, /spectator-graph-note/);
+    if (state.status !== "pending") assert.doesNotMatch(resetCard, /If Needed/);
+    if (state.status === "live") assert.match(resetCard, /spectator-graph-node is-live/);
+  }
+});
