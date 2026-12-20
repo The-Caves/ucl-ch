@@ -36,6 +36,12 @@ import {
   playerHeaderNav,
 } from "./entry-views.js";
 import { getUclAuth } from "./ucl-auth-client.js";
+import {
+  createFollowingWorkspace,
+  followingRoute,
+  hydrateFollowButtons,
+  renderFollowing,
+} from "./spectator-following.js";
 import { createRegistrationWorkspace } from "./player-registration-workspace.js";
 import { createAuthIdentityBoundary, changedIdentityError } from "./auth-identity.js";
 import { loadMyPlayerRegistrations, setPlayerRegistration } from "./player-registration-service.js";
@@ -2404,6 +2410,99 @@ let realAccount = null,
   stagingRequestSeq = 0,
   accountLoadSeq = 0;
 const authIdentity = createAuthIdentityBoundary(reconcileAccountIdentity);
+let spectatorReturnRoute = null,
+  spectatorAuthRestoring = true;
+const followingSignedIn = () =>
+  realAccount?.user?.emailConfirmed === true &&
+  authIdentity.current(authIdentity.capture(realAccount.user.id));
+const followingActive = () => entryMode === "staging" && !settingsOrigin;
+const spectatorFollowing = createFollowingWorkspace({
+  getClient: async (scope) => (await accountConnection(scope.actor, scope)).client,
+  current: (scope) => authIdentity.current(scope),
+  onChange: () => updateFollowingUI(),
+});
+function updateFollowingUI() {
+  if (!followingActive()) return;
+  const root = $("#view");
+  if (!root) return;
+  const state = spectatorFollowing.state();
+  const signedIn = followingSignedIn();
+  hydrateFollowButtons(root, state, signedIn, spectatorAuthRestoring);
+  const section = root.querySelector("[data-following-workspace]");
+  if (!section) return;
+  const focused = document.activeElement;
+  const action = section.contains(focused) ? focused.dataset.followAction : null;
+  const id = section.contains(focused) ? focused.dataset.followId : null;
+  const href = section.contains(focused) ? focused.getAttribute("href") : null;
+  const next = renderFollowing(state, signedIn, spectatorAuthRestoring);
+  if (section.innerHTML === next) return;
+  section.innerHTML = next;
+  if (action || href) {
+    const replacement = Array.from(section.querySelectorAll("button:not([disabled]),a[href]")).find(
+      (el) =>
+        href
+          ? el.getAttribute("href") === href
+          : el.dataset.followAction === action && el.dataset.followId === id
+    );
+    (replacement || section.querySelector("button:not([disabled])"))?.focus({
+      preventScroll: true,
+    });
+  }
+}
+function syncFollowing() {
+  spectatorFollowing.sync(
+    followingActive() &&
+      followingSignedIn() &&
+      (stagingTab === "following" || $("#view [data-follow-target]"))
+      ? authIdentity.capture(realAccount.user.id)
+      : null,
+    stagingTab === "following"
+  );
+  updateFollowingUI();
+}
+function signInForFollowing() {
+  if (!followingActive() || !parsePublicEventRoute(location.hash)) return;
+  spectatorReturnRoute = location.hash;
+  entryDirectorIntent = false;
+  showEntry("login");
+}
+document.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-follow-target],[data-follow-action]");
+  if (
+    !button ||
+    button.disabled ||
+    !button.isConnected ||
+    !followingActive() ||
+    spectatorAuthRestoring
+  )
+    return;
+  event.preventDefault();
+  if (!followingSignedIn() || button.dataset.followAction === "signin") {
+    signInForFollowing();
+    return;
+  }
+  const scope = authIdentity.capture(realAccount.user.id);
+  const state = spectatorFollowing.state();
+  if (!authIdentity.current(scope) || state.scope !== scope) return;
+  if (button.dataset.followTarget) {
+    const kind = button.dataset.followKind,
+      target = button.dataset.followTarget;
+    const follow = state.follows.find((f) => f.kind === kind && f.target_id === target);
+    if (follow) void spectatorFollowing.mutate(scope, "remove", { follow: follow.id });
+    else void spectatorFollowing.mutate(scope, "add", { kind, target });
+  } else {
+    const action = button.dataset.followAction;
+    if (action === "refresh") void spectatorFollowing.refresh();
+    else if (action === "next" || action === "previous") spectatorFollowing.page(action);
+    else if (action === "read")
+      void spectatorFollowing.mutate(scope, action, {
+        object: button.dataset.followObject,
+        key: button.dataset.followId,
+      });
+    else if (["remove", "mute", "unmute"].includes(action))
+      void spectatorFollowing.mutate(scope, action, { follow: button.dataset.followId });
+  }
+});
 const publicEvents = createPublicEventWorkspace({
   onChange: (state, { unchanged, background }) => {
     if (entryMode !== "staging" || stagingTab !== "events" || settingsOrigin) return;
@@ -2411,14 +2510,18 @@ const publicEvents = createPublicEventWorkspace({
       background &&
       state.route.kind === "directory" &&
       updatePublicDirectory($("#view"), state, publicEvents, { unchanged })
-    )
+    ) {
+      syncFollowing();
       return;
+    }
     if (
       background &&
       ["scoreboard", "player"].includes(state.route.kind) &&
       updatePublicScoreboard($("#view"), state, publicEvents, { unchanged })
-    )
+    ) {
+      syncFollowing();
       return;
+    }
     if (
       background &&
       state.route.kind === "bracket" &&
@@ -2443,7 +2546,13 @@ function openPublicEventRoute(route) {
 function handlePublicHash() {
   const route = parsePublicEventRoute(location.hash);
   if (!route) return false;
-  if (route.kind === "players") {
+  if (route.kind === "following") {
+    ++stagingRequestSeq;
+    entryMode = "staging";
+    stagingTab = "following";
+    publicEvents.close();
+    render();
+  } else if (route.kind === "players") {
     if (entryMode !== "staging" || stagingTab !== "players") {
       entryMode = "staging";
       stagingTab = "players";
@@ -2876,6 +2985,8 @@ function reconcileAccountIdentity(next, previous) {
   scopedAccount = null;
   registrationWorkspace.sync(null);
   realAccount = null;
+  spectatorAuthRestoring = Boolean(next.actor);
+  spectatorFollowing.clear();
   qaProvision = null;
   clearAccountFavorites();
   realDirectorRoles = [];
@@ -2894,6 +3005,7 @@ function reconcileAccountIdentity(next, previous) {
   stagingError = "";
   resetDirectorFilters();
   if (previous.actor) {
+    spectatorReturnRoute = null;
     pendingFavorite = null;
     pendingConfirmationEmail = "";
     entryDirectorIntent = false;
@@ -2922,8 +3034,12 @@ function reconcileAccountIdentity(next, previous) {
     if (seq !== accountLoadSeq || !authIdentity.current(next) || entryMode === "updatepassword")
       return;
     void refreshRealAccount({ autoRestore: true, scope: next }).catch(() => {
-      if (authIdentity.current(next) && entryMode === "restoring")
-        showEntry("login", "Unable to restore your session. Please sign in again.");
+      if (authIdentity.current(next)) {
+        spectatorAuthRestoring = false;
+        updateFollowingUI();
+        if (entryMode === "restoring")
+          showEntry("login", "Unable to restore your session. Please sign in again.");
+      }
     });
   }, 0);
 }
@@ -3029,11 +3145,26 @@ async function refreshRealAccount({ autoRestore = false, scope = null } = {}) {
     clearAccountFavorites();
   } else if (!directorAwaitingAccess()) await loadAccountFavorites(client, result.user.id);
   if (seq !== accountLoadSeq) return;
+  spectatorAuthRestoring = false;
+  // Explicit follow sign-in returns to discovery. Never replay a follow mutation.
+  if (
+    spectatorReturnRoute &&
+    parsePublicEventRoute(spectatorReturnRoute) &&
+    ["login", "restoring", "register", "confirmemail"].includes(entryMode)
+  ) {
+    const route = spectatorReturnRoute;
+    spectatorReturnRoute = null;
+    history.replaceState(null, "", route);
+    handlePublicHash();
+    render();
+    return;
+  }
   // Public routes are an independent anonymous workspace, even for a pending
   // director. Only explicit account navigation enters the approval gate.
-  if (autoRestore && entryMode === "staging" && parsePublicEventRoute(location.hash)) {
+  if (entryMode === "staging" && parsePublicEventRoute(location.hash)) {
     const accountButton = $("#view [data-action='entryaccount']");
     if (accountButton) accountButton.textContent = "My Account";
+    syncFollowing();
     return;
   }
   if (directorAwaitingAccess()) showEntry("pending");
@@ -4853,6 +4984,7 @@ function returnFromSettings() {
     render();
     if (same) {
       if (route.kind === "players") void loadStagingPlayers(stagingSearch);
+      else if (route.kind === "following") void spectatorFollowing.refresh();
       else void publicEvents.refresh();
     }
   } else render();
@@ -5001,6 +5133,7 @@ function bindStatCharts() {
   }
 }
 function render() {
+  if (!followingActive()) spectatorFollowing.sync(null, false);
   if (entryMode !== "staging" || stagingTab !== "events") publicEvents.close();
   registrationWorkspace.sync(
     !settingsOrigin && memberWorkspace() && playerRoute() === "events" ? realAccount.user.id : null
@@ -5163,6 +5296,14 @@ function render() {
               loading: stagingLoading,
               error: stagingError,
               signedIn: Boolean(realAccount),
+              followingHtml:
+                stagingTab === "following"
+                  ? renderFollowing(
+                      spectatorFollowing.state(),
+                      followingSignedIn(),
+                      spectatorAuthRestoring
+                    )
+                  : null,
               eventsHtml:
                 stagingTab === "events" ? renderPublicEventWorkspace(publicEvents.state()) : null,
             })
@@ -5281,6 +5422,7 @@ function render() {
     });
     if (entryMode === "staging" && stagingTab === "events")
       bindPublicEventWorkspace($("#view"), publicEvents);
+    if (entryMode === "staging") syncFollowing();
     $("#uclStagingSearch")?.addEventListener("submit", (e) => {
       e.preventDefault();
       void openStagingDirectory(
@@ -6217,6 +6359,7 @@ document.addEventListener("click", (e) => {
   }
   if (publicMenuOpen) closeDrawer();
   if (action === "entrywelcome") {
+    spectatorReturnRoute = null;
     pendingFavorite = null;
     if (memberWorkspace() || memberPreview()) {
       navigatePlayer("home");
@@ -6283,6 +6426,12 @@ document.addEventListener("click", (e) => {
   if (action === "entryspectate" || action === "entrystaging") {
     pendingFavorite = null;
     void openStagingDirectory(value);
+    return;
+  }
+  if (action === "entryfollowing" && memberWorkspace()) {
+    history.pushState(null, "", followingRoute);
+    handlePublicHash();
+    window.scrollTo(0, 0);
     return;
   }
   if (action === "entryplayer") {
@@ -7298,12 +7447,28 @@ function revalidatePublicEvents(immediate = false) {
       immediate,
     });
 }
-window.addEventListener("online", () => revalidatePublicEvents(true));
+function revalidateFollowing(immediate = false) {
+  if (followingActive())
+    spectatorFollowing.revalidate({
+      visible: document.visibilityState === "visible",
+      online: navigator.onLine,
+      immediate,
+    });
+}
+window.addEventListener("online", () => {
+  revalidatePublicEvents(true);
+  revalidateFollowing(true);
+});
 window.addEventListener("offline", () => {
   if (publicEventActive()) publicEvents.disconnected();
+  if (followingActive()) spectatorFollowing.disconnected();
 });
-document.addEventListener("visibilitychange", () => revalidatePublicEvents(true));
+document.addEventListener("visibilitychange", () => {
+  revalidatePublicEvents(true);
+  revalidateFollowing(true);
+});
 setInterval(revalidatePublicEvents, 5000);
+setInterval(revalidateFollowing, 5000);
 // Restore a real session only on the welcome page; spectators can browse even if
 // the auth CDN is unreachable. Never treat local demo identities as secure sessions.
 getUclAuth()
@@ -7316,16 +7481,26 @@ getUclAuth()
         return;
       }
       authIdentity.observe(session);
+      if (!session) {
+        spectatorAuthRestoring = false;
+        updateFollowingUI();
+      }
     });
     const { data, error } = await client.auth.getSession();
     // A newer Auth callback must win over a delayed initial snapshot.
     if (before !== authIdentity.snapshot()) return;
     if (error) throw error;
     authIdentity.observe(data?.session);
+    if (!data?.session) {
+      spectatorAuthRestoring = false;
+      updateFollowingUI();
+    }
     if (!data?.session && entryMode === "restoring")
       showEntry("login", "Please sign in to continue.");
   })
   .catch(() => {
+    spectatorAuthRestoring = false;
+    updateFollowingUI();
     if (entryMode === "restoring")
       showEntry("login", "Unable to restore your session. Please try signing in again.");
   });

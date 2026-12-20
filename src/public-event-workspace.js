@@ -1,5 +1,6 @@
 // Published competition only: never use account-session credentials, demo
 // fixtures, table reads, or a stale fallback after a failed authorization.
+import { followButton, followingRoute } from "./spectator-following.js";
 import { bracketLayout } from "./bracket-layout.js";
 import { UCL_SUPABASE_URL, UCL_SUPABASE_PUBLISHABLE_KEY } from "./ucl-public-config.js";
 import {
@@ -52,6 +53,7 @@ export const playerDirectoryRoute = "#spectate/players";
 export function parsePublicEventRoute(hash) {
   if (hash === directoryRoute) return { kind: "directory" };
   if (hash === playerDirectoryRoute) return { kind: "players" };
+  if (hash === followingRoute) return { kind: "following" };
   const parts = String(hash).split("/");
   if (
     parts.length === 3 &&
@@ -77,6 +79,7 @@ export function parsePublicEventRoute(hash) {
 export function publicEventRoute(route) {
   if (route.kind === "directory") return directoryRoute;
   if (route.kind === "players") return playerDirectoryRoute;
+  if (route.kind === "following") return followingRoute;
   if (route.kind === "player" && UUID.test(route.player || ""))
     return "#spectate/player/" + route.player;
   if (!UUID.test(route.event || "")) throw Error("Invalid public event route");
@@ -492,6 +495,7 @@ function directoryResults(s) {
               "</h3>" +
               eventMeta(e) +
               link("View Event", { kind: "event", event: e.id }, "primary") +
+              followButton("event", e.id) +
               "</article>"
           )
           .join("") +
@@ -523,6 +527,7 @@ function childCards(s) {
     eventMeta(e) +
     '<div class="spectator-card-links">' +
     link("Event Scoreboard", { kind: "scoreboard", event: e.id }, "primary") +
+    followButton("event", e.id) +
     '</div></header><div class="spectator-section-heading"><h2>Tournaments</h2><label>Format (This Page)<select data-spectator-format aria-label="Format (This Page)">' +
     option("", "All Formats", s.format) +
     Object.entries(FORMATS)
@@ -771,7 +776,9 @@ function playerTrackingHeader(s) {
     esc(s.data.player.name) +
     "</h2><p>" +
     esc(s.data.player.state || "State not provided") +
-    '</p></header><div class="spectator-section-heading"><h2>Live & Recent Matches</h2></div>'
+    "</p>" +
+    followButton("player", s.data.player.id) +
+    '</header><div class="spectator-section-heading"><h2>Live & Recent Matches</h2></div>'
   );
 }
 function playerTrackingResults(s) {
@@ -1082,12 +1089,17 @@ export function updatePublicDirectory(root, s, workspace, { unchanged = false } 
   const inside = results.contains(focused);
   const href = inside && focused.getAttribute("href");
   const pager = inside && focused.dataset.spectatorPage;
+  const follow = inside && focused.dataset.followTarget;
   results.innerHTML = directoryResults(s);
   bindPager(results, workspace);
   if (inside) {
     const replacement = Array.from(results.querySelectorAll("a[href],button:not([disabled])")).find(
       (el) =>
-        href ? el.getAttribute("href") === href : pager && el.dataset.spectatorPage === pager
+        href
+          ? el.getAttribute("href") === href
+          : follow
+            ? el.dataset.followTarget === follow
+            : pager && el.dataset.spectatorPage === pager
     );
     (replacement || results.querySelector("h2") || root.querySelector("[name=search]"))?.focus({
       preventScroll: true,
@@ -1107,6 +1119,7 @@ export function updatePublicScoreboard(root, s, workspace, { unchanged = false }
   const href = section && focused.getAttribute("href");
   const match = section && focused.closest("[data-scoreboard-match]")?.dataset.scoreboardMatch;
   const pager = section && focused.dataset.spectatorPage;
+  const follow = section && focused.dataset.followTarget;
   heading.innerHTML = s.route.kind === "player" ? playerTrackingHeader(s) : scoreboardHeader(s);
   results.innerHTML = s.route.kind === "player" ? playerTrackingResults(s) : scoreboardResults(s);
   bindPager(results, workspace);
@@ -1116,7 +1129,9 @@ export function updatePublicScoreboard(root, s, workspace, { unchanged = false }
         href
           ? el.getAttribute("href") === href &&
             (!match || el.closest("[data-scoreboard-match]")?.dataset.scoreboardMatch === match)
-          : pager && el.dataset.spectatorPage === pager
+          : follow
+            ? el.dataset.followTarget === follow
+            : pager && el.dataset.spectatorPage === pager
     );
     (replacement || root.querySelector("[data-spectator-match-filter]"))?.focus({
       preventScroll: true,

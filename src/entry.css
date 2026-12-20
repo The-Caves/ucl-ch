@@ -3287,3 +3287,86 @@ html[data-theme="dark"] .spectator-public-workspace .spectator-link.primary {
 .spectator-public-workspace .spectator-graph-note {
   color: var(--spectator-muted);
 }
+
+/* Private spectator Following uses the same entry and spectator theme tokens. */
+.staging-directory .following-heading,
+.staging-directory .following-actions {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.staging-directory .following-heading {
+  justify-content: space-between;
+}
+.staging-directory .following-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
+  gap: 20px;
+}
+.staging-directory .following-card {
+  border: 1px solid var(--spectator-border, #8191a44d);
+  border-radius: 12px;
+  padding: 16px;
+  margin: 10px 0;
+  overflow-wrap: anywhere;
+}
+.staging-directory .following-card h3 {
+  margin: 12px 0 6px;
+  font-size: 1.05rem;
+}
+.staging-directory .following-card p {
+  margin: 6px 0;
+}
+.staging-directory .following-actions {
+  margin-top: 12px;
+}
+.staging-directory .following-actions .entry-button {
+  min-height: 44px;
+}
+.staging-directory .following-summary {
+  padding: 12px 0;
+}
+.staging-directory .following-tag {
+  font-size: 0.75rem;
+  font-weight: 700;
+  border: 1px solid currentColor;
+  border-radius: 20px;
+  padding: 4px 9px;
+}
+.staging-directory .following-tag.unread {
+  color: #146138;
+  background: #e3fbea;
+}
+html[data-theme="dark"] .staging-directory .following-tag.unread {
+  color: #a8efb8;
+  background: #154426;
+}
+.staging-directory .following-time {
+  font-size: 0.85rem;
+}
+.staging-directory .following-feedback:empty,
+.staging-directory [data-follow-feedback]:empty {
+  display: none;
+}
+.staging-directory .spectator-follow-control[aria-pressed="true"] {
+  border-color: #44a774;
+}
+.staging-directory .spectator-follow-control {
+  min-height: 44px;
+}
+@media (max-width: 700px) {
+  .staging-directory .following-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .staging-directory .following-actions > * {
+    flex: 1 1 auto;
+  }
+}
+.staging-directory .entry-application-item {
+  flex-wrap: wrap;
+}
+.staging-directory .spectator-event-card > .spectator-follow-control {
+  margin-top: 8px;
+}
