@@ -126,6 +126,111 @@ begin
  insert into qa_53a values ('Complete 128-entry double-elimination graph incl reset',jsonb_array_length(r->'items')=255 and exists(select 1 from jsonb_array_elements(r->'items') x where x->>'conditional_reset'='true') and exists(select 1 from jsonb_array_elements(r->'items') x cross join lateral jsonb_array_elements(x->'sources') src where src->>'outcome'='loser'));
 end$$;
 reset role;
+-- 5.4A: verify conditional transport against all eight original projections,
+-- including the actual 255-node graph above. Fixtures are rollback-only.
+create temporary table qa_54a_inputs(endpoint text primary key, parameters jsonb not null, snapshot jsonb not null);
+create temporary table qa_54a_measure(endpoint text, mode text, elapsed_ms numeric, bytes integer, compact boolean);
+grant select,insert on qa_54a_inputs,qa_54a_measure to anon,authenticated;
+insert into qa_53a values ('Conditional wrapper is invoker and not granted to PUBLIC',
+ not (select prosecdef from pg_proc where oid='public.public_spectator_revalidate(text,jsonb,text)'::regprocedure)
+ and not exists(select 1 from pg_proc p cross join lateral aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a where p.oid='public.public_spectator_revalidate(text,jsonb,text)'::regprocedure and a.grantee=0 and a.privilege_type='EXECUTE')
+ and has_function_privilege('anon','public.public_spectator_revalidate(text,jsonb,text)','execute')
+ and has_function_privilege('authenticated','public.public_spectator_revalidate(text,jsonb,text)','execute'));
+set local role anon;
+do $$declare e uuid:=pg_temp.s53(201); t uuid:=pg_temp.s53(301); b uuid:=pg_temp.s53(302); p uuid:=pg_temp.s53(1); m uuid:=pg_temp.s53(704);
+ i record; r jsonb; marker jsonb; started timestamptz;
+begin
+ insert into qa_54a_inputs values
+ ('public_spectator_events_filtered',jsonb_build_object('p_search','53A','p_state','NC','p_status',null,'p_from',null,'p_through',null,'p_format',null,'p_offset',0),public.public_spectator_events_filtered('53A','NC')),
+ ('public_spectator_event_scoreboard',jsonb_build_object('p_event',e,'p_status',null,'p_format',null,'p_offset',0),public.public_spectator_event_scoreboard(e)),
+ ('public_spectator_event',jsonb_build_object('p_event',e,'p_offset',0),public.public_spectator_event(e)),
+ ('public_spectator_tournament',jsonb_build_object('p_event',e,'p_tournament',t,'p_offset',0),public.public_spectator_tournament(e,t)),
+ ('public_spectator_match',jsonb_build_object('p_event',e,'p_tournament',t,'p_match',m),public.public_spectator_match(e,t,m)),
+ ('public_spectator_standings',jsonb_build_object('p_event',e,'p_tournament',t,'p_offset',0),public.public_spectator_standings(e,t)),
+ ('public_spectator_player_tracking',jsonb_build_object('p_player',p,'p_status',null,'p_offset',0),public.public_spectator_player_tracking(p)),
+ ('public_spectator_bracket',jsonb_build_object('p_event',e,'p_tournament',b),public.public_spectator_bracket(e,b));
+ for i in select * from qa_54a_inputs loop
+  r:=public.public_spectator_revalidate(i.endpoint,i.parameters,repeat('0',64));
+  marker:=public.public_spectator_revalidate(i.endpoint,i.parameters,i.snapshot->>'version');
+  insert into qa_53a values
+   ('Conditional exact full projection: '||i.endpoint,r=i.snapshot),
+   ('Conditional compact exact marker: '||i.endpoint,marker=jsonb_build_object('schema_version',1,'version',i.snapshot->'version','observed_at',i.snapshot->'observed_at','unchanged',true) and octet_length(marker::text)<octet_length(r::text));
+  -- Same projection and fixed fixture, alternating full/compact requests.
+  -- Measure JSONB text size and database elapsed time, not wire or hosted latency.
+  for n in 1..20 loop
+   started:=clock_timestamp();r:=public.public_spectator_revalidate(i.endpoint,i.parameters,repeat('0',64));
+   insert into qa_54a_measure values(i.endpoint,'full',extract(epoch from clock_timestamp()-started)*1000,octet_length(r::text),coalesce(r->>'unchanged','false')='true');
+   started:=clock_timestamp();r:=public.public_spectator_revalidate(i.endpoint,i.parameters,i.snapshot->>'version');
+   insert into qa_54a_measure values(i.endpoint,'conditional',extract(epoch from clock_timestamp()-started)*1000,octet_length(r::text),coalesce(r->>'unchanged','false')='true');
+  end loop;
+ end loop;
+ insert into qa_53a values ('Conditional benchmark all 160 unchanged samples compact and all 160 full samples full',
+  (select count(*)=160 from qa_54a_measure where mode='conditional' and compact) and (select count(*)=160 from qa_54a_measure where mode='full' and not compact));
+ select * into i from qa_54a_inputs where endpoint='public_spectator_player_tracking';
+ r:=public.public_spectator_revalidate(i.endpoint,i.parameters||'{"p_offset":25}'::jsonb,i.snapshot->>'version');
+ insert into qa_53a values ('Other page cannot reuse former page validator',r ? 'items' and r->>'version'<>i.snapshot->>'version');
+ -- Invalid endpoint/shape/filter/offset are rejected rather than dispatched.
+ for i in select * from (values
+   ('my_spectator_activity','{}'::jsonb,repeat('0',64)),
+   ('set_spectator_publication','{}'::jsonb,repeat('0',64)),
+   ('public_spectator_match;select 1','{}'::jsonb,repeat('0',64)),
+   ('public_spectator_event',jsonb_build_object('p_event',e,'p_offset',0),'bad'),
+   ('public_spectator_event','[]'::jsonb,repeat('0',64)),
+   ('public_spectator_event',jsonb_build_object('p_event',e),repeat('0',64)),
+   ('public_spectator_event',jsonb_build_object('p_event',e,'p_offset',0,'extra',true),repeat('0',64)),
+   ('public_spectator_event',jsonb_build_object('p_event',e,'p_offset',-1),repeat('0',64)),
+   ('public_spectator_event',jsonb_build_object('p_event',e,'p_offset',0.5),repeat('0',64)),
+   ('public_spectator_event',jsonb_build_object('p_event',e,'p_offset',10001),repeat('0',64)),
+   ('public_spectator_player_tracking',jsonb_build_object('p_player',p,'p_status','bad','p_offset',0),repeat('0',64)),
+   ('public_spectator_event',jsonb_build_object('p_event','not-a-uuid','p_offset',0),repeat('0',64))
+ ) v(endpoint,parameters,version) loop
+  begin perform public.public_spectator_revalidate(i.endpoint,i.parameters,i.version);
+   insert into qa_53a values('Invalid conditional input '||i.endpoint||' '||i.parameters::text||' '||left(i.version,3),false);
+  exception when invalid_parameter_value then
+   insert into qa_53a values('Invalid conditional input '||i.endpoint||' '||i.parameters::text||' '||left(i.version,3),true);
+  end;
+ end loop;
+ select * into i from qa_54a_inputs where endpoint='public_spectator_bracket';
+ begin perform public.public_spectator_revalidate(i.endpoint,i.parameters||jsonb_build_object('p_tournament',pg_temp.s53(304)),i.snapshot->>'version');
+  insert into qa_53a values('Conditional cross tenant denied',false);
+ exception when insufficient_privilege then insert into qa_53a values('Conditional cross tenant denied',true);end;
+ begin perform public.public_spectator_revalidate(i.endpoint,i.parameters||jsonb_build_object('p_tournament',pg_temp.s53(303)),i.snapshot->>'version');
+  insert into qa_53a values('Conditional hidden child denied',false);
+ exception when insufficient_privilege then insert into qa_53a values('Conditional hidden child denied',true);end;
+end$$;
+reset role;
+select endpoint,mode,count(*) samples, min(bytes) bytes_min,max(bytes) bytes_max,
+ round((percentile_cont(0.5) within group(order by elapsed_ms))::numeric,3) p50_ms,
+ round((percentile_cont(0.95) within group(order by elapsed_ms))::numeric,3) p95_ms,
+ round((percentile_cont(0.99) within group(order by elapsed_ms))::numeric,3) p99_ms
+ from qa_54a_measure group by endpoint,mode order by endpoint,mode;
+-- Visibility-only mutation must invalidate published projections; a validator
+-- cannot preserve an old identity, score or board label.
+update public.profiles set discoverable=true,display_name='Confidential QA Entrant' where id=pg_temp.s53(2);
+update public.event_boards set enabled=true where id=pg_temp.s53(600);
+set local role anon;
+do $$declare i record;r jsonb;
+begin
+ select * into i from qa_54a_inputs where endpoint='public_spectator_match';
+ r:=public.public_spectator_revalidate(i.endpoint,i.parameters,i.snapshot->>'version');
+ insert into qa_53a values ('Changed discoverability invalidates match and preserves authoritative forfeit',r->>'version'<>i.snapshot->>'version' and r::text like '%Confidential QA Entrant%' and r::text not like '%Private QA City%' and r->'match'->>'result_type'='forfeit' and r->'match'->>'score_a'='12' and r->'match'->>'winner_entry_id'=pg_temp.s53(502)::text);
+ select * into i from qa_54a_inputs where endpoint='public_spectator_player_tracking';
+ r:=public.public_spectator_revalidate(i.endpoint,i.parameters,i.snapshot->>'version');
+ insert into qa_53a values ('Changed board invalidates tracking',r->>'version'<>i.snapshot->>'version' and r->'items'->0->'match'->>'board'='Public Board 1');
+ insert into qa_54a_inputs values('previous_visible_match','{}',public.public_spectator_match(pg_temp.s53(201),pg_temp.s53(301),pg_temp.s53(704)));
+end$$;
+reset role;
+update public.profiles set discoverable=false where id=pg_temp.s53(2);
+update public.event_boards set enabled=false where id=pg_temp.s53(600);
+set local role anon;
+do $$declare i record;r jsonb;v text;
+begin
+ select snapshot->>'version' into v from qa_54a_inputs where endpoint='previous_visible_match';
+ select * into i from qa_54a_inputs where endpoint='public_spectator_match';
+ r:=public.public_spectator_revalidate(i.endpoint,i.parameters,v);
+ insert into qa_53a values ('Formerly visible identity masked despite prior validator',r->>'version'<>v and r::text like '%Private Player%' and r::text not like '%Confidential QA Entrant%' and r::text not like '%'||pg_temp.s53(2)::text||'%');
+end$$;
+reset role;
 insert into public.matches(organization_id,event_id,tournament_id,match_number,bracket_side,bracket_round,bracket_slot)
  values(pg_temp.s53(10),pg_temp.s53(201),pg_temp.s53(302),2000,'W',8,0);
 set local role anon;
@@ -137,18 +242,33 @@ delete from public.matches where organization_id=pg_temp.s53(10) and tournament_
 update public.tournaments set spectator_published=false,spectator_published_at=null where id=pg_temp.s53(301);
 set local role anon;
 do $$begin begin perform public.public_spectator_bracket(pg_temp.s53(201),pg_temp.s53(301));insert into qa_53a values('Withdrawn child graph denied',false);exception when insufficient_privilege then insert into qa_53a values('Withdrawn child graph denied',true);end;end$$;
+do $$declare i record;begin
+ select * into i from qa_54a_inputs where endpoint='public_spectator_match';
+ begin perform public.public_spectator_revalidate(i.endpoint,i.parameters,i.snapshot->>'version');insert into qa_53a values('Conditional withdrawn child denied despite validator',false);exception when insufficient_privilege then insert into qa_53a values('Conditional withdrawn child denied despite validator',true);end;
+end$$;
 insert into qa_53a values ('Child withdrawal removes player matches',jsonb_array_length(public.public_spectator_player_tracking(pg_temp.s53(1),'live')->'items')=0);
 reset role;
 update public.events set spectator_published=false,spectator_published_at=null where id=pg_temp.s53(201);
 set local role authenticated;
 set local request.jwt.claim.sub='f0c53000-0000-4000-8000-000000000002';
 do $$begin begin perform public.public_spectator_bracket(pg_temp.s53(201),pg_temp.s53(302));insert into qa_53a values('Withdrawn parent graph denied to authenticated',false);exception when insufficient_privilege then insert into qa_53a values('Withdrawn parent graph denied to authenticated',true);end;end$$;
+do $$declare i record;r jsonb;begin
+ select * into i from qa_54a_inputs where endpoint='public_spectator_bracket';
+ begin perform public.public_spectator_revalidate(i.endpoint,i.parameters,i.snapshot->>'version');insert into qa_53a values('Conditional withdrawn parent denied to authenticated',false);exception when insufficient_privilege then insert into qa_53a values('Conditional withdrawn parent denied to authenticated',true);end;
+ select * into i from qa_54a_inputs where endpoint='public_spectator_events_filtered';
+ r:=public.public_spectator_revalidate(i.endpoint,i.parameters,i.snapshot->>'version');
+ insert into qa_53a values('Directory withdrawal invalidates page',r->>'version'<>i.snapshot->>'version' and not exists(select 1 from jsonb_array_elements(r->'items') x where x->>'id'=pg_temp.s53(201)::text));
+end$$;
 insert into qa_53a values ('Parent withdrawal removes public matches even when signed in',jsonb_array_length(public.public_spectator_player_tracking(pg_temp.s53(1))->'items')=0);
 reset role;
 update public.profiles set discoverable=false where id=pg_temp.s53(1);
 set local role anon;
 do $$begin
  begin perform public.public_spectator_player_tracking(pg_temp.s53(1));insert into qa_53a values('Player withdrawal immediately denied',false);exception when insufficient_privilege then insert into qa_53a values('Player withdrawal immediately denied',true);end;
+end$$;
+do $$declare i record;begin
+ select * into i from qa_54a_inputs where endpoint='public_spectator_player_tracking';
+ begin perform public.public_spectator_revalidate(i.endpoint,i.parameters,i.snapshot->>'version');insert into qa_53a values('Conditional player withdrawal denied despite validator',false);exception when insufficient_privilege then insert into qa_53a values('Conditional player withdrawal denied despite validator',true);end;
 end$$;
 reset role;
 select count(*) total_checks,count(*) filter(where passed) passed,coalesce(jsonb_agg(name) filter(where not passed),'[]') failed from qa_53a;

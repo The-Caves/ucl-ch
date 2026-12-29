@@ -74,9 +74,18 @@ async function mockPublic(
       "Access-Control-Allow-Methods": "POST,OPTIONS",
     };
     if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers });
-    const name = new URL(route.request().url()).pathname.split("/").at(-1),
-      args = route.request().postDataJSON();
-    requests.push({ name, args, authorization: route.request().headers().authorization || null });
+    const wire = new URL(route.request().url()).pathname.split("/").at(-1),
+      raw = route.request().postDataJSON(),
+      conditional = wire === "public_spectator_revalidate",
+      name = conditional ? raw.p_endpoint : wire,
+      args = conditional ? raw.p_parameters : raw;
+    requests.push({
+      name,
+      args,
+      wire,
+      raw,
+      authorization: route.request().headers().authorization || null,
+    });
     let data,
       status = 200;
     if (name === "public_spectator_events_filtered") {
@@ -208,6 +217,17 @@ async function mockPublic(
       holdNext = null;
       await hold;
     }
+    if (status === 200)
+      data.observed_at = new Date(
+        Date.parse(data.observed_at) + requests.length * 1000
+      ).toISOString();
+    if (conditional && status === 200 && data.version === raw.p_known_version)
+      data = {
+        schema_version: 1,
+        version: data.version,
+        observed_at: data.observed_at,
+        unchanged: true,
+      };
     return route.fulfill({
       status,
       headers,
@@ -856,4 +876,59 @@ test("maximum 128-entry double elimination renders all 255 nodes and 382 persist
   await expect(page.getByText("100%", { exact: true })).toBeVisible();
   await expect(nodes).toHaveCount(255);
   expect(api.requests.filter((r) => r.name === "public_spectator_bracket")).toHaveLength(1);
+});
+
+test("compact refresh confirms current scope without rebuilding directory or overwriting draft, then withdrawal removes results", async ({
+  page,
+}) => {
+  const api = await mockPublic(page);
+  await page.clock.install();
+  await page.goto("/#spectate/events");
+  const heading = page.getByRole("heading", { name: header.name });
+  await expect(heading).toBeVisible();
+  const search = page.getByLabel("Search Events");
+  await search.fill("unsaved draft");
+  await search.focus();
+  await search.evaluate((el) => el.setSelectionRange(2, 2));
+  const stamp = await page.locator("[data-spectator-confirmed]").textContent();
+  const calls = api.requests.length;
+  await page.clock.fastForward(35000);
+  await expect.poll(() => api.requests.length).toBe(calls + 1);
+  expect(api.requests.at(-1).wire).toBe("public_spectator_revalidate");
+  expect(api.requests.at(-1).raw).toEqual({
+    p_endpoint: "public_spectator_events_filtered",
+    p_parameters: api.requests[0].args,
+    p_known_version: "a".repeat(64),
+  });
+  await expect(page.locator("[data-spectator-confirmed]")).not.toHaveText(stamp);
+  await expect(search).toHaveValue("unsaved draft");
+  await expect(search).toBeFocused();
+  expect(await search.evaluate((el) => el.selectionStart)).toBe(2);
+  await expect(heading).toBeVisible();
+  api.withdraw();
+  await page.clock.fastForward(35000);
+  await expect(heading).toHaveCount(0);
+  await expect(page.getByText("No published events yet.", { exact: false })).toBeVisible();
+  expect(api.requests.at(-1).wire).toBe("public_spectator_revalidate");
+  expect(api.requests.every((r) => r.authorization === null)).toBe(true);
+});
+
+test("offline hides confirmed match and shows last verification time; reconnect uses a full authorized read", async ({
+  page,
+}) => {
+  const api = await mockPublic(page);
+  await page.goto("/" + matchHash);
+  await expect(page.getByText("Visible Entrant", { exact: true })).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new Event("offline")));
+  await expect(page.getByRole("alert")).toContainText("Connection lost");
+  await expect(page.locator("[data-spectator-confirmed]")).toContainText(
+    "Current Data Unavailable"
+  );
+  await expect(page.getByText("Visible Entrant", { exact: true })).toHaveCount(0);
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect(page.getByText("Visible Entrant", { exact: true })).toBeVisible();
+  expect(api.requests.at(-1).wire).toBe("public_spectator_match");
+  await expect(page.locator("[data-spectator-confirmed]")).not.toContainText(
+    "Current Data Unavailable"
+  );
 });

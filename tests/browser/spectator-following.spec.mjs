@@ -196,14 +196,26 @@ async function installPublic(page, server, { signed = true } = {}) {
     };
     if (r.request().method() === "OPTIONS") return r.fulfill({ status: 204, headers });
     expect(r.request().headers().authorization).toBeUndefined();
-    const name = new URL(r.request().url()).pathname.split("/").at(-1);
+    const wire = new URL(r.request().url()).pathname.split("/").at(-1);
+    const raw = r.request().postDataJSON();
+    const name = wire === "public_spectator_revalidate" ? raw.p_endpoint : wire;
     const data =
       name === "public_spectator_player_tracking"
         ? { player, items: [{ event, tournament, match, player_side: "a" }], next_offset: null }
         : name === "public_spectator_events_filtered"
           ? { items: [event], next_offset: null }
           : { event, items: [tournament], next_offset: null };
-    await r.fulfill({ headers, contentType: "application/json", json: envelope(data) });
+    const full = envelope(data);
+    const json =
+      wire === "public_spectator_revalidate" && raw.p_known_version === full.version
+        ? {
+            schema_version: 1,
+            version: full.version,
+            observed_at: full.observed_at,
+            unchanged: true,
+          }
+        : full;
+    await r.fulfill({ headers, contentType: "application/json", json });
   });
 }
 const followButton = (page) => page.getByRole("button", { name: "Follow", exact: true });

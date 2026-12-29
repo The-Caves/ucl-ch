@@ -28,7 +28,7 @@ do $$
 declare
  e uuid:=pg_temp.nt_id(201);t uuid:=pg_temp.nt_id(301);director_actor uuid:=pg_temp.nt_id(1);spectator_actor uuid:=pg_temp.nt_id(2);
  erv public.events;trv public.tournaments;r jsonb;m jsonb;n jsonb;first_live jsonb;first_ready jsonb;second_live jsonb;second_ready jsonb;third_live jsonb;
- board_a uuid;board_b uuid;mid uuid;keys text[];stale text;
+ board_a uuid;board_b uuid;mid uuid;keys text[];stale text; snapshot_before jsonb; snapshot_after jsonb; params jsonb;
 begin
  -- Real tournament launch and public opt-in, under a legitimate director.
  for i in 3..4 loop
@@ -60,6 +60,10 @@ begin
  n:=pg_temp.nt_notice(mid);
  insert into notice_transition_qa values('Repeated polling preserves key, transition time and read state',
   n->>'key'=first_live->>'key' and n->>'at'=first_live->>'at' and n->>'read'='true' and pg_temp.nt_notice(mid)=n);
+ params:=jsonb_build_object('p_event',e,'p_tournament',t,'p_match',mid);
+ snapshot_before:=public.public_spectator_match(e,t,mid);
+ insert into notice_transition_qa values('Actual assigned match conditional confirmation is compact',
+  public.public_spectator_revalidate('public_spectator_match',params,snapshot_before->>'version')->>'unchanged'='true');
  -- Actual non-final scored round: key remains stable even though match version,
  -- scoreboard and authoritative score change.
  perform set_config('request.jwt.claim.sub',director_actor::text,true);
@@ -69,6 +73,10 @@ begin
  n:=pg_temp.nt_notice(mid);
  insert into notice_transition_qa values('Scoring preserves first live key and receipt with updated score',
   n->>'status'='live' and n->>'key'=first_live->>'key' and n->>'at'=first_live->>'at' and n->>'read'='true' and n->'match'->>'score_a'='12');
+ snapshot_after:=public.public_spectator_revalidate('public_spectator_match',params,snapshot_before->>'version');
+ insert into notice_transition_qa values('Actual scored round invalidates public validator with authoritative score',
+  snapshot_after=public.public_spectator_match(e,t,mid) and snapshot_after->>'version'<>snapshot_before->>'version' and snapshot_after->'match'->>'score_a'='12');
+ snapshot_before:=snapshot_after;
  -- Actual atomic board move preserves status and therefore notice identity.
  perform set_config('request.jwt.claim.sub',director_actor::text,true);
  m:=public.competition_move_board(e,board_a,board_b,mid,(m->>'version')::bigint,'Transition identity regression')->'match';
@@ -76,6 +84,9 @@ begin
  n:=pg_temp.nt_notice(mid);
  insert into notice_transition_qa values('Atomic board move keeps identity and read state but updates board',
   n->>'status'='live' and n->>'key'=first_live->>'key' and n->>'at'=first_live->>'at' and n->>'read'='true' and n->'match'->>'board'='Transition Board B' and n->'match'->>'score_a'='12');
+ snapshot_after:=public.public_spectator_revalidate('public_spectator_match',params,snapshot_before->>'version');
+ insert into notice_transition_qa values('Actual same-status board move invalidates public validator without altering score',
+  snapshot_after=public.public_spectator_match(e,t,mid) and snapshot_after->>'version'<>snapshot_before->>'version' and snapshot_after->'match'->>'board'='Transition Board B' and snapshot_after->'match'->>'score_a'='12');
  -- Release is a genuine transition, unlike the atomic move.
  perform set_config('request.jwt.claim.sub',director_actor::text,true);
  m:=public.competition_board_command(e,'release',board_b,mid,(m->>'version')::bigint)->'match';

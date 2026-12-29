@@ -1,6 +1,6 @@
-// Public spectator data contract v1. Use only the allowlisted RPCs. No client
-// caching or stale-data fallback: a withdrawn/unavailable response must clear
-// the caller's display rather than reusing a previously published snapshot.
+// Public spectator data contract v1. Use only the allowlisted RPCs. The
+// workspace may reuse its current in-memory snapshot only after fresh server
+// confirmation. A withdrawn/unavailable response clears the display.
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const VERSION = /^[0-9a-f]{64}$/;
 function id(value) {
