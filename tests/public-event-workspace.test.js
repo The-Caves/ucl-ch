@@ -536,3 +536,207 @@ test("conditional reset note follows the persisted state and a live reset displa
     if (state.status === "live") assert.match(resetCard, /spectator-graph-node is-live/);
   }
 });
+
+test("conditional anonymous transport uses only the approved endpoint and a compact current validator", async () => {
+  const previous = wrap({ items: [header], next_offset: null }).data;
+  const args = { p_event: event, p_offset: 0 };
+  const observed_at = "2026-12-18T12:00:15Z";
+  let sent;
+  const client = anonymousSpectatorClient(async (url, init) => {
+    sent = { url, init };
+    return {
+      ok: true,
+      json: async () => ({
+        schema_version: 1,
+        version: previous.version,
+        observed_at,
+        unchanged: true,
+      }),
+    };
+  });
+  const result = await client.revalidate("public_spectator_event", args, previous);
+  assert.match(sent.url, /\/public_spectator_revalidate$/);
+  assert.deepEqual(JSON.parse(sent.init.body), {
+    p_endpoint: "public_spectator_event",
+    p_parameters: args,
+    p_known_version: previous.version,
+  });
+  assert.equal(sent.init.credentials, "omit");
+  assert.equal(sent.init.cache, "no-store");
+  assert.equal(sent.init.headers.Authorization, undefined);
+  assert.deepEqual(result.data, { ...previous, observed_at });
+  assert.notEqual(previous.observed_at, observed_at);
+  await assert.rejects(client.revalidate("my_spectator_activity", {}, previous), /Unexpected/);
+  await assert.rejects(
+    client.revalidate("public_spectator_event", args, { version: "x" }),
+    /Invalid/
+  );
+});
+
+test("conditional client rejects malformed, mismatched, older or embellished unchanged markers", async () => {
+  const previous = wrap({ event: header, items: [child], next_offset: null }).data;
+  const good = {
+    schema_version: 1,
+    version: previous.version,
+    observed_at: "2026-12-18T12:00:15Z",
+    unchanged: true,
+  };
+  for (const marker of [
+    { ...good, version: "b".repeat(64) },
+    { ...good, schema_version: 2 },
+    { ...good, observed_at: "bad" },
+    { ...good, observed_at: null },
+    { ...good, observed_at: "2026-12-18T11:00:00Z" },
+    { ...good, unchanged: false },
+    { ...good, items: [{ name: "not a marker" }] },
+  ]) {
+    const client = anonymousSpectatorClient(async () => ({ ok: true, json: async () => marker }));
+    await assert.rejects(
+      client.revalidate("public_spectator_event", { p_event: event, p_offset: 0 }, previous),
+      /confirmation unavailable/
+    );
+  }
+});
+
+test("same exact query alone may reuse a confirmed snapshot; filters, page and route use fresh reads", async () => {
+  const calls = [],
+    updates = [];
+  let t = 0;
+  const workspace = createPublicEventWorkspace({
+    now: () => t,
+    client: anonymousSpectatorClient(async (url, init) => {
+      const name = url.split("/").at(-1),
+        args = JSON.parse(init.body);
+      calls.push({ name, args });
+      if (name === "public_spectator_revalidate")
+        return {
+          ok: true,
+          json: async () => ({
+            schema_version: 1,
+            version: args.p_known_version,
+            observed_at: "2026-12-18T12:00:30Z",
+            unchanged: true,
+          }),
+        };
+      return {
+        ok: true,
+        json: async () =>
+          wrap(
+            name === "public_spectator_events_filtered"
+              ? { items: [header], next_offset: args.p_offset === 0 ? 25 : null }
+              : { event: header, items: [child], next_offset: null }
+          ).data,
+      };
+    }),
+    onChange: (state, flags) => updates.push({ state, flags }),
+  });
+  workspace.open({ kind: "directory" });
+  await flush();
+  const first = workspace.state().data;
+  t = 30000;
+  await workspace.revalidate({ visible: true, online: true });
+  assert.equal(calls.at(-1).name, "public_spectator_revalidate");
+  assert.deepEqual(calls.at(-1).args.p_parameters, calls[0].args);
+  assert.equal(workspace.state().data.items, first.items);
+  assert.equal(workspace.state().lastConfirmedAt, "2026-12-18T12:00:30Z");
+  assert.equal(updates.at(-1).flags.unchanged, true);
+  workspace.setFilters({ search: "Winter", state: "NC" });
+  await flush();
+  assert.equal(calls.at(-1).name, "public_spectator_events_filtered");
+  assert.equal(calls.at(-1).args.p_search, "Winter");
+  workspace.page("next");
+  await flush();
+  assert.equal(calls.at(-1).name, "public_spectator_events_filtered");
+  assert.equal(calls.at(-1).args.p_offset, 25);
+  workspace.open({ kind: "event", event });
+  await flush();
+  assert.equal(calls.at(-1).name, "public_spectator_event");
+  assert.equal(calls.at(-1).args.p_event, event);
+});
+
+test("conditional failure clears prior public content, retains only outage timestamp, then recovers by full read", async () => {
+  const calls = [];
+  let next = { ok: true, data: wrap({ event: header, tournament: child, match: row }).data };
+  const workspace = createPublicEventWorkspace({
+    client: anonymousSpectatorClient(async (url) => {
+      calls.push(url.split("/").at(-1));
+      return { ok: next.ok, status: next.status, json: async () => next.data };
+    }),
+  });
+  workspace.open({ kind: "match", event, tournament, match });
+  await flush();
+  assert.equal(workspace.state().phase, "ready");
+  next = { ok: false, status: 503, data: { code: "PGRST000" } };
+  await workspace.refresh({ background: true });
+  assert.equal(calls.at(-1), "public_spectator_revalidate");
+  assert.equal(workspace.state().data, null);
+  assert.equal(workspace.state().lastConfirmedAt, "2026-12-18T12:00:00Z");
+  assert.match(renderPublicEventWorkspace(workspace.state()), /Current Data Unavailable/);
+  assert.doesNotMatch(renderPublicEventWorkspace(workspace.state()), /Public A|Private Player/);
+  next = {
+    ok: true,
+    data: wrap({
+      event: header,
+      tournament: child,
+      match: { ...row, score_a: 21 },
+      version: "b".repeat(64),
+    }).data,
+  };
+  await workspace.refresh({ background: true });
+  assert.equal(calls.at(-1), "public_spectator_match");
+  assert.equal(workspace.state().data.match.score_a, 21);
+  next = { ok: false, status: 403, data: { code: "42501" } };
+  await workspace.refresh({ background: true });
+  assert.equal(workspace.state().phase, "unavailable");
+  assert.equal(workspace.state().lastConfirmedAt, null);
+  assert.equal(workspace.state().data, null);
+});
+
+test("delayed conditional response cannot resurrect a route after withdrawal, navigation or disconnect", async () => {
+  const full = wrap({ event: header, tournament: child, match: row }).data;
+  let release;
+  const workspace = createPublicEventWorkspace({
+    client: anonymousSpectatorClient(async (url) => {
+      if (url.endsWith("/public_spectator_revalidate"))
+        return new Promise((r) => {
+          release = r;
+        });
+      if (url.endsWith("/public_spectator_event"))
+        return { ok: false, status: 403, json: async () => ({ code: "42501" }) };
+      return { ok: true, json: async () => full };
+    }),
+  });
+  workspace.open({ kind: "match", event, tournament, match });
+  await flush();
+  const pending = workspace.refresh({ background: true });
+  workspace.open({ kind: "event", event });
+  await flush();
+  release({
+    ok: true,
+    json: async () => ({
+      schema_version: 1,
+      version: full.version,
+      observed_at: full.observed_at,
+      unchanged: true,
+    }),
+  });
+  await pending;
+  assert.equal(workspace.state().phase, "unavailable");
+  assert.equal(workspace.state().data, null);
+  workspace.open({ kind: "match", event, tournament, match });
+  await flush();
+  const held = workspace.refresh({ background: true });
+  workspace.disconnected();
+  release({
+    ok: true,
+    json: async () => ({
+      schema_version: 1,
+      version: full.version,
+      observed_at: full.observed_at,
+      unchanged: true,
+    }),
+  });
+  await held;
+  assert.equal(workspace.state().phase, "error");
+  assert.equal(workspace.state().data, null);
+});

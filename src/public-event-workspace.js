@@ -96,21 +96,57 @@ export function publicEventRoute(route) {
   throw Error("Invalid public competition route");
 }
 
+const CONDITIONAL = "public_spectator_revalidate";
+const VALIDATOR = /^[0-9a-f]{64}$/;
 export function anonymousSpectatorClient(fetcher = globalThis.fetch) {
+  async function request(name, args) {
+    const response = await fetcher(UCL_SUPABASE_URL + "/rest/v1/rpc/" + name, {
+      method: "POST",
+      credentials: "omit",
+      cache: "no-store",
+      redirect: "error",
+      headers: { apikey: UCL_SUPABASE_PUBLISHABLE_KEY, "Content-Type": "application/json" },
+      body: JSON.stringify(args),
+      signal: AbortSignal.timeout(12000),
+    });
+    const data = await response.json().catch(() => null);
+    return response.ok ? { data } : { error: { code: data?.code, status: response.status } };
+  }
+  function allowed(name) {
+    if (!ALLOWED.has(name)) throw Error("Unexpected public spectator endpoint");
+  }
   return {
     async rpc(name, args) {
-      if (!ALLOWED.has(name)) throw Error("Unexpected public spectator endpoint");
-      const response = await fetcher(UCL_SUPABASE_URL + "/rest/v1/rpc/" + name, {
-        method: "POST",
-        credentials: "omit",
-        cache: "no-store",
-        redirect: "error",
-        headers: { apikey: UCL_SUPABASE_PUBLISHABLE_KEY, "Content-Type": "application/json" },
-        body: JSON.stringify(args),
-        signal: AbortSignal.timeout(12000),
+      allowed(name);
+      return request(name, args);
+    },
+    // Only a fresh server confirmation permits reusing the currently
+    // displayed, already validated public content. No storage or stale fallback.
+    async revalidate(name, args, previous) {
+      allowed(name);
+      if (name === "public_spectator_events" || !VALIDATOR.test(previous?.version || ""))
+        throw Error("Invalid public snapshot validator");
+      const response = await request(CONDITIONAL, {
+        p_endpoint: name,
+        p_parameters: args,
+        p_known_version: previous.version,
       });
-      const data = await response.json().catch(() => null);
-      return response.ok ? { data } : { error: { code: data?.code, status: response.status } };
+      if (response.error) return response;
+      const marker = response.data;
+      if (marker && Object.hasOwn(marker, "unchanged")) {
+        if (
+          marker.unchanged !== true ||
+          Object.keys(marker).length !== 4 ||
+          marker.schema_version !== 1 ||
+          marker.version !== previous.version ||
+          typeof marker.observed_at !== "string" ||
+          !Number.isFinite(Date.parse(marker.observed_at)) ||
+          Date.parse(marker.observed_at) < Date.parse(previous.observed_at)
+        )
+          throw Error("Public competition confirmation unavailable");
+        return { data: { ...previous, observed_at: marker.observed_at } };
+      }
+      return response;
     },
   };
 }
@@ -195,7 +231,9 @@ export function createPublicEventWorkspace({
     bracketZoom = 100,
     filterError = "",
     pending = 0,
-    lastRead = -Infinity;
+    lastRead = -Infinity,
+    lastConfirmedAt = null,
+    confirmedRequestKey = null;
   function view() {
     return {
       route,
@@ -208,6 +246,7 @@ export function createPublicEventWorkspace({
       matchFilter,
       bracketZoom,
       filterError,
+      lastConfirmedAt,
     };
   }
   function notify(unchanged = false, background = false) {
@@ -221,7 +260,20 @@ export function createPublicEventWorkspace({
     const request = ++generation,
       target = route,
       page = offset;
-    const previousVersion = background ? data?.version : null;
+    const previous = background ? data : null;
+    const priorKey = background ? confirmedRequestKey : null;
+    const previousVersion = previous?.version;
+    let requestKey = null;
+    // Only this exact endpoint, normalized parameters, page and current route
+    // can reuse its validated in-memory snapshot. No account or shared cache.
+    const reader = {
+      rpc(name, args) {
+        requestKey = JSON.stringify([name, args]);
+        if (previous && priorKey === requestKey && typeof client.revalidate === "function")
+          return client.revalidate(name, args, previous);
+        return client.rpc(name, args);
+      },
+    };
     let unchanged = false;
     if (!background || !data) {
       phase = "loading";
@@ -235,7 +287,7 @@ export function createPublicEventWorkspace({
       let result;
       switch (target.kind) {
         case "directory":
-          result = await publicSpectatorFilteredEvents(client, {
+          result = await publicSpectatorFilteredEvents(reader, {
             search: filters.search,
             state: filters.state || null,
             status: filters.status || null,
@@ -246,37 +298,37 @@ export function createPublicEventWorkspace({
           });
           break;
         case "player":
-          result = await publicSpectatorPlayerTracking(client, target.player, {
+          result = await publicSpectatorPlayerTracking(reader, target.player, {
             status: matchFilter || null,
             page,
           });
           break;
         case "event":
-          result = await publicSpectatorEvent(client, target.event, page);
+          result = await publicSpectatorEvent(reader, target.event, page);
           break;
         case "scoreboard":
-          result = await publicSpectatorEventScoreboard(client, target.event, {
+          result = await publicSpectatorEventScoreboard(reader, target.event, {
             status: matchFilter || null,
             format: format || null,
             page,
           });
           break;
         case "tournament":
-          result = await publicSpectatorTournament(client, target.event, target.tournament, page);
+          result = await publicSpectatorTournament(reader, target.event, target.tournament, page);
           break;
         case "match":
           result = await publicSpectatorMatch(
-            client,
+            reader,
             target.event,
             target.tournament,
             target.match
           );
           break;
         case "bracket":
-          result = await publicSpectatorBracket(client, target.event, target.tournament);
+          result = await publicSpectatorBracket(reader, target.event, target.tournament);
           break;
         case "standings":
-          result = await publicSpectatorStandings(client, target.event, target.tournament, page);
+          result = await publicSpectatorStandings(reader, target.event, target.tournament, page);
           break;
         default:
           return;
@@ -289,13 +341,22 @@ export function createPublicEventWorkspace({
         (target.match && result.match?.id !== target.match)
       )
         throw Error("Public competition scope mismatch");
-      unchanged = Boolean(previousVersion && previousVersion === result.version);
+      unchanged = Boolean(
+        priorKey === requestKey && previousVersion && previousVersion === result.version
+      );
       data = result;
+      lastConfirmedAt = result.observed_at;
+      confirmedRequestKey = requestKey;
       phase = "ready";
     } catch (e) {
       if (!active || request !== generation) return;
       data = null;
-      phase = e?.code === "42501" || [401, 403, 404].includes(e?.status) ? "unavailable" : "error";
+      confirmedRequestKey = null;
+      phase =
+        e?.code === "42501" || ([401, 403, 404].includes(e?.status) && e?.code !== "PGRST202")
+          ? "unavailable"
+          : "error";
+      if (phase === "unavailable") lastConfirmedAt = null;
       error =
         phase === "unavailable"
           ? target.kind === "player"
@@ -321,6 +382,8 @@ export function createPublicEventWorkspace({
       bracketZoom = 100;
       filterError = "";
       data = null;
+      lastConfirmedAt = null;
+      confirmedRequestKey = null;
       phase = "idle";
       void load();
     },
@@ -328,6 +391,8 @@ export function createPublicEventWorkspace({
       active = false;
       ++generation;
       data = null;
+      lastConfirmedAt = null;
+      confirmedRequestKey = null;
       phase = "idle";
       error = "";
     },
@@ -342,6 +407,7 @@ export function createPublicEventWorkspace({
         ++generation;
         lastRead = -Infinity;
         data = null;
+        confirmedRequestKey = null;
         phase = "error";
         error = "Connection lost. Current public results cannot be confirmed.";
         notify(false, true);
@@ -350,6 +416,7 @@ export function createPublicEventWorkspace({
     setFilters(values) {
       try {
         filters = filtersFrom(values);
+        lastConfirmedAt = null;
         filterError = "";
         offset = 0;
         void load();
@@ -360,6 +427,7 @@ export function createPublicEventWorkspace({
     },
     clearFilters() {
       filters = defaultFilters();
+      lastConfirmedAt = null;
       filterError = "";
       offset = 0;
       void load();
@@ -367,6 +435,7 @@ export function createPublicEventWorkspace({
     setFormat(value) {
       format = Object.hasOwn(FORMATS, value) ? value : "";
       if (route.kind === "scoreboard") {
+        lastConfirmedAt = null;
         offset = 0;
         void load();
       } else notify();
@@ -374,6 +443,7 @@ export function createPublicEventWorkspace({
     setMatchFilter(value) {
       matchFilter = ["live", "upcoming", "final"].includes(value) ? value : "";
       if (route.kind === "scoreboard" || route.kind === "player") {
+        lastConfirmedAt = null;
         offset = 0;
         void load();
       } else notify();
@@ -392,6 +462,7 @@ export function createPublicEventWorkspace({
       const target = value === "next" ? data.next_offset : Math.max(0, offset - size);
       if (Number.isInteger(target) && target >= 0 && target <= 10000 && target !== offset) {
         offset = target;
+        lastConfirmedAt = null;
         void load();
       }
     },
@@ -1068,7 +1139,11 @@ function confirmedText(s) {
       ? "Checking for updates…"
       : s.data
         ? "Last Confirmed " + new Date(s.data.observed_at).toLocaleTimeString()
-        : "";
+        : s.phase === "error" && s.lastConfirmedAt
+          ? "Last Confirmed " +
+            new Date(s.lastConfirmedAt).toLocaleTimeString() +
+            " · Current Data Unavailable"
+          : "";
 }
 function refreshError(s) {
   return s.phase === "error" || s.phase === "unavailable"

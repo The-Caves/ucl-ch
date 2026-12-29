@@ -33,3 +33,8 @@ A spectator without an account can find an event or player nationwide and see au
 ## Delivery and acceptance
 
 Each numbered batch gets its own review branch/PR and full regression replay where applicable: approved SQL migration set, SQL assertions, browser/unit tests, security scan, race/large venue checks, 300 simulations, and real hosted access checks using disposable fixtures. Check private data projections under anon/authenticated and scoped director roles, desktop/mobile layouts and theme parity, and clean/restore staging fixtures. Publish exact commit, test evidence, known limitations, recovery and rollout plan. Independently review before merge or deployment. Keep physical-device venue pilot, production scale/backup and formal privacy/rating policy as separate gates; preserve unrelated vnu and all billing settings.
+
+### 5.4 delivery sequence
+
+- **5.4A (candidate):** [conditional public snapshots](SPECTATOR_CONDITIONAL_SNAPSHOTS.md), with no shared authorization cache or scoring write fanout. Measure payload and execution time on disposable data, validate all eight public routes and privacy/withdrawal, then independent code review, specific migration authorization, hosted evidence review, frontend deployment, smoke and cleanup.
+- **5.4B (pending):** inspect measured query plans and existing indexes, optimize verified bottlenecks with bounded public projections, and evaluate hosted request/latency/invalidation behavior against a score-write baseline. Cost/quotas, cache key and immediate withdrawal strategy precede any CDN/service decision. Never enable paid services or modify billing without owner approval; production-scale gates remain in Milestone 7.
